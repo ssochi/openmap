@@ -3,290 +3,92 @@
 // These are scattered by the thousands (GPU instancing), so triangle counts are
 // kept deliberately low: thin parts are single ribbons / cut-out cards, stems are
 // 3-sided tubes, round parts are coarse lathes with smooth shading.
-import { Color, Matrix4, Quaternion, Vector3 } from 'three';
-import { PolyMesh, Vert, icoSphere, lathe, merge, spline, sweep } from '../modeler/index.js';
+import { Color, Vector3 } from 'three';
+import { PolyMesh, Vert, icoSphere, lathe, merge, spline } from '../modeler/index.js';
 import { TAU, clamp, color as toColor, colorRamp, lerp } from '../modeler/math.js';
 import { defineAsset } from './registry.js';
-import { blob, leafCards } from './parts.js';
 
-const UP = new Vector3(0, 1, 0);
-const v3 = (x, y, z) => new Vector3(x, y, z);
-
-// ---------------------------------------------------------------- materials
-
-const STEM = { foliage: true, wind: 1 };
-const LEAF = { foliage: true, side: 'double', wind: 1 };
-const PETAL = { foliage: true, side: 'double', alpha: 'petal', wind: 1 };
-const SOLID = { wind: 1 };
-
-// ---------------------------------------------------------------- helpers
-
-/** Colour with a small random HSL shift (lively but coherent variation). */
-function vary(c, rng, h = 0.02, s = 0.06, l = 0.05) {
-  return toColor(c).clone().offsetHSL(rng.range(-h, h), rng.range(-s, s), rng.range(-l, l));
-}
-
-/** Rotate a part built around the origin (facing +Y) so +Y points along dir, spin about it, then move to pos. */
-function place(mesh, pos, dir = UP, spin = 0, scale = 1) {
-  const q = new Quaternion().setFromUnitVectors(UP, dir.clone().normalize());
-  q.multiply(new Quaternion().setFromAxisAngle(UP, spin));
-  return mesh.applyMatrix(new Matrix4().compose(pos, q, new Vector3(scale, scale, scale)));
-}
-
-/** Count range helper: number or [min, max]. */
-const count = (rng, c) => (Array.isArray(c) ? rng.int(c[0], c[1]) : c);
-
-/**
- * A flat strip along a spine (grass blade, leaf, petal, frond card).
- *   width:  t => metres (0 at an end collapses it to a point)
- *   side:   Vector3 hint for the across direction (default: horizontal, perpendicular to the spine)
- *   cols:   1 (two edges) or 2 (edge / midrib / edge, the midrib lifted by `fold` * width)
- *   color:  (t, u) => colour (u = 0..1 across)
- * UVs: u across 0..1, v along the spine 0..1 (cut-out textures grow from v = 0).
- */
-function ribbon(spine, { width = 0.05, side = null, cols = 1, fold = 0, color = null, mat = 0 } = {}) {
-  const n = spine.length;
-  const len = [0];
-  for (let i = 1; i < n; i++) len.push(len[i - 1] + spine[i].distanceTo(spine[i - 1]));
-  const total = len[n - 1] || 1;
-  const wf = typeof width === 'function' ? width : () => width;
-  const rows = [];
-  for (let i = 0; i < n; i++) {
-    const t = len[i] / total;
-    const T = new Vector3().subVectors(spine[Math.min(i + 1, n - 1)], spine[Math.max(i - 1, 0)]).normalize();
-    const S = side ? (typeof side === 'function' ? side(t, i) : side.clone()) : new Vector3().crossVectors(T, UP);
-    S.addScaledVector(T, -S.dot(T));
-    if (S.lengthSq() < 1e-10) S.set(1, 0, 0).addScaledVector(T, -T.x);
-    S.normalize();
-    const N = new Vector3().crossVectors(S, T).normalize();
-    const w = wf(t);
-    const P = spine[i];
-    let row;
-    if (w < 1e-5) row = [{ v: new Vert(P.clone()), u: 0.5 }];
-    else if (cols === 2) {
-      row = [
-        { v: new Vert(P.clone().addScaledVector(S, -w / 2).addScaledVector(N, fold * w)), u: 0 },
-        { v: new Vert(P.clone()), u: 0.5 },
-        { v: new Vert(P.clone().addScaledVector(S, w / 2).addScaledVector(N, fold * w)), u: 1 },
-      ];
-    } else {
-      row = [
-        { v: new Vert(P.clone().addScaledVector(S, -w / 2)), u: 0 },
-        { v: new Vert(P.clone().addScaledVector(S, w / 2)), u: 1 },
-      ];
-    }
-    if (color) for (const c of row) c.v.col = toColor(color(t, c.u)).clone();
-    rows.push({ row, t });
-  }
-  const m = new PolyMesh();
-  for (let i = 0; i < n - 1; i++) {
-    const A = rows[i].row, B = rows[i + 1].row, ta = rows[i].t, tb = rows[i + 1].t;
-    if (A.length === 1 && B.length === 1) continue;
-    if (A.length === 1) {
-      for (let j = 0; j < B.length - 1; j++) m.addFace([A[0].v, B[j + 1].v, B[j].v], { mat, uv: [[0.5, ta], [B[j + 1].u, tb], [B[j].u, tb]] });
-    } else if (B.length === 1) {
-      for (let j = 0; j < A.length - 1; j++) m.addFace([A[j].v, A[j + 1].v, B[0].v], { mat, uv: [[A[j].u, ta], [A[j + 1].u, ta], [0.5, tb]] });
-    } else {
-      for (let j = 0; j < A.length - 1; j++) {
-        m.addFace([A[j].v, A[j + 1].v, B[j + 1].v, B[j].v], { mat, uv: [[A[j].u, ta], [A[j + 1].u, ta], [B[j + 1].u, tb], [B[j].u, tb]] });
-      }
-    }
-  }
-  return m;
-}
-
-/** Points along a curving path: start, initial direction, length, per-step pitch change (negative = droops). */
-function arc(start, dir, length, steps, { droop = 0, curl = null } = {}) {
-  const pts = [start.clone()];
-  const d = dir.clone().normalize();
-  const p = start.clone();
-  const step = length / steps;
-  const axis = new Vector3();
-  for (let i = 0; i < steps; i++) {
-    p.addScaledVector(d, step);
-    pts.push(p.clone());
-    // Pitch the direction downward around the horizontal axis perpendicular to it.
-    axis.crossVectors(d, UP);
-    if (axis.lengthSq() < 1e-8) axis.set(1, 0, 0);
-    axis.normalize();
-    const k = typeof curl === 'function' ? curl(i / steps) : 1;
-    d.applyAxisAngle(axis, -droop * k).normalize();
-  }
-  return pts;
-}
-
-/** Thin stem tube (3 sides, open) through points. */
-function stem(pts, r0, r1, colors, sides = 3) {
-  const m = sweep(pts, { radius: (t) => lerp(r0, r1, t), sides, caps: false });
-  if (colors) {
-    const ramp = colorRamp([[0, colors[0]], [1, colors[1]]]);
-    const y0 = pts[0].y, y1 = pts[pts.length - 1].y;
-    m.colorBy((p) => ramp(clamp((p.y - y0) / Math.max(y1 - y0, 1e-4))));
-  }
-  return m.shadeSmooth();
-}
-
-/** Flat fan polygon (centre + rim) with a centre colour and a rim colour, facing +Y. */
-function fan(rim, { centerY = 0, center = '#fff', edge = '#fff', mat = 0 } = {}) {
-  const m = new PolyMesh();
-  const c = new Vert(v3(0, centerY, 0));
-  c.col = toColor(center).clone();
-  const verts = rim.map(([x, y, z]) => {
-    const v = new Vert(v3(x, y, z));
-    v.col = toColor(edge).clone();
-    return v;
-  });
-  for (let i = 0; i < verts.length; i++) {
-    const a = verts[i], b = verts[(i + 1) % verts.length];
-    // rim is counter-clockwise seen from above (+Y) -> [c, a, b] faces up
-    m.addFace([c, a, b], { mat });
-  }
-  return m;
-}
-
-/** Rim points of a regular polygon in the XZ plane, counter-clockwise from above. */
-function ring(r, k, y = 0, phase = 0) {
-  return Array.from({ length: k }, (_, i) => {
-    const a = phase - (i / k) * TAU; // decreasing angle in (x, z) = CCW from +Y
-    return [Math.cos(a) * r, y, Math.sin(a) * r];
-  });
-}
-
-/** Snap anything that dipped below the ground (stem rings, tilted cards) back onto y = 0. */
-const grounded = (mesh) => mesh.warp((p) => { if (p.y < 0) p.y = 0; });
-
-/** Wind weights rising with height: w = tip * (y / h) ^ pow (also grounds the mesh). */
-const windUp = (mesh, h, tip, pow = 1.5) => grounded(mesh).wind((p) => tip * clamp(p.y / h) ** pow);
-
-/** Basal leaves fanned around the origin (cheap strap/lance leaves). */
-function basalLeaves(rng, n, { length, width, rise = [0.5, 0.9], droop = 0.35, colors, steps = 2, fold = 0 }) {
-  const out = [];
-  const a0 = rng() * TAU;
-  const ramp = colorRamp([[0, colors[0]], [1, colors[1]]]);
-  for (let i = 0; i < n; i++) {
-    const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4);
-    const e = rng.range(rise[0], rise[1]);
-    const dir = v3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
-    const L = length * rng.range(0.75, 1.15);
-    const pts = arc(v3(Math.cos(a) * 0.01, 0, Math.sin(a) * 0.01), dir, L, steps, { droop: droop / steps * 2 });
-    const W = width * rng.range(0.8, 1.2);
-    const tint = rng.range(-0.04, 0.04);
-    out.push(ribbon(pts, {
-      width: (t) => W * Math.sin(Math.PI * clamp(0.18 + t * 0.82)) ** 0.7 * (t >= 1 ? 0 : 1),
-      cols: fold ? 2 : 1,
-      fold,
-      color: (t) => ramp(t).offsetHSL(tint, 0, tint),
-    }));
-  }
-  return merge(out).setNormals([0, 1, 0], { blend: 0.6 });
-}
+import {
+  BLADECARD, BLOOMCARD, GREEN, GLOSSY, PETAL, SILK, SOLID, UP, arc, basalLeaves, blade, bowedStem, broadBlade, count, fan,
+  grounded, leafMass, massSpots, petalTri, place, pointAlong, polar, randomUnit, ribbon, ring, starBloom, stem, tone, v3, vary, windOut, windUp,
+} from './plants-kit.js';
+import './plants-extra.js';
 
 // =================================================================== bushes
 
-/** Leafy shrub core + leaf cards. Returns { parts, blobs, h, top } so variants can decorate it. */
-function shrub(p, rng) {
-  const h = p.height * rng.range(0.88, 1.12);
-  const R = p.spread * rng.range(0.9, 1.1);
-  const blobs = [];
-  // Main mass plus satellite lobes for a lumpy, hand-sculpted silhouette.
-  const main = blob({ radius: R * 0.82, squash: (h * 0.55) / (R * 0.82), detail: 2, noise: 0.22, seed: rng.int(1, 999) })
-    .rotateY(rng() * TAU).translate(0, h * 0.5, 0);
-  blobs.push(main);
-  const lobes = rng.int(2, 4);
+/** Clump layout of a rounded shrub: a heart, a ring of shoulders, a low skirt and a crown or two. */
+function roundClumps(p, rng) {
+  const H = p.height * rng.range(0.9, 1.1);
+  const R = p.spread * rng.range(0.92, 1.08);
+  const clumps = [];
+  const lean = v3(rng.range(-1, 1), 0, rng.range(-1, 1)).multiplyScalar(R * 0.1);
+  clumps.push({ c: v3(lean.x, H * 0.5, lean.z), r: R * 0.7, squash: clamp((H * 0.42) / (R * 0.7), 0.6, 1.25), big: true });
   const a0 = rng() * TAU;
-  for (let i = 0; i < lobes; i++) {
-    const a = a0 + (i / lobes) * TAU + rng.range(-0.5, 0.5);
-    const r = R * rng.range(0.42, 0.56);
-    const d = R * rng.range(0.42, 0.6);
-    blobs.push(blob({ radius: r, squash: rng.range(0.75, 0.95), detail: 1, noise: 0.25, seed: rng.int(1, 999) })
-      .translate(Math.cos(a) * d, r * 0.75 + rng.range(0, h * 0.12), Math.sin(a) * d));
+  const mid = rng.int(4, 5);
+  for (let i = 0; i < mid; i++) {
+    const a = a0 + (i / mid) * TAU + rng.range(-0.3, 0.3);
+    const r = R * rng.range(0.4, 0.54);
+    const d = R * rng.range(0.5, 0.64);
+    clumps.push({ c: v3(Math.cos(a) * d, Math.max(r * 0.8, H * rng.range(0.32, 0.5)), Math.sin(a) * d), r, squash: rng.range(0.78, 0.95) });
   }
-  const core = merge(blobs);
-  // Flatten the bottom onto the ground (a shrub sits, it does not balance on a point).
-  core.warp((q) => { if (q.y < h * 0.08) q.y = h * 0.08 - (h * 0.08 - q.y) * 0.25; });
-  const b0 = core.bounds();
-  core.translate(0, -b0.min.y, 0);
-  const cards = p.cards > 0
-    ? leafCards(core, { count: Math.round(130 * p.cards), size: R * 0.6, sizeJitter: 0.3, tilt: 1.0, lift: 0.07, seed: rng.int(1, 999), minY: h * 0.12 })
-    : null;
-  const b = core.bounds();
-  const center = v3(0, b.max.y * 0.42, 0);
-  const seed = rng.int(1, 999);
-  const ramp = colorRamp([[0, p.leaves[0]], [0.55, p.leaves[1]], [1, p.leaves[2]]]);
-  const shade = (m, k = 1) => {
-    m.spherizeNormals({ center, blend: 0.8 });
-    m.colorBy((q) => ramp(clamp(q.y / b.max.y)).multiplyScalar(k));
-    m.colorNoise({ amount: 0.1, scale: 2.2, seed });
-    m.wind((q) => p.sway * clamp(q.y / b.max.y) ** 1.2);
-    return m;
-  };
-  // The core reads as the shadowed interior; the cards carry the lit silhouette.
-  const parts = [shade(core, p.cards > 0 ? 0.8 : 1).material({ foliage: true, wind: 1 })];
-  if (cards) {
-    cards.warp((q) => { if (q.y < 0.01) q.y = 0.01; });
-    parts.push(shade(cards).material({ foliage: true, alpha: 'leaf', side: 'double', wind: 1 }));
+  const low = rng.int(5, 6);
+  for (let i = 0; i < low; i++) {
+    const a = a0 + ((i + 0.5) / low) * TAU + rng.range(-0.35, 0.35);
+    const r = R * rng.range(0.34, 0.46);
+    const d = R * rng.range(0.6, 0.76);
+    clumps.push({ c: v3(Math.cos(a) * d, r * rng.range(0.62, 0.8), Math.sin(a) * d), r, squash: rng.range(0.75, 0.9) });
   }
-  return { parts, core, h: b.max.y, R, center };
+  const crown = rng.int(1, 2);
+  for (let i = 0; i < crown; i++) {
+    const a = rng() * TAU;
+    const r = R * rng.range(0.32, 0.42);
+    const d = R * rng.range(0.12, 0.34);
+    clumps.push({ c: v3(lean.x + Math.cos(a) * d, H * rng.range(0.72, 0.8), lean.z + Math.sin(a) * d), r, squash: rng.range(0.8, 0.95) });
+  }
+  return { clumps, H, R };
+}
+
+/** Leafy shrub: returns the leaf mass ({ mesh, clumps, H, centre }) so variants can decorate it. */
+function shrub(p, rng, layout = roundClumps) {
+  const { clumps, H } = layout(p, rng);
+  return leafMass(rng, clumps, { H, leaves: p.leaves, cards: p.cards, sway: p.sway });
 }
 
 const BUSH_PARAMS = {
   height: 1.15, // metres
   spread: 0.62, // radius of the main mass
-  leaves: ['#2c6127', '#4f9a35', '#a3d158'], // shade, mid, sunlit
-  cards: 1, // leaf-card density (0 = smooth blobs only)
+  leaves: ['#1d5231', '#55a637', '#bfe25c'], // shade (underside), mid, sunlit crown
+  cards: 1, // leaf-card density (0 = smooth cores only)
   sway: 0.08, // wind weight at the top
 };
 
 defineAsset('bush.round', {
-  description: 'Dense, rounded leafy shrub (~1.2 m) with a fluffy leaf-card silhouette.',
+  description: 'Dense leafy shrub (~1.2 m) built from layered leaf clumps: bright crowns, cool shaded undersides.',
   radius: 0.8,
   params: { ...BUSH_PARAMS },
   build(p, rng) {
-    return merge(shrub(p, rng).parts);
+    return shrub(p, rng).mesh;
   },
 });
 
-/** Points on the outside of the shrub where decorations (berries, blossoms) can sit. */
-function shrubSpots(core, rng, n, { minY = 0.2, lift = 0.06, minDistance = 0.08 } = {}) {
-  const b = core.bounds();
-  const c = v3(0, b.max.y * 0.4, 0);
-  // Candidate faces: outward-facing ones above minY (hidden overlaps between lobes are skipped).
-  const cands = [];
-  for (const f of core.faces) {
-    const fc = f.center(new Vector3());
-    if (fc.y < b.max.y * minY) continue;
-    const nrm = f.normal(new Vector3());
-    const out = fc.clone().sub(c).normalize();
-    if (nrm.dot(out) < 0.3) continue;
-    cands.push({ p: fc, n: out.lerp(nrm, 0.5).normalize() });
-  }
-  const spots = [];
-  for (let guard = 0; spots.length < n && guard < n * 40 && cands.length; guard++) {
-    const s = cands[Math.floor(rng() * cands.length)];
-    const p = s.p.clone().addScaledVector(s.n, lift);
-    if (spots.some((o) => o.p.distanceTo(p) < minDistance)) continue;
-    spots.push({ p, n: s.n });
-  }
-  return spots;
-}
-
 defineAsset('bush.berry', {
-  description: 'Rounded shrub dotted with clusters of glossy berries (berry colour is a param).',
+  description: 'Leafy shrub dotted with clusters of glossy berries that catch the light (berry colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, height: 1.0, leaves: ['#24522a', '#3f8236', '#86bd4e'], cards: 0.85, berry: '#e0263f', berries: 12, berrySize: 0.04 },
+  params: { ...BUSH_PARAMS, height: 1.0, leaves: ['#1a4a31', '#438c37', '#a2cf56'], cards: 0.9, berry: '#e0263f', berries: 10, berrySize: 0.04 },
   build(p, rng) {
     const s = shrub(p, rng);
-    const spots = shrubSpots(s.core, rng, p.berries, { minY: 0.22, lift: 0.08 + p.berrySize, minDistance: p.spread * 0.2 });
+    const spots = massSpots(rng, s, p.berries, { minUp: -0.2, lift: 0.04, minDistance: p.spread * 0.3, upBias: 0.15 });
     const berries = [];
     const base = toColor(p.berry);
     for (const sp of spots) {
       const k = rng.int(2, 3);
+      const hang = sp.n.clone().addScaledVector(UP, -0.5).normalize(); // clusters dangle a little
       for (let i = 0; i < k; i++) {
         const r = p.berrySize * rng.range(0.8, 1.15);
-        const off = new Vector3(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize().multiplyScalar(p.berrySize * 1.1);
-        const c = base.clone().offsetHSL(rng.range(-0.015, 0.015), 0, rng.range(-0.08, 0.04));
-        const hi = c.clone().offsetHSL(0, -0.05, 0.18);
-        const lo = c.clone().multiplyScalar(0.55);
+        const off = randomUnit(rng).multiplyScalar(p.berrySize * 1.05).addScaledVector(hang, p.berrySize * (0.6 + i * 0.5));
+        const c = tone(base.clone(), rng.range(-0.015, 0.015), 0, rng.range(-0.06, 0.04));
+        const hi = tone(c.clone(), 0.01, -0.05, 0.16);
+        const lo = tone(c.clone(), -0.02, 0, -0.16);
         const m = icoSphere({ radius: r, subdivisions: 0 }).rotateY(rng() * TAU).shadeSmooth()
           .colorBy((q) => (q.y > 0 ? c.clone().lerp(hi, q.y / r) : c.clone().lerp(lo, -q.y / r)))
           .translate(sp.p.x + off.x, sp.p.y + off.y, sp.p.z + off.z);
@@ -294,480 +96,545 @@ defineAsset('bush.berry', {
       }
     }
     const bm = merge(berries);
-    bm.wind((q) => p.sway * clamp(q.y / s.h) ** 1.2).material({ wind: 1 });
-    return merge(...s.parts, bm);
+    bm.wind((q) => p.sway * clamp(q.y / s.H) ** 1.2).material({ wind: 1, specular: 3, gloss: 22, rim: 1.3, detail: 'none' });
+    return merge(s.mesh, bm);
   },
 });
-
-/** Blossom of petal cut-out cards radiating from the centre, facing +Y, radius 1. */
-function blossom(petals, eye, petal, rng, cup = 0.15) {
-  // only two rows of vertices per petal: the base row carries a hint of the eye colour
-  const ramp = colorRamp([[0, toColor(petal).clone().lerp(toColor(eye), 0.4)], [1, toColor(petal).clone().offsetHSL(0, 0, 0.03)]]);
-  const out = [];
-  const a0 = rng() * TAU;
-  for (let k = 0; k < petals; k++) {
-    const a = a0 + (k / petals) * TAU;
-    const dir = v3(Math.cos(a), 0, Math.sin(a));
-    out.push(ribbon([v3(0, 0.02, 0), dir.clone().setY(cup)], { width: 0.95, side: v3(-dir.z, 0, dir.x), color: (t) => ramp(t) }));
-  }
-  return merge(out);
-}
 
 defineAsset('bush.flowering', {
-  description: 'Rounded shrub covered in five-petal blossoms (blossom colour is a param).',
+  description: 'Leafy shrub in full bloom, covered in many-petalled blossoms with pale eyes (colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, leaves: ['#2a5e2c', '#4b9238', '#98c955'], blossom: '#ff5aa5', eye: '#ffe9a8', blossoms: 30, blossomSize: 0.08 },
+  params: { ...BUSH_PARAMS, leaves: ['#1c4f33', '#479038', '#a2d056'], blossom: '#ff4f9e', eye: '#fff0b0', blossoms: 34, blossomSize: 0.09 },
   build(p, rng) {
     const s = shrub(p, rng);
-    const spots = shrubSpots(s.core, rng, p.blossoms, { minY: 0.2, lift: 0.1, minDistance: p.blossomSize * 1.8 });
-    const parts = spots.map((sp) => {
-      const c = vary(p.blossom, rng, 0.015, 0.05, 0.06);
-      const m = blossom(5, p.eye, c, rng);
-      return place(m, sp.p, sp.n.clone().lerp(UP, 0.35), 0, p.blossomSize * rng.range(0.8, 1.2));
-    });
-    const bm = merge(parts).setNormals([0, 1, 0], { blend: 0.5 });
-    bm.wind((q) => p.sway * clamp(q.y / s.h) ** 1.2).material(PETAL);
-    return merge(...s.parts, bm);
+    const hue = toColor(p.blossom);
+    const pale = hue.clone().lerp(new Color('#ffffff'), 0.55);
+    // Each blossom is one shallow cup of rosette cut-out (4 triangles): cheap enough to cover the
+    // bush, so the colour reads from across a meadow. blossomSize is the blossom radius.
+    const spots = massSpots(rng, s, p.blossoms, { minUp: -0.2, lift: 0.2, minDistance: p.blossomSize * 1.5, upBias: 0.3 });
+    const cards = [], hearts = [];
+    for (const sp of spots) {
+      const size = p.blossomSize * 2.3 * rng.range(0.75, 1.2);
+      const c = vary(hue.clone().lerp(pale, rng() ** 3 * 0.7), rng, 0.012, 0.04, 0.03);
+      const face = sp.n.clone().addScaledVector(randomUnit(rng), 0.3).lerp(UP, 0.15);
+      const b = starBloom(size, p.eye, c);
+      const spin = rng() * TAU;
+      cards.push(place(b.petals, sp.p, face, spin));
+      hearts.push(place(b.heart, sp.p, face, spin));
+    }
+    const sway = (q) => p.sway * clamp(q.y / s.H) ** 1.2;
+    const fm = merge(
+      merge(cards).setNormals([0, 1, 0], { blend: 0.55 }).wind(sway).material(BLOOMCARD),
+      merge(hearts).setNormals([0, 1, 0], { blend: 0.55 }).wind(sway).material({ ...SILK, castShadow: false }),
+    );
+    return merge(s.mesh, grounded(fm));
   },
 });
 
-// =================================================================== flowers
-
-/** A stem that leans out and curves up toward `top`. */
-function flowerStemPath(base, top, rng, bow = 0.25) {
-  const mid = base.clone().lerp(top, 0.55);
-  const side = v3(rng.range(-1, 1), 0, rng.range(-1, 1)).normalize().multiplyScalar(base.distanceTo(top) * bow * rng.range(-0.3, 0.3));
-  mid.add(side);
-  return [base, mid, top];
-}
+defineAsset('bush.hedge', {
+  description: 'Clipped, flat-topped hedge block of dense leaf clumps (width runs along X; line several up for a hedgerow).',
+  radius: 0.9,
+  params: { ...BUSH_PARAMS, height: 1.0, width: 1.7, depth: 0.75, leaves: ['#17482c', '#3f8a35', '#9fd155'], cards: 1 },
+  build(p, rng) {
+    const H = p.height;
+    const nx = Math.max(2, Math.round(p.width / 0.42)), nz = Math.max(1, Math.round(p.depth / 0.4));
+    const r = Math.max(p.width / nx, p.depth / nz) * 0.62;
+    const clumps = [];
+    // Two overlapping tiers of clumps on a jittered grid: the lower one stands on the ground, the
+    // upper one is levelled off at the full height so the top reads as trimmed.
+    for (let tier = 0; tier < 2; tier++) {
+      for (let ix = 0; ix < nx; ix++) {
+        for (let iz = 0; iz < nz; iz++) {
+          const x = (nx === 1 ? 0 : (ix / (nx - 1) - 0.5) * (p.width - r * 1.7)) + rng.range(-0.04, 0.04);
+          const z = (nz === 1 ? 0 : (iz / (nz - 1) - 0.5) * (p.depth - r * 1.7)) + rng.range(-0.04, 0.04);
+          const rr = r * rng.range(0.94, 1.1);
+          const vr = H * (tier ? 0.27 : 0.36) * rng.range(0.96, 1.04); // vertical radius
+          const y = tier ? H - vr : vr * 0.86;
+          clumps.push({ c: v3(x, y, z), r: rr, squash: vr / rr });
+        }
+      }
+    }
+    return leafMass(rng, clumps, { H, leaves: p.leaves, cards: p.cards, sway: p.sway * 0.6, perClump: 15, cardSize: 1.25 }).mesh;
+  },
+});
 
 defineAsset('flower.daisy', {
-  description: 'Clump of white daisies with golden centres (~0.35 m).',
-  radius: 0.15,
+  description: 'Clump of tall white daisies with golden centres (~0.7 m, stands above meadow grass).',
+  radius: 0.18,
   params: {
-    height: 0.35,
+    height: 0.72,
     flowers: [3, 4],
-    petals: 11,
+    petals: 12,
     petal: '#fdfdf6',
     petalTip: '#ffffff',
-    petalBase: '#e9e6c8',
+    petalBase: '#f1e9b4',
     center: '#f6b81c',
-    head: 0.115, // flower-head diameter (a little exaggerated so it reads from afar)
-    stem: ['#4f8a32', '#86b84c'],
-    leaf: ['#3a752a', '#6fa843'],
+    head: 0.17, // flower-head diameter (oversized on purpose so it reads from afar)
+    stem: ['#3f7a2c', '#86b84c'],
+    leaf: ['#33702a', '#6fa843'],
   },
   build(p, rng) {
-    const parts = [];
+    const green = [], white = [];
     const n = count(rng, p.flowers);
     const a0 = rng() * TAU;
     const H = p.height;
+    const eyeDark = tone(toColor(p.center).clone(), -0.025, 0.05, -0.12);
+    const eyeLight = tone(toColor(p.center).clone(), 0.02, 0, 0.1);
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * TAU + rng.range(-0.5, 0.5);
-      const d = i === 0 ? 0 : rng.range(0.03, 0.08);
-      const base = v3(Math.cos(a) * d * 0.4, 0, Math.sin(a) * d * 0.4);
-      const h = H * (i === 0 ? 1 : rng.range(0.65, 0.95));
-      const top = v3(Math.cos(a) * (d + h * 0.18), h, Math.sin(a) * (d + h * 0.18));
-      const path = [base, base.clone().lerp(top, 0.5), top];
-      parts.push(stem([base, top], 0.0045, 0.003, p.stem).material(STEM));
-      // Head: slim petals radiating from a domed golden centre, facing up and out.
-      const D = p.head * rng.range(0.85, 1.15);
-      const pc = p.petals;
+      const h = H * (i === 0 ? 1 : rng.range(0.62, 0.95));
+      const lean = i === 0 ? rng.range(0, 0.06) : rng.range(0.1, 0.24);
+      const base = v3(Math.cos(a) * 0.012, 0, Math.sin(a) * 0.012);
+      const top = v3(Math.cos(a) * h * lean, h, Math.sin(a) * h * lean);
+      const path = i < 2 ? bowedStem(base, top, rng, 0.07) : [base, top];
+      green.push(stem(path, 0.0055, 0.0035, p.stem));
+      // Head: a ring of slim petals around a domed golden eye, turned up and a little outwards.
+      const D = p.head * rng.range(0.85, 1.12);
       const petals = [];
-      const ramp = colorRamp([[0, p.petalBase], [0.35, p.petal], [1, p.petalTip]]);
-      for (let k = 0; k < pc; k++) {
-        const pa = (k / pc) * TAU + rng.range(-0.1, 0.1);
+      for (let k = 0; k < p.petals; k++) {
+        const pa = (k / p.petals) * TAU + rng.range(-0.08, 0.08);
         const dir = v3(Math.cos(pa), 0, Math.sin(pa));
-        const droop = rng.range(-0.05, 0.12) * D;
-        const spine = [dir.clone().multiplyScalar(D * 0.02).setY(D * 0.02), dir.clone().multiplyScalar(D * 0.55).setY(-droop)];
-        petals.push(ribbon(spine, { width: D * 0.38, side: v3(-Math.sin(pa), 0, Math.cos(pa)), color: (t) => ramp(t) }));
+        const len = D * 0.5 * rng.range(0.88, 1.08);
+        const tip = dir.clone().multiplyScalar(len).setY(D * rng.range(-0.16, -0.03));
+        petals.push(petalTri(dir.clone().multiplyScalar(D * 0.06).setY(D * 0.01), tip, v3(-dir.z, 0, dir.x), len * 0.74, p.petalBase, k % 2 ? p.petal : p.petalTip));
       }
-      const head = merge(petals).setNormals([0, 1, 0], { blend: 0.8 }).material(PETAL);
-      const disc = fan(ring(D * 0.17, 5, D * 0.03), { centerY: D * 0.11, center: toColor(p.center).clone().offsetHSL(-0.02, 0, -0.06), edge: p.center })
-        .shadeSmooth().material({ foliage: true, wind: 1 });
-      const dir = top.clone().sub(path[1]).normalize().lerp(UP, 0.45).normalize();
-      parts.push(place(merge(head, disc), top, dir, rng() * TAU));
+      const head = merge(petals).setNormals([0, 1, 0], { blend: 0.75 });
+      // Solid white collar under the petals: cut-out petals vanish when minified, the collar stays.
+      const collar = fan(ring(D * 0.34, 6, -D * 0.055, 0.3), { centerY: D * 0.005, center: p.petalBase, edge: p.petal })
+        .setNormals([0, 1, 0], { blend: 0.75 });
+      const disc = fan(ring(D * 0.16, 6, D * 0.015), { centerY: D * 0.1, center: eyeLight, edge: eyeDark });
+      disc.spherizeNormals({ center: [0, -D * 0.12, 0], blend: 1 });
+      // Heads tilt well outwards, each its own way: from eye level some always face the viewer.
+      const fa = a + rng.range(-0.9, 0.9);
+      const face = UP.clone().addScaledVector(v3(Math.cos(fa), 0, Math.sin(fa)), rng.range(0.7, 1.1));
+      const spin = rng() * TAU;
+      white.push(place(head, top, face, spin));
+      green.push(place(merge(disc, collar), top, face, spin));
     }
-    parts.push(basalLeaves(rng, 3, { length: H * 0.28, width: 0.04, rise: [0.3, 0.6], droop: 0.5, colors: p.leaf, steps: 3 }).material(LEAF));
-    return windUp(merge(parts), H, 0.1);
+    green.push(basalLeaves(rng, 4, { length: H * 0.3, width: 0.045, rise: [0.35, 0.8], droop: 0.5, colors: p.leaf, steps: 2 }));
+    return windUp(merge(merge(green).material(GREEN), merge(white).material(PETAL)), H, 0.13);
   },
 });
 
 defineAsset('flower.poppy', {
-  description: 'Red field poppies: cup-shaped flowers with dark hearts on wiry stems (~0.45 m).',
-  radius: 0.15,
+  description: 'Red field poppies: silky cup-shaped flowers with dark hearts on tall wiry stems (~0.75 m).',
+  radius: 0.18,
   params: {
-    height: 0.45,
+    height: 0.76,
     flowers: [2, 3],
-    petal: ['#9e0c26', '#e81636'], // base -> rim
+    petal: ['#a80f22', '#f2222b'], // base -> rim
     heart: '#1c1412',
-    pod: '#5d6e3a',
-    head: 0.1,
-    stem: ['#4a7a30', '#7fa850'],
-    leaf: ['#4b7a3a', '#7ca35a'],
+    pod: '#7c8c46',
+    head: 0.14, // flower diameter
+    stem: ['#44752d', '#86ad52'],
+    leaf: ['#44752f', '#7ca35a'],
   },
   build(p, rng) {
-    const parts = [];
+    const green = [], silk = [];
     const n = count(rng, p.flowers);
     const a0 = rng() * TAU;
     const H = p.height;
-    const petalRamp = colorRamp([[0, p.heart], [0.14, p.heart], [0.3, p.petal[0]], [1, p.petal[1]]]);
+    const rimHot = tone(toColor(p.petal[1]).clone(), 0.02, 0, 0.06);
+    const petalRamp = colorRamp([[0, p.heart], [0.1, p.heart], [0.28, p.petal[0]], [0.7, p.petal[1]], [1, rimHot]]);
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4);
-      const d = i === 0 ? 0 : rng.range(0.03, 0.07);
-      const base = v3(Math.cos(a) * d * 0.3, 0, Math.sin(a) * d * 0.3);
-      const h = H * (i === 0 ? 1 : rng.range(0.7, 0.92));
-      const top = v3(Math.cos(a) * (d + h * 0.15), h, Math.sin(a) * (d + h * 0.15));
-      const path = flowerStemPath(base, top, rng, 0.12);
-      parts.push(stem(path, 0.004, 0.003, p.stem).material(STEM));
+      const h = H * (i === 0 ? 1 : rng.range(0.66, 0.92));
+      const lean = i === 0 ? rng.range(0.02, 0.08) : rng.range(0.1, 0.22);
+      const base = v3(Math.cos(a) * 0.01, 0, Math.sin(a) * 0.01);
+      const top = v3(Math.cos(a) * h * lean, h, Math.sin(a) * h * lean);
+      const path = bowedStem(base, top, rng, 0.1);
+      green.push(stem(path, 0.005, 0.0032, p.stem));
+      // Four crinkled petals: two wide outer ones, two more upright inner ones.
       const D = p.head * rng.range(0.85, 1.15);
-      const open = rng.range(0.85, 1.15);
+      const open = rng.range(0.8, 1.2);
       const petals = [];
       const pa0 = rng() * TAU;
-      const tint = rng.range(0, 0.012);
+      const tint = rng.range(-0.008, 0.018);
       for (let k = 0; k < 4; k++) {
-        const pa = pa0 + (k / 4) * TAU;
-        const r = k % 2 ? 1 : 0.94; // alternate layers so overlaps do not z-fight
+        const inner = k % 2 === 1;
+        const pa = pa0 + (k / 4) * TAU + rng.range(-0.12, 0.12);
+        const r = inner ? 0.84 : 1;
+        const lift = (inner ? 1.25 : 0.9) / open;
         const dir = v3(Math.cos(pa), 0, Math.sin(pa));
-        const at = (rr, y) => dir.clone().multiplyScalar(rr * D * r * open).setY(y * D);
-        const spine = [at(0.03, 0), at(0.25, 0.15), at(0.46, 0.42), at(0.5 + 0.05 * open, 0.62)];
-        const wProfile = [0.14, 0.58, 0.82, 0.5];
+        const at = (rr, y) => dir.clone().multiplyScalar(rr * D * r * open).setY(y * D * lift);
+        const spine = [at(0.02, 0), at(0.24, 0.1), at(0.44, 0.3), at(0.52, 0.52 + rng.range(-0.06, 0.08))];
+        const wProfile = [0.12, 0.62, 0.9, 0.62];
         petals.push(ribbon(spine, {
           width: (t) => D * r * wProfile[Math.min(3, Math.round(t * 3))],
-          side: v3(-Math.sin(pa), 0, Math.cos(pa)),
-          color: (t) => petalRamp(t).offsetHSL(tint, 0, 0),
+          side: v3(-Math.sin(pa), 0, Math.cos(pa)).applyAxisAngle(dir, rng.range(-0.25, 0.25)),
+          color: (t) => tone(petalRamp(t), tint, 0, inner ? -0.02 : 0.015),
         }));
       }
-      const cup = merge(petals).shadeSmooth();
-      cup.spherizeNormals({ center: [0, -D * 0.2, 0], blend: 0.55 });
-      const heart = fan(ring(D * 0.07, 5, D * 0.08), { centerY: D * 0.14, center: p.pod, edge: p.heart }).material({ foliage: true, wind: 1 });
-      const dir = top.clone().sub(path[1]).normalize().lerp(UP, 0.6).normalize();
-      parts.push(place(merge(cup.material(LEAF), heart), top, dir, rng() * TAU));
+      const cup = merge(petals);
+      cup.spherizeNormals({ center: [0, -D * 0.25, 0], blend: 0.5 });
+      const pod = lathe([[D * 0.045, D * 0.02], [D * 0.07, D * 0.12], [0, D * 0.17]], { segments: 4 }).shadeSmooth()
+        .colorBy((q) => (q.y > D * 0.13 ? tone(toColor(p.pod).clone(), 0.02, 0, 0.12) : p.pod));
+      const face = top.clone().sub(path[1]).normalize().lerp(UP, 0.55).add(v3(Math.cos(a) * 0.15, 0, Math.sin(a) * 0.15));
+      const spin = rng() * TAU;
+      silk.push(place(cup, top, face, spin));
+      green.push(place(pod, top, face, spin));
     }
     if (n < 3) {
-      // A nodding bud on its own stem.
+      // A nodding bud on its own hooked stem.
       const a = a0 + rng.range(2, 4);
-      const h = H * rng.range(0.55, 0.75);
-      const top = v3(Math.cos(a) * h * 0.22, h, Math.sin(a) * h * 0.22);
-      const tip = top.clone().add(v3(Math.cos(a) * 0.025, -0.03, Math.sin(a) * 0.025));
-      const path = [v3(0, 0, 0), v3(Math.cos(a) * h * 0.08, h * 0.6, Math.sin(a) * h * 0.08), top, tip];
-      parts.push(stem(path, 0.0035, 0.0025, p.stem).material(STEM));
-      const bud = lathe([[0.0, -0.035], [0.014, -0.022], [0.012, -0.006], [0, 0]], { segments: 5 })
-        .colorBy((q) => (q.y < -0.026 ? '#a83a2a' : p.stem[1])).shadeSmooth();
-      parts.push(place(bud, tip, v3(Math.cos(a) * 0.6, 1, Math.sin(a) * 0.6), 0).material({ foliage: true, wind: 1 }));
+      const h = H * rng.range(0.5, 0.7);
+      const out = v3(Math.cos(a), 0, Math.sin(a));
+      const top = out.clone().multiplyScalar(h * 0.2).setY(h);
+      const tip = top.clone().addScaledVector(out, 0.03).add(v3(0, -0.035, 0));
+      const path = [v3(0, 0, 0), out.clone().multiplyScalar(h * 0.07).setY(h * 0.6), top, tip];
+      green.push(stem(path, 0.004, 0.003, p.stem));
+      const bud = lathe([[0.0, -0.05], [0.019, -0.032], [0.016, -0.008], [0, 0]], { segments: 4 }).shadeSmooth()
+        .colorBy((q) => (q.y < -0.036 ? p.petal[1] : p.stem[1]));
+      green.push(place(bud, tip, out.clone().multiplyScalar(-0.5).setY(1), 0));
     }
-    parts.push(basalLeaves(rng, 3, { length: H * 0.3, width: 0.03, rise: [0.4, 0.8], droop: 0.6, colors: p.leaf, fold: 0.12 }).material(LEAF));
-    return windUp(merge(parts), H, 0.11);
+    green.push(basalLeaves(rng, 3, { length: H * 0.3, width: 0.045, rise: [0.4, 0.9], droop: 0.6, colors: p.leaf }));
+    return windUp(merge(merge(green).material(GREEN), merge(silk).material(SILK)), H, 0.15);
   },
 });
 
 defineAsset('flower.bluebell', {
-  description: 'Arched stems hung with drooping blue bells that glow softly (~0.4 m).',
-  radius: 0.15,
+  description: 'Arched stems hung with rows of nodding blue bells that glow softly at dusk (~0.65 m).',
+  radius: 0.18,
   params: {
-    height: 0.4,
+    height: 0.66,
     stems: [2, 3],
-    bell: ['#2f3fb8', '#7d8cff'], // inside/top -> flared rim
+    bell: ['#2c3cc6', '#7f8dff'], // crown -> flared rim
     glow: '#3f56ff',
     glowIntensity: 0.35, // 0 = no glow
-    stem: ['#3f7a35', '#6d9e4a'],
-    leaf: ['#2f6a2e', '#5d9a45'],
+    stem: ['#3a7434', '#77a84e'],
+    leaf: ['#2c672d', '#5d9a45'],
   },
   build(p, rng) {
-    const parts = [];
+    const green = [], bells = [];
     const n = count(rng, p.stems);
     const H = p.height;
     const a0 = rng() * TAU;
-    const bellsTotal = n >= 3 ? 4 : 6;
-    let left = bellsTotal;
-    const bellMat = { foliage: true, side: 'double', wind: 1 };
-    if (p.glowIntensity > 0) Object.assign(bellMat, { emissive: p.glow, emissiveIntensity: p.glowIntensity });
-    const bellRamp = colorRamp([[0, p.bell[0]], [1, p.bell[1]]]);
+    let left = n >= 3 ? 6 : 7;
+    const bellMat = { ...SILK };
+    if (p.glowIntensity > 0) Object.assign(bellMat, { emissive: p.glow, emissiveIntensity: p.glowIntensity, pulse: { amount: 0.35, speed: 1.3 } });
+    const bellRamp = colorRamp([[0, p.bell[0]], [0.6, p.bell[1]], [1, tone(toColor(p.bell[1]).clone(), 0, 0, 0.08)]]);
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4);
       const h = H * (i === 0 ? 1 : rng.range(0.7, 0.9));
       const out = v3(Math.cos(a), 0, Math.sin(a));
-      const reach = h * rng.range(0.32, 0.45);
+      const reach = h * rng.range(0.34, 0.46);
       // Rises, arches over and nods at the tip.
-      const ctrl = [
+      const path = spline([
         v3(0, 0, 0),
-        out.clone().multiplyScalar(reach * 0.12).setY(h * 0.55),
-        out.clone().multiplyScalar(reach * 0.55).setY(h * 0.95),
-        out.clone().multiplyScalar(reach).setY(h * 0.8),
-      ];
-      const path = spline(ctrl, 6);
-      parts.push(stem(path, 0.0035, 0.002, p.stem).material(STEM));
-      // Bells hang along the arch, largest at the bottom of the run.
+        out.clone().multiplyScalar(reach * 0.1).setY(h * 0.6),
+        out.clone().multiplyScalar(reach * 0.5).setY(h * 0.98),
+        out.clone().multiplyScalar(reach).setY(h * 0.84),
+      ], 4);
+      green.push(stem(path, 0.0045, 0.0025, p.stem));
+      // Bells hang along the arch, largest low on the run and smaller towards the tip.
       const nb = i === n - 1 ? left : Math.max(1, Math.min(left - (n - 1 - i), Math.ceil(left / (n - i)) + rng.int(0, 1)));
       left -= nb;
       for (let k = 0; k < nb; k++) {
-        const t = lerp(0.55, 1, nb === 1 ? 1 : k / (nb - 1));
-        const at = pointAlong(path, t);
-        const sz = lerp(1.15, 0.75, k / Math.max(1, nb - 1)) * rng.range(0.9, 1.1);
-        const L = 0.04 * sz, R = 0.021 * sz;
-        const bell = lathe([[R * 1.3, -L], [R * 0.86, -L * 0.34], [0, 0]], { segments: 5 }).shadeSmooth()
+        const f = nb === 1 ? 1 : k / (nb - 1);
+        const at = pointAlong(path, lerp(0.6, 1, f));
+        const sz = lerp(1.15, 0.78, f) * rng.range(0.9, 1.1) * (H / 0.6) ** 0.5;
+        const L = 0.062 * sz, R = 0.03 * sz;
+        const bell = lathe([[R * 1.35, -L], [R * 0.92, -L * 0.42], [0, 0]], { segments: 5 }).shadeSmooth()
           .colorBy((q) => bellRamp(clamp(-q.y / L)));
-        bell.spherizeNormals({ center: [0, -L * 0.6, 0], blend: 0.5 });
-        const side = v3(-out.z, 0, out.x).multiplyScalar(rng.sign() * 0.25);
-        const hang = v3(0, -1, 0).add(out.clone().multiplyScalar(0.2)).add(side);
-        // the bell is built hanging from its top; orient its +Y (attachment) against the hang direction
-        parts.push(place(bell, at.clone().add(v3(0, -0.004, 0)), hang.clone().negate(), rng() * TAU).material(bellMat));
+        bell.spherizeNormals({ center: [0, -L * 0.6, 0], blend: 0.55 });
+        const side = v3(-out.z, 0, out.x).multiplyScalar((k % 2 ? 1 : -1) * rng.range(0.25, 0.5));
+        const hang = v3(0, -1, 0).addScaledVector(out, 0.25).add(side);
+        // the bell is built hanging from its crown; orient its +Y (attachment) against the hang direction
+        bells.push(place(bell, at.clone().add(v3(0, -0.005, 0)), hang.negate(), rng() * TAU));
       }
     }
-    parts.push(basalLeaves(rng, 2, { length: H * 0.6, width: 0.018, rise: [0.8, 1.15], droop: 0.8, colors: p.leaf }).material(LEAF));
-    return windUp(merge(parts), H, 0.1);
+    green.push(basalLeaves(rng, 3, { length: H * 0.62, width: 0.026, rise: [0.8, 1.2], droop: 0.7, colors: p.leaf }));
+    return windUp(merge(merge(green).material(GREEN), merge(bells).material(bellMat)), H, 0.13);
   },
 });
 
-/** Point at fraction t (by arc length) along a polyline. */
-function pointAlong(pts, t) {
-  const len = [0];
-  for (let i = 1; i < pts.length; i++) len.push(len[i - 1] + pts[i].distanceTo(pts[i - 1]));
-  const L = len[len.length - 1] * clamp(t);
-  for (let i = 1; i < pts.length; i++) {
-    if (len[i] >= L) return pts[i - 1].clone().lerp(pts[i], (L - len[i - 1]) / Math.max(len[i] - len[i - 1], 1e-9));
-  }
-  return pts[pts.length - 1].clone();
-}
-
-/** A tiny star blossom: rosette cut-out card as a 4-triangle fan (eye colour in the middle). */
-function rosette(size, eye, petal) {
-  const m = new PolyMesh();
-  const c = new Vert(v3(0, size * 0.08, 0));
-  c.col = toColor(petal).clone().lerp(toColor(eye), 0.3);
-  const s = size / 2;
-  const corners = [[-s, -s, 0, 0], [-s, s, 0, 1], [s, s, 1, 1], [s, -s, 1, 0]].map(([x, z, u, v]) => {
-    const vv = new Vert(v3(x, 0, z));
-    vv.col = toColor(petal).clone();
-    return { v: vv, uv: [u, v] };
-  });
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i], b = corners[(i + 1) % 4];
-    m.addFace([c, a.v, b.v], { uv: [[0.5, 0.5], a.uv, b.uv] });
-  }
-  return m;
-}
-
 defineAsset('flower.wild', {
-  description: 'Low cushion of tiny mixed-colour wildflowers (~0.25 m).',
-  radius: 0.18,
+  description: 'Loose spray of small mixed-colour wildflowers on branching stems (~0.6 m).',
+  radius: 0.2,
   params: {
-    height: 0.25,
+    height: 0.62,
     colors: ['#ffd02a', '#ff6a9e', '#ffffff', '#a47aff', '#ff8a2a'],
     eye: '#fff3a0',
     blossoms: [9, 12],
-    size: 0.075, // blossom diameter
-    stem: ['#4a8a33', '#82b84e'],
-    leaf: ['#3a742c', '#78b04a'],
+    size: 0.1, // blossom diameter
+    stem: ['#427f2f', '#82b84e'],
+    leaf: ['#36702b', '#78b04a'],
   },
   build(p, rng) {
-    const parts = [];
+    const green = [], cards = [];
     const H = p.height;
-    const n = count(rng, p.blossoms);
-    // Colours come in small runs so the patch reads as a few species mingling.
+    const total = count(rng, p.blossoms);
+    const stems = Math.max(3, Math.round(total / 2.6));
+    // Two or three species mingle in one clump; every stem carries one colour.
     const palette = [...p.colors];
-    let colour = rng.pick(palette);
-    const cards = [];
-    for (let i = 0; i < n; i++) {
-      if (rng.chance(0.45)) colour = rng.pick(palette);
-      const a = rng() * TAU;
-      const d = Math.sqrt(rng()) * 0.15;
-      // dome-shaped cushion: higher in the middle, low at the rim
-      const h = H * (1 - 0.55 * (d / 0.15) ** 2) * rng.range(0.75, 1);
-      const base = v3(Math.cos(a) * d * 0.3, 0, Math.sin(a) * d * 0.3);
-      const top = v3(Math.cos(a) * d, h, Math.sin(a) * d);
-      parts.push(stem([base, top], 0.002, 0.0015, p.stem).material(STEM));
-      const pc = vary(colour, rng, 0.012, 0.04, 0.04);
-      const tilt = v3(Math.cos(a) * 0.6 * d / 0.15, 1, Math.sin(a) * 0.6 * d / 0.15);
-      cards.push(place(rosette(p.size * rng.range(0.8, 1.2), p.eye, pc), top, tilt, rng() * TAU));
+    const species = [rng.pick(palette), rng.pick(palette), rng.pick(palette)];
+    const a0 = rng() * TAU;
+    let left = total;
+    const bloom = (at, face, colour, scale) => {
+      const c = vary(colour, rng, 0.012, 0.04, 0.04);
+      const size = p.size * scale * rng.range(0.85, 1.15) * 1.5; // the rosette fills ~2/3 of its card
+      const b = starBloom(size, p.eye, c);
+      const spin = rng() * TAU;
+      cards.push(place(b.petals, at, face, spin));
+      green.push(place(b.heart, at, face, spin).setNormals([0, 1, 0], { blend: 0.7 }));
+    };
+    for (let i = 0; i < stems && left > 0; i++) {
+      const colour = species[i % species.length];
+      const a = a0 + (i / stems) * TAU + rng.range(-0.4, 0.4);
+      const out = v3(Math.cos(a), 0, Math.sin(a));
+      const h = H * (i === 0 ? 1 : rng.range(0.6, 0.95));
+      const lean = i === 0 ? 0.05 : rng.range(0.14, 0.34);
+      const top = out.clone().multiplyScalar(h * lean).setY(h);
+      const path = [v3(out.x * 0.01, 0, out.z * 0.01), top];
+      green.push(stem(path, 0.004, 0.0022, p.stem));
+      bloom(top, UP.clone().addScaledVector(polar(a + rng.range(-1, 1)), rng.range(0.6, 1)), colour, 1);
+      left--;
+      // Side blossoms on short pedicels.
+      const sides = Math.min(left, Math.max(0, Math.round((left / (stems - i)) - 1 + rng.range(-0.3, 0.6))));
+      for (let k = 0; k < sides; k++) {
+        const from = pointAlong(path, rng.range(0.6, 0.85));
+        const sa = a + (k % 2 ? 1 : -1) * rng.range(0.8, 1.6);
+        const so = v3(Math.cos(sa), 0, Math.sin(sa));
+        const to = from.clone().addScaledVector(so, h * rng.range(0.1, 0.16)).add(v3(0, h * rng.range(0.07, 0.14), 0));
+        green.push(ribbon([from, to], { width: 0.005, color: () => p.stem[1] }));
+        bloom(to, UP.clone().addScaledVector(so, rng.range(0.6, 1.1)), colour, 0.8);
+        left--;
+      }
     }
-    parts.push(merge(cards).setNormals([0, 1, 0], { blend: 0.7 }).material({ foliage: true, side: 'double', alpha: 'leaf', wind: 1 }));
-    parts.push(basalLeaves(rng, rng.int(6, 7), { length: H * 0.6, width: 0.05, rise: [0.4, 0.95], droop: 0.7, colors: p.leaf, steps: 3 }).material(LEAF));
-    return windUp(merge(parts), H, 0.07);
+    green.push(basalLeaves(rng, 5, { length: H * 0.36, width: 0.045, rise: [0.4, 1.0], droop: 0.6, colors: p.leaf, steps: 2 }));
+    const blossoms = merge(cards).setNormals([0, 1, 0], { blend: 0.7 }).material(BLOOMCARD);
+    return windUp(merge(merge(green).material(GREEN), blossoms), H, 0.13);
   },
 });
 
 // =================================================================== ferns, grass, reeds
 
 defineAsset('fern', {
-  description: 'Rosette of arching, feathery fern fronds (~0.6 m).',
-  radius: 0.4,
+  description: 'Rosette of arching, feathery fern fronds with fresh upright shoots in the middle (~0.7 m).',
+  radius: 0.45,
   params: {
-    height: 0.6,
-    fronds: [7, 10],
-    colors: ['#24512a', '#4f8f36', '#95c752'], // base, mid, tips
+    height: 0.7,
+    fronds: [9, 12],
+    colors: ['#153c26', '#2f7d31', '#8ac646'], // base, mid, tips
   },
   build(p, rng) {
     const H = p.height;
     const n = count(rng, p.fronds);
+    const young = n >= 10 ? 3 : 2; // upright inner fronds
     const a0 = rng() * TAU;
     const fronds = [];
-    const ramp = colorRamp([[0, p.colors[0]], [0.45, p.colors[1]], [1, p.colors[2]]]);
+    const ramp = colorRamp([[0, p.colors[0]], [0.5, p.colors[1]], [1, p.colors[2]]]);
+    const rib = tone(toColor(p.colors[2]).clone(), 0.02, 0, 0.04);
     for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * TAU + rng.range(-0.25, 0.25);
-      const young = i < 2; // a couple of upright inner fronds
-      const e = young ? rng.range(1.2, 1.38) : rng.range(0.85, 1.12);
-      const L = H * (young ? rng.range(0.95, 1.1) : rng.range(1.0, 1.25));
-      const dir = v3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
-      const pts = arc(v3(Math.cos(a) * 0.02, 0.01, Math.sin(a) * 0.02), dir, L, 5, { droop: young ? 0.14 : rng.range(0.24, 0.32) });
-      const W = L * rng.range(0.74, 0.84); // the cut-out leaflets fill only ~half the card width
-      const tint = rng.range(-0.025, 0.025), lt = rng.range(-0.05, 0.04);
-      fronds.push(ribbon(pts, {
-        width: (t) => W * (1 - 0.35 * t),
-        // keep the leaflets roughly level, with a slight roll for liveliness
-        side: v3(-Math.sin(a), rng.range(-0.15, 0.15), Math.cos(a)),
-        color: (t) => ramp(t).offsetHSL(tint, 0, lt),
-      }));
+      const inner = i < young;
+      const a = a0 + (inner ? i * 2.4 + 1 : ((i - young) / (n - young)) * TAU) + rng.range(-0.22, 0.22);
+      const L = H * (inner ? rng.range(0.85, 1.0) : rng.range(1.05, 1.3));
+      const tint = rng.range(-0.02, 0.02), lt = rng.range(-0.04, 0.04) + (inner ? 0.05 : 0);
+      const side = v3(-Math.sin(a), rng.range(-0.18, 0.18), Math.cos(a));
+      const col = (t, u) => {
+        const c = tone(ramp(clamp(t * 1.05 + (inner ? 0.25 : 0))), tint, 0, lt);
+        return u === 0.5 ? c.lerp(rib, 0.3) : c.multiplyScalar(0.88);
+      };
+      if (inner) {
+        // Young frond: nearly upright, tip just starting to nod.
+        const pts = arc(v3(Math.cos(a) * 0.015, 0.01, Math.sin(a) * 0.015), polar(a, rng.range(1.2, 1.38)), L, 3, { droop: 0.2, curl: (t) => 0.3 + t * 1.6 });
+        fronds.push(ribbon(pts, { width: (t) => L * 0.55 * (1 - 0.3 * t), side, color: col }));
+      } else {
+        // Mature frond: rises steeply, arches over and hangs its tip (two columns: the pinnae droop
+        // a little either side of the midrib, more so towards the tip).
+        const e = rng.range(0.95, 1.2);
+        const pts = arc(v3(Math.cos(a) * 0.03, 0.01, Math.sin(a) * 0.03), polar(a, e), L, 3, { droop: rng.range(0.42, 0.56), curl: (t) => 0.4 + t * 1.35 });
+        const W = L * rng.range(0.8, 0.92); // the cut-out pinnae fill about half the card width
+        fronds.push(ribbon(pts, { width: (t) => W * (1 - 0.25 * t), cols: 2, fold: (t) => 0.06 - 0.2 * t, side, color: col }));
+      }
     }
     const m = merge(fronds);
-    m.spherizeNormals({ center: [0, -H * 0.3, 0], blend: 0.75 });
-    m.wind((q) => 0.12 * clamp(Math.hypot(q.x, q.z) / (H * 0.9)) ** 1.3 + 0.03 * clamp(q.y / H));
-    return grounded(m).material({ foliage: true, side: 'double', alpha: 'fern', wind: 1 });
+    // Normals fan outwards from the heart: fronds on the sun side light up, the far side stays in
+    // (tinted) shade, which is what gives the rosette its depth.
+    m.spherizeNormals({ center: [0, H * 0.05, 0], blend: 0.65 });
+    return windOut(m, H * 1.2, 0.15, 1.5).material({ foliage: true, side: 'double', alpha: 'fern', alphaTest: 0.4, wind: 1, translucency: 0.6, rim: 0.2 });
   },
 });
 
 defineAsset('grass.tuft', {
-  description: 'Tall wild-grass clump with arching blades and a few seed heads (~0.7 m).',
-  radius: 0.2,
+  description: 'Tall wild-grass clump: arching blades fading to straw at the tips, with nodding seed plumes (~0.9 m).',
+  radius: 0.22,
   params: {
-    height: 0.7,
+    height: 0.9,
     blades: [14, 18],
-    colors: ['#2f6324', '#6aa23a', '#c8d873'], // base, mid, tips
+    colors: ['#2a5c22', '#6aa23a', '#d2dc7a'], // base, mid, tips
     seedHeads: [2, 3],
-    seedColor: '#d9c98a', // seed heads (not called 'seed': that name is reserved for the build seed)
+    seedColor: '#e2d193', // seed heads (not called 'seed': that name is reserved for the build seed)
   },
   build(p, rng) {
     const H = p.height;
     const blades = [];
     const n = count(rng, p.blades);
     const a0 = rng() * TAU;
+    const straw = toColor(p.seedColor);
     for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * TAU * 2.0 + rng.range(-0.3, 0.3);
-      const lean = rng.range(0.08, 0.55) * (i % 3 === 0 ? 1.4 : 1);
-      const L = H * rng.range(0.55, 1) * (1 - lean * 0.35);
-      const dir = v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
-      const r0 = rng.range(0, 0.035);
-      const pts = arc(v3(Math.cos(a) * r0, 0, Math.sin(a) * r0), dir, L, 3, { droop: lean * 0.55 + 0.06 });
-      const W = rng.range(0.016, 0.026);
-      const dry = rng.chance(0.2) ? rng.range(0.1, 0.25) : 0;
-      const ramp = colorRamp([[0, p.colors[0]], [0.5, p.colors[1]], [1, p.colors[2]]]);
-      const tint = rng.range(-0.02, 0.02);
-      blades.push(ribbon(pts, {
-        width: (t) => (t >= 0.999 ? 0 : W * (1 - t * 0.55)),
-        side: v3(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(UP, rng.range(-0.5, 0.5)),
-        color: (t) => ramp(t).lerp(toColor(p.seedColor), dry * t).offsetHSL(tint, 0, 0),
+      const a = a0 + i * 2.4 + rng.range(-0.3, 0.3); // golden-angle spread
+      const outer = i % 3 === 0;
+      const lean = outer ? rng.range(0.45, 0.8) : rng.range(0.06, 0.4);
+      const dry = rng.chance(0.22) ? rng.range(0.35, 0.7) : 0;
+      const ramp0 = colorRamp([[0, p.colors[0]], [0.45, p.colors[1]], [1, p.colors[2]]]);
+      blades.push(blade(rng, a, {
+        length: H * (outer ? rng.range(0.6, 0.85) : rng.range(0.7, 1.0)),
+        lean, bend: outer ? rng.range(1.1, 1.7) : rng.range(0.6, 1.3),
+        width: rng.range(0.026, 0.04), r0: rng.range(0, 0.035),
+        ramp: (t) => ramp0(t).lerp(straw, dry * t),
       }));
     }
-    const grass = merge(blades).setNormals([0, 1, 0], { blend: 0.7 }).material(LEAF);
-    const parts = [grass];
+    const parts = [merge(blades).setNormals([0, 1, 0], { blend: 0.7 })];
+    // Dense heart: a few cut-out cards of fine blades leaning out of the middle.
+    const fine = [];
+    const fineRamp = colorRamp([[0, p.colors[0]], [0.5, p.colors[1]], [1, toColor(p.colors[1]).clone().lerp(toColor(p.colors[2]), 0.6)]]);
+    for (let i = 0; i < 5; i++) {
+      const a = a0 + 1 + (i / 5) * TAU + rng.range(-0.3, 0.3);
+      const lean = rng.range(0.12, 0.42);
+      const L = H * rng.range(0.55, 0.72);
+      const pts = arc(v3(Math.cos(a) * 0.01, 0, Math.sin(a) * 0.01), v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean)), L, 2, { droop: 0.3 });
+      fine.push(ribbon(pts, { width: L * 0.62, side: v3(-Math.sin(a), 0, Math.cos(a)), color: (t) => fineRamp(t) }));
+    }
+    const heart = merge(fine).setNormals([0, 1, 0], { blend: 0.7 });
+    // Seed plumes on thin stalks that overtop the blades and nod over.
     const heads = count(rng, p.seedHeads);
+    const plumeRamp = colorRamp([[0, straw.clone().multiplyScalar(0.72)], [0.5, straw], [1, tone(straw.clone(), 0, -0.05, 0.08)]]);
     for (let i = 0; i < heads; i++) {
       const a = rng() * TAU;
-      const lean = rng.range(0.05, 0.25);
+      const lean = rng.range(0.05, 0.22);
       const h = H * rng.range(1.0, 1.2);
-      const top = v3(Math.cos(a) * h * Math.sin(lean), h * Math.cos(lean), Math.sin(a) * h * Math.sin(lean));
-      parts.push(stem([v3(0, 0, 0), top], 0.003, 0.0015, [p.colors[1], p.seedColor]).material(STEM));
-      const dir = top.clone().normalize();
-      const len = H * rng.range(0.14, 0.2);
-      const hp = [top.clone().addScaledVector(dir, -len * 0.1), top.clone().addScaledVector(dir, len * 0.5), top.clone().addScaledVector(dir, len)];
-      const ramp = colorRamp([[0, toColor(p.seedColor).clone().multiplyScalar(0.8)], [1, p.seedColor]]);
-      for (const rot of [0, Math.PI / 2]) {
-        const sd = v3(-Math.sin(a + rot), 0, Math.cos(a + rot));
-        parts.push(ribbon(hp, { width: (t) => (t >= 0.999 ? 0 : 0.022 * Math.sin(Math.PI * (0.25 + t * 0.6))), side: sd, color: (t) => ramp(t) })
-          .setNormals([0, 1, 0], { blend: 0.6 }).material(LEAF));
+      const dir = v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
+      const stalk = arc(v3(0, 0, 0), dir, h, 3, { droop: 0.22, curl: (t) => t * 2 });
+      parts.push(ribbon(stalk.slice(0, 3), { width: 0.007, color: (t) => toColor(p.colors[1]).clone().lerp(straw, t) }));
+      const plume = stalk.slice(2);
+      const d2 = plume[1].clone().sub(plume[0]).normalize();
+      plume.push(plume[1].clone().addScaledVector(d2.add(v3(0, -0.35, 0)).normalize(), h * 0.09));
+      const sd = new Vector3().crossVectors(d2, UP).normalize();
+      for (const s2 of [sd, new Vector3().crossVectors(sd, d2).normalize()]) {
+        parts.push(ribbon(plume, { width: (t) => (t >= 0.999 ? 0 : 0.008 + 0.034 * Math.sin(Math.PI * clamp(t * 1.1)) ** 0.8), side: s2, color: (t) => plumeRamp(t) })
+          .setNormals([0, 1, 0], { blend: 0.6 }));
       }
     }
-    return windUp(merge(parts), H, 0.12, 1.6);
+    return windOut(merge(merge(parts).material(GREEN), heart.material(BLADECARD)), H * 1.1, 0.17, 1.6);
   },
 });
 
 defineAsset('reed.cattail', {
-  description: 'Lakeside reeds: long strap leaves with brown cattail spikes (~1.6 m).',
+  description: 'Lakeside reeds: long arching strap leaves around velvety brown cattail spikes (~1.7 m).',
   radius: 0.25,
   params: {
-    height: 1.6,
+    height: 1.7,
     leaves: [5, 7],
     stems: [2, 3],
-    colors: ['#3b6a2c', '#6b9a3e', '#b7c46a'], // base, mid, tips
-    head: ['#4a2f1c', '#7a4f2e'],
+    colors: ['#2f5f2a', '#6b9e3e', '#c3cd70'], // base, mid, tips
+    head: ['#3f2616', '#8a5a34'],
   },
   build(p, rng) {
     const H = p.height;
-    const parts = [];
-    const ramp = colorRamp([[0, p.colors[0]], [0.55, p.colors[1]], [1, p.colors[2]]]);
+    const green = [], solid = [];
+    const ramp = colorRamp([[0, p.colors[0]], [0.5, p.colors[1]], [1, p.colors[2]]]);
     const n = count(rng, p.leaves);
     const a0 = rng() * TAU;
     const leaves = [];
     for (let i = 0; i < n; i++) {
-      const a = a0 + (i / n) * TAU + rng.range(-0.3, 0.3);
-      const lean = rng.range(0.05, 0.3);
-      const L = H * rng.range(0.6, 0.95);
-      const dir = v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
-      const r0 = rng.range(0.01, 0.05);
-      const flop = rng.chance(0.35) ? rng.range(0.14, 0.26) : rng.range(0.02, 0.08);
-      const pts = arc(v3(Math.cos(a) * r0, 0, Math.sin(a) * r0), dir, L, 4, { droop: flop, curl: (t) => t * 2 });
-      const W = rng.range(0.022, 0.032);
-      leaves.push(ribbon(pts, {
-        width: (t) => (t >= 0.999 ? 0 : W * (1 - t * 0.4)),
-        side: v3(-Math.sin(a), 0, Math.cos(a)).applyAxisAngle(UP, rng.range(-0.6, 0.6)),
-        color: (t) => ramp(t),
+      const a = a0 + i * 2.4 + rng.range(-0.3, 0.3);
+      const flop = rng.chance(0.35);
+      leaves.push(blade(rng, a, {
+        length: H * rng.range(0.62, 0.95), lean: rng.range(0.05, 0.3), bend: flop ? rng.range(1.2, 2.0) : rng.range(0.2, 0.6),
+        width: rng.range(0.04, 0.056), steps: 4, r0: rng.range(0.01, 0.05), ramp,
       }));
     }
-    parts.push(merge(leaves).setNormals([0, 1, 0], { blend: 0.55 }).material(LEAF));
+    green.push(merge(leaves).setNormals([0, 1, 0], { blend: 0.5 }));
     const k = count(rng, p.stems);
-    const headRamp = colorRamp([[0, p.head[0]], [1, p.head[1]]]);
+    const headRamp = colorRamp([[0, p.head[0]], [0.5, p.head[1]], [1, p.head[0]]]);
     for (let i = 0; i < k; i++) {
       const a = a0 + rng.range(0, TAU);
       const lean = rng.range(0.02, 0.1);
-      const h = H * (i === 0 ? 1 : rng.range(0.8, 0.95));
+      const h = H * (i === 0 ? 1 : rng.range(0.78, 0.95));
       const dir = v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
       const r0 = rng.range(0, 0.03);
       const base = v3(Math.cos(a) * r0, 0, Math.sin(a) * r0);
-      const hh = H * 0.13, hr = 0.022;
+      const hh = H * rng.range(0.11, 0.14), hr = 0.03;
       const headAt = base.clone().addScaledVector(dir, h - hh * 1.6);
-      parts.push(stem([base, headAt], 0.006, 0.005, [p.colors[0], p.colors[1]]).material(STEM));
-      const head = lathe([[0, 0], [hr, hh * 0.1], [hr * 0.92, hh * 0.9], [0, hh]], { segments: 6 }).shadeSmooth()
-        .colorBy((q) => headRamp(clamp(q.y / hh) * 0.6 + 0.2 + (q.x > 0 ? 0.15 : 0)));
-      parts.push(place(head, headAt, dir, rng() * TAU).material(SOLID));
+      green.push(stem([base, headAt], 0.007, 0.0055, [p.colors[0], p.colors[1]]));
+      // Sausage-shaped seed head, lit side a little warmer.
+      const head = lathe([[0, 0], [hr, hh * 0.08], [hr * 0.95, hh * 0.92], [0, hh]], { segments: 5 }).shadeSmooth()
+        .colorBy((q) => headRamp(clamp(0.5 + q.x / hr * 0.3 + (q.y / hh - 0.5) * 0.25)));
+      solid.push(place(head, headAt, dir, rng() * TAU));
       const spikeBase = headAt.clone().addScaledVector(dir, hh * 0.95);
-      parts.push(stem([spikeBase, spikeBase.clone().addScaledVector(dir, hh * 0.6)], 0.003, 0.0004, [p.colors[1], p.colors[2]]).material(STEM));
+      green.push(stem([spikeBase, spikeBase.clone().addScaledVector(dir, hh * 0.7)], 0.0035, 0.0004, [p.colors[1], p.colors[2]]));
     }
-    return windUp(merge(parts), H, 0.13, 1.8);
+    return windUp(merge(merge(green).material(GREEN), merge(solid).material({ ...SOLID, rim: 1.4, detail: 'none' })), H, 0.15, 1.8);
   },
 });
 
 // =================================================================== mushrooms
 
 /**
- * One mushroom: stem + cap (lathes). cap shape: 'dome' | 'cone' | 'flat'.
- * The gill underside is a separate lathe so the cap colour stays crisp right up to the rim.
- * stemPts 2 | 3 (3 adds a gentle bulge), capPts 2 (cone) | 3 (rounded).
+ * One mushroom from lathes: stem (optionally with a bulbous foot), cap and gill underside.
+ *   shape: 'dome' | 'cone' | 'flat' | 'bell';  rings: 2 (simple) | 3 (rounded, curled rim)
+ * The gills are a separate lathe so the cap colour stays crisp right up to the rim.
  */
-function mushroom({ h, R, stemR, capH, segs, shape = 'dome', capColors, under, stemColor, stemPts = 3, capPts = 3 }) {
+function mushroom({ h, R, stemR, capH, segs, stemSegs = segs - 1, shape = 'dome', rings = 3, capColors, under, stemColor, bulb = false }) {
   const capY = h - capH;
-  const sp = stemPts === 3
-    ? [[stemR * 1.3, 0], [stemR, h * 0.45], [stemR * 0.85, capY + capH * 0.3]]
-    : [[stemR * 1.2, 0], [stemR * 0.85, capY + capH * 0.3]];
-  const stemM = lathe(sp, { segments: Math.max(5, segs - 2) })
-    .colorBy((q) => toColor(stemColor).clone().multiplyScalar(lerp(0.75, 1, clamp(q.y / capY))))
+  const sp = bulb
+    ? [[stemR * 1.7, 0], [stemR * 1.25, h * 0.2], [stemR * 0.85, capY + capH * 0.3]]
+    : [[stemR * 1.3, 0], [stemR * 0.85, capY + capH * 0.3]];
+  const stemM = lathe(sp, { segments: Math.max(3, stemSegs) })
+    .colorBy((q) => toColor(stemColor).clone().multiplyScalar(lerp(0.72, 1, clamp(q.y / Math.max(capY, 1e-3)))))
     .shadeSmooth();
-  const k = shape === 'cone' ? [0.42, 0.78] : shape === 'flat' ? [0.8, 0.75] : [0.74, 0.7];
-  const rimY = shape === 'flat' ? capY + capH * 0.08 : capY;
-  const top = capPts === 3 ? [[R, rimY], [R * k[0], capY + capH * k[1]], [0, h]] : [[R, rimY], [0, h]];
-  const ramp = colorRamp([[0, capColors[0]], [1, capColors[1]]]);
+  // Cap profile from the rim up to the crown.
+  const prof = {
+    dome: [[1, 0], [0.8, 0.62], [0.42, 0.92], [0, 1]],
+    flat: [[1, 0.1], [0.86, 0.6], [0.45, 0.88], [0, 0.94]],
+    cone: [[1, 0], [0.5, 0.52], [0.16, 0.9], [0, 1.08]],
+    bell: [[1, 0], [0.82, 0.3], [0.5, 0.82], [0, 1]],
+  }[shape];
+  const pts = rings >= 3 ? prof : [prof[0], prof[1], prof[3]];
+  const top = pts.map(([r, y]) => [r * R, capY + y * capH]);
+  if (rings >= 3) top.unshift([R * 0.9, capY - capH * 0.07]); // rim curls under
+  const ramp = colorRamp([[0, capColors[0]], [0.35, capColors[0]], [1, capColors[1]]]);
   const cap = lathe(top, { segments: segs }).shadeSmooth()
     .colorBy((q) => ramp(clamp((q.y - capY) / capH)));
-  const gills = lathe([[stemR * 0.7, capY + capH * 0.18], [R * 0.995, rimY - 0.0005]], { segments: segs }).shadeSmooth().color(under);
-  return { mesh: merge(stemM, cap, gills), capY };
+  const rimY = top[0][1];
+  const gills = lathe([[stemR * 0.8, capY + capH * 0.22], [top[0][0] * 0.99, rimY + 0.0005]], { segments: segs }).shadeSmooth()
+    .colorBy((q) => toColor(under).clone().multiplyScalar(Math.hypot(q.x, q.z) > R * 0.5 ? 1 : 0.7));
+  /** Point and outward normal on the cap at u (0 = crown .. 1 = rim), azimuth a. */
+  const onCap = (u, a) => {
+    const f = clamp(1 - u) * (prof.length - 1);
+    const i = Math.min(prof.length - 2, Math.floor(f)), t = f - i;
+    const r = lerp(prof[i][0], prof[i + 1][0], t) * R, y = capY + lerp(prof[i][1], prof[i + 1][1], t) * capH;
+    const dr = (prof[i + 1][0] - prof[i][0]) * R, dy = (prof[i + 1][1] - prof[i][1]) * capH;
+    const nrm = v3(Math.cos(a) * dy, -dr, Math.sin(a) * dy).normalize();
+    return { p: v3(Math.cos(a) * r, y, Math.sin(a) * r), n: nrm };
+  };
+  return { mesh: merge(stemM, cap, gills), capY, onCap };
 }
 
+/** Lean a mushroom away from the cluster centre and move it out to distance d at azimuth a. */
+function settle(mesh, a, lean, d) {
+  mesh.rotate([-Math.sin(a), 0, Math.cos(a)], -lean);
+  return mesh.translate(Math.cos(a) * d, 0, Math.sin(a) * d);
+}
+
+/** Finish a mushroom cluster: on the ground, centred on its footprint. */
+function cluster(parts, mat) {
+  const m = merge(parts).toGround().material(mat);
+  const b = m.bounds();
+  return m.translate(-b.center.x, 0, -b.center.z);
+}
+
+const CAP = { specular: 1, gloss: 80, rim: 1.2, wind: 0 };
+
 defineAsset('mushroom.red', {
-  description: 'Red-capped, white-spotted toadstools in a small cluster.',
+  description: 'Plump red toadstool with white warts, a bulbous foot and a youngster or two at its side.',
   radius: 0.15,
   params: {
-    size: 0.24, // height of the largest toadstool
-    cap: ['#c4161c', '#ff3b2e'], // rim -> crown
+    size: 0.26, // height of the largest toadstool
+    cap: ['#b3121a', '#ff4530'], // rim -> crown
     spots: '#fff8ea',
-    stem: '#f3ead8',
+    stem: '#f6eeda',
     gills: '#eadcbc',
     count: [1, 2], // small ones beside the main one
   },
@@ -777,52 +644,41 @@ defineAsset('mushroom.red', {
     const a0 = rng() * TAU;
     for (let i = 0; i <= extra; i++) {
       const big = i === 0;
-      const s = big ? p.size * rng.range(0.9, 1.1) : p.size * rng.range(0.38, 0.6);
+      const s = big ? p.size * rng.range(0.9, 1.1) : p.size * rng.range(0.36, 0.58);
       const a = a0 + i * rng.range(2, 2.6);
-      const R = s * (big ? rng.range(0.45, 0.55) : rng.range(0.42, 0.52));
-      const capH = s * rng.range(0.34, 0.42);
-      const segs = big ? (extra > 1 ? 7 : 8) : extra > 1 ? 5 : 6;
-      const { mesh } = mushroom({
-        h: s, R, stemR: s * (big ? 0.12 : 0.13), capH, segs, capColors: p.cap.map((c) => vary(c, rng, 0.008, 0.03, 0.03)),
-        under: p.gills, stemColor: p.stem, stemPts: big && extra < 2 ? 3 : 2,
+      const R = s * (big ? rng.range(0.5, 0.6) : rng.range(0.4, 0.5));
+      const capH = s * (big ? rng.range(0.36, 0.44) : rng.range(0.42, 0.55)); // youngsters are still button-shaped
+      const m = mushroom({
+        h: s, R, stemR: s * (big ? 0.13 : 0.15), capH, segs: big ? 6 : 5, stemSegs: big ? 4 : 3, rings: big ? 3 : 2,
+        shape: big ? 'dome' : 'bell', capColors: p.cap.map((c) => vary(c, rng, 0.008, 0.03, 0.03)),
+        under: p.gills, stemColor: p.stem, bulb: big,
       });
-      // White spots on the upper cap (small flat pentagons/diamonds hugging the dome).
-      const nSpots = big ? rng.int(5, 6) : extra > 1 ? 1 : 2;
+      // White warts hugging the cap: a crown patch and a loose ring or two.
+      const nSpots = big ? rng.int(6, 7) : 2;
       const spots = [];
-      const capY = s - capH;
       for (let k = 0; k < nSpots; k++) {
         const crown = big && k === 0;
-        const sa = (k / nSpots) * TAU + rng.range(-0.35, 0.35);
-        const u = crown ? 0 : rng.range(0.35, 0.75); // 0 = crown, 1 = rim
-        // the cap top is a lathe through (R, capY) - (0.74R, capY + 0.7capH) - (0, s): sample that polyline
-        const q = u < 0.5 ? [lerp(0, R * 0.74, u * 2), lerp(s, capY + capH * 0.7, u * 2)] : [lerp(R * 0.74, R, (u - 0.5) * 2), lerp(capY + capH * 0.7, capY, (u - 0.5) * 2)];
-        const pos = v3(Math.cos(sa) * q[0] * 0.97, q[1], Math.sin(sa) * q[0] * 0.97);
-        const slope = u < 0.5 ? [capH * 0.3, R * 0.74] : [capH * 0.7, R * 0.26];
-        const nrm = v3(Math.cos(sa) * slope[0], slope[1], Math.sin(sa) * slope[0]).normalize();
-        if (crown) nrm.set(0, 1, 0);
-        const sr = R * rng.range(0.13, 0.19) * (crown ? 1.25 : 1);
-        spots.push(place(fan(ring(sr, big ? 5 : 4, 0, rng() * TAU), { centerY: sr * 0.2, center: p.spots, edge: p.spots }), pos.addScaledVector(nrm, 0.003), nrm, 0));
+        const sa = (k / nSpots) * TAU + rng.range(-0.3, 0.3);
+        const at = m.onCap(crown ? 0.04 : rng.range(0.32, 0.72), sa);
+        if (crown) at.n.set(0, 1, 0);
+        const sr = R * rng.range(0.1, 0.15) * (crown ? 1.25 : 1);
+        const q = PolyMesh.fromData(ring(sr, crown ? 5 : 4, 0, rng() * TAU), [crown ? [0, 1, 2, 3, 4] : [0, 1, 2, 3]]).color(p.spots);
+        spots.push(place(q, at.p.addScaledVector(at.n, 0.004), at.n, 0));
       }
-      const one = merge(mesh, ...spots);
-      const lean = big ? rng.range(0, 0.1) : rng.range(0.12, 0.3);
-      one.rotate([-Math.sin(a), 0, Math.cos(a)], lean); // lean away from the cluster centre
-      const d = big ? 0 : (p.size * 0.5 + s * 0.3) * rng.range(0.85, 1);
-      one.translate(Math.cos(a) * d, 0, Math.sin(a) * d);
-      parts.push(one);
+      const one = merge(m.mesh, ...spots);
+      parts.push(settle(one, a, big ? rng.range(0, 0.1) : rng.range(0.15, 0.35), big ? 0 : (p.size * 0.42 + s * 0.3) * rng.range(0.85, 1)));
     }
-    const m = merge(parts).toGround().material({});
-    const b = m.bounds();
-    return m.translate(-b.center.x, 0, -b.center.z);
+    return cluster(parts, CAP);
   },
 });
 
 defineAsset('mushroom.brown', {
-  description: 'Cluster of small brown woodland mushrooms.',
+  description: 'Huddle of small brown woodland mushrooms of one species, caps tilting every which way.',
   radius: 0.12,
   params: {
-    size: 0.14, // height of the largest one
-    cap: ['#6b3f22', '#b8834f'], // rim -> crown
-    stem: '#ece0c8',
+    size: 0.16, // height of the largest one
+    cap: ['#5f351c', '#c08a52'], // rim -> crown
+    stem: '#efe3cb',
     gills: '#d8c3a0',
     count: [3, 4],
   },
@@ -830,45 +686,74 @@ defineAsset('mushroom.brown', {
     const parts = [];
     const n = count(rng, p.count);
     const a0 = rng() * TAU;
-    const shapes = ['dome', 'cone', 'flat'];
+    const shapes = ['dome', 'cone', 'flat', 'bell'];
     const shape0 = rng.pick(shapes);
     for (let i = 0; i < n; i++) {
-      const s = p.size * (i === 0 ? 1 : rng.range(0.45, 0.85));
+      const s = p.size * (i === 0 ? 1 : rng.range(0.42, 0.85));
       const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4);
-      const d = i === 0 ? 0 : p.size * rng.range(0.42, 0.7);
-      const shape = rng.chance(0.7) ? shape0 : rng.pick(shapes); // mostly one species
-      const capColors = [vary(p.cap[0], rng, 0.01, 0.05, 0.04), vary(p.cap[1], rng, 0.01, 0.05, 0.05)];
-      const { mesh } = mushroom({
-        h: s, R: s * rng.range(0.36, 0.48), stemR: s * 0.085, capH: s * rng.range(0.28, 0.4), segs: 6, shape,
-        capColors, under: p.gills, stemColor: p.stem, stemPts: 2, capPts: i < 2 ? 3 : 2,
+      const d = i === 0 ? 0 : p.size * rng.range(0.4, 0.66);
+      const shape = rng.chance(0.8) ? shape0 : rng.pick(shapes); // mostly one species
+      const slim = shape === 'cone' || shape === 'bell';
+      const m = mushroom({
+        h: s, R: s * (slim ? rng.range(0.3, 0.38) : rng.range(0.4, 0.52)), stemR: s * 0.085,
+        capH: s * (slim ? rng.range(0.42, 0.52) : rng.range(0.26, 0.36)), segs: 5, stemSegs: 4, shape, rings: i === 0 ? 3 : 2,
+        capColors: [vary(p.cap[0], rng, 0.01, 0.05, 0.04), vary(p.cap[1], rng, 0.01, 0.05, 0.05)], under: p.gills, stemColor: p.stem,
       });
-      mesh.rotateY(rng() * TAU);
-      mesh.rotate([-Math.sin(a), 0, Math.cos(a)], i === 0 ? rng.range(0, 0.1) : rng.range(0.1, 0.35));
-      mesh.translate(Math.cos(a) * d, 0, Math.sin(a) * d);
-      parts.push(mesh);
+      m.mesh.rotateY(rng() * TAU);
+      parts.push(settle(m.mesh, a, i === 0 ? rng.range(0, 0.12) : rng.range(0.12, 0.4), d));
     }
-    const m = merge(parts).toGround().material({});
-    const b = m.bounds();
-    return m.translate(-b.center.x, 0, -b.center.z);
+    return cluster(parts, CAP);
+  },
+});
+
+defineAsset('mushroom.glow', {
+  description: 'Cluster of slender bell-capped mushrooms that glow and softly pulse in the dark (night accent, ~0.25 m).',
+  radius: 0.14,
+  params: {
+    size: 0.26, // height of the tallest one
+    cap: ['#1f6f86', '#6fd6d0'], // rim -> crown (daylight colours)
+    stem: '#a9cfc8',
+    gills: '#9fe8de',
+    glow: '#25c8c0',
+    glowIntensity: 0.45, // 0 = an ordinary pale mushroom
+    count: [3, 4],
+  },
+  build(p, rng) {
+    const parts = [];
+    const n = count(rng, p.count);
+    const a0 = rng() * TAU;
+    for (let i = 0; i < n; i++) {
+      const s = p.size * (i === 0 ? 1 : rng.range(0.4, 0.9));
+      const a = a0 + i * 2.4 + rng.range(-0.3, 0.3);
+      const d = i === 0 ? 0 : p.size * rng.range(0.22, 0.52);
+      const m = mushroom({
+        h: s, R: s * rng.range(0.2, 0.27), stemR: s * 0.04, capH: s * rng.range(0.26, 0.34), segs: 5, stemSegs: 3, shape: 'bell', rings: i === 0 ? 3 : 2,
+        capColors: [vary(p.cap[0], rng, 0.01, 0.04, 0.03), vary(p.cap[1], rng, 0.01, 0.04, 0.03)], under: p.gills, stemColor: p.stem,
+      });
+      parts.push(settle(m.mesh, a, i === 0 ? rng.range(0, 0.1) : rng.range(0.1, 0.38), d));
+    }
+    const mat = { rim: 1.4, detail: 'none', wind: 0, translucency: 0.6 };
+    if (p.glowIntensity > 0) Object.assign(mat, { emissive: p.glow, emissiveIntensity: p.glowIntensity, pulse: { amount: 0.4, speed: 1.6 } });
+    return cluster(parts, mat);
   },
 });
 
 // =================================================================== water
 
 defineAsset('lily.pad', {
-  description: 'A few floating lily pads (notched discs) with an optional water-lily blossom; lies on y = 0.',
+  description: 'A few floating lily pads (notched, veined, glossy) with an optional water-lily blossom; lies on y = 0.',
   radius: 0.5,
   params: {
     pads: [3, 4],
     size: 0.32, // radius of the largest pad
-    colors: ['#4f9136', '#82c252'], // centre -> rim
+    colors: ['#3f8532', '#86c653'], // centre -> rim
     rim: '#a8574a', // thin reddish edge tint
     flower: 0.7, // chance of a blossom
-    petal: ['#fff8fb', '#ff8fbd'], // base -> tip
+    petal: ['#fffafc', '#ff8fbd'], // base -> tip
     center: '#ffd34a',
   },
   build(p, rng) {
-    const parts = [];
+    const pads = [], blossom = [];
     const n = count(rng, p.pads);
     const placed = [];
     for (let i = 0; i < n; i++) {
@@ -878,54 +763,67 @@ defineAsset('lily.pad', {
         const a = rng() * TAU;
         const d = rng.range(0.6, 1.4) * p.size;
         const c = v3(Math.cos(a) * d, 0, Math.sin(a) * d);
-        if (placed.every((o) => o.pos.distanceTo(c) > (o.R + R) * 0.82)) { pos = c; break; }
         pos = c;
+        if (placed.every((o) => o.pos.distanceTo(c) > (o.R + R) * 0.85)) break;
       }
       placed.push({ pos, R });
-      const notch = rng.range(0.12, 0.2);
-      const k = 11;
-      const rim = [];
+      const notch = rng.range(0.14, 0.24);
+      const k = 9;
+      const tint = rng.range(-0.025, 0.025), lt = rng.range(-0.05, 0.04);
+      const base = tone(toColor(p.colors[0]).clone(), tint, 0, lt);
+      const edge = tone(toColor(p.colors[1]).clone(), tint, 0, lt);
+      const lip = edge.clone().lerp(toColor(p.rim), 0.3);
+      const pad = new PolyMesh();
+      const c = new Vert(v3(0, 0.004, 0));
+      c.col = edge.clone().lerp(base, 0.4); // pale spot where the stalk joins
+      c.n = v3(0, 1, 0);
+      const rimV = [], midV = [];
       for (let j = 0; j <= k; j++) {
         const a = -(notch + (j / k) * (TAU - 2 * notch));
-        const wob = 1 + 0.04 * Math.sin(a * 3 + i);
-        rim.push([Math.cos(a) * R * wob, 0.006, Math.sin(a) * R * wob]);
+        const vein = j % 2 === 0; // veins run to every other rim vertex
+        const wob = (1 + 0.05 * Math.sin(a * 3 + i * 2)) * (vein ? 1.03 : 0.97);
+        const dir = v3(Math.cos(a), 0, Math.sin(a));
+        const mv = new Vert(dir.clone().multiplyScalar(R * 0.55).setY(0.002));
+        mv.col = base.clone().lerp(edge, vein ? 0.55 : 0.15);
+        mv.n = v3(dir.x * 0.25, 1, dir.z * 0.25).normalize();
+        const rv = new Vert(dir.clone().multiplyScalar(R * wob).setY(0.012)); // rim lifts off the water
+        rv.col = (vein ? edge.clone() : edge.clone().lerp(base, 0.3)).lerp(lip, 0.5);
+        rv.n = v3(-dir.x * 0.45, 1, -dir.z * 0.45).normalize();
+        midV.push(mv);
+        rimV.push(rv);
       }
-      const ramp = colorRamp([[0, p.colors[0]], [0.8, p.colors[1]], [1, toColor(p.colors[1]).clone().lerp(toColor(p.rim), 0.22)]]);
-      const tint = rng.range(-0.025, 0.025), lt = rng.range(-0.05, 0.04);
-      const pad = new PolyMesh();
-      const c = new Vert(v3(0, 0.002, 0));
-      c.col = ramp(0).offsetHSL(tint, 0, lt);
-      const vs = rim.map(([x, y, z]) => { const v = new Vert(v3(x, y, z)); v.col = ramp(1).offsetHSL(tint, 0, lt); return v; });
-      // mid ring so the colour ramp reads (centre -> rim)
-      const mids = rim.map(([x, , z]) => { const v = new Vert(v3(x * 0.55, 0.004, z * 0.55)); v.col = ramp(0.5).offsetHSL(tint, 0, lt); return v; });
       for (let j = 0; j < k; j++) {
-        pad.addFace([c, mids[j + 1], mids[j]]);
-        pad.addFace([mids[j], mids[j + 1], vs[j + 1], vs[j]]);
+        pad.addFace([c, midV[j + 1], midV[j]], { smooth: true });
+        pad.addFace([midV[j], midV[j + 1], rimV[j + 1], rimV[j]], { smooth: true });
       }
-      pad.setNormals([0, 1, 0], { blend: 0.85 });
-      pad.rotateY(rng() * TAU).translate(pos.x, i * 0.0015, pos.z);
-      parts.push(pad.material({ side: 'double', foliage: true }));
+      pad.rotateY(rng() * TAU).translate(pos.x, i * 0.002, pos.z);
+      pads.push(pad);
     }
     if (rng() < p.flower) {
       const host = placed[rng.int(0, placed.length - 1)];
-      const at = host.pos.clone().add(v3(rng.range(-0.3, 0.3) * host.R, 0.012, rng.range(-0.3, 0.3) * host.R));
-      const ramp = colorRamp([[0, p.petal[0]], [0.45, p.petal[0]], [1, p.petal[1]]]);
+      const at = host.pos.clone().add(v3(rng.range(-0.3, 0.3) * host.R, 0.02, rng.range(-0.3, 0.3) * host.R));
+      const D = p.size * rng.range(0.8, 0.95);
       const petals = [];
-      const D = p.size * rng.range(0.75, 0.9);
-      for (const [cnt, len, rise, ph] of [[8, 1, 0.25, 0], [7, 0.8, 0.75, 0.4], [5, 0.55, 1.2, 0.9]]) {
+      // Three whorls of pointed petals: flat outer ring, half-raised middle, upright heart.
+      for (const [cnt, len, rise, ph, mix] of [[8, 1, 0.22, 0, 1], [6, 0.82, 0.72, 0.4, 0.6], [4, 0.6, 1.15, 0.9, 0.25]]) {
         for (let j = 0; j < cnt; j++) {
           const a = ph + (j / cnt) * TAU + rng.range(-0.08, 0.08);
-          const dir = v3(Math.cos(a) * Math.cos(rise), Math.sin(rise), Math.sin(a) * Math.cos(rise));
+          const dir = polar(a, rise);
           const L = D * 0.5 * len;
-          const spine = [dir.clone().multiplyScalar(L * 0.05), dir.clone().multiplyScalar(L)];
-          petals.push(ribbon(spine, { width: L * 0.55, side: v3(-Math.sin(a), 0, Math.cos(a)), color: (t) => ramp(t) }));
+          const tipCol = toColor(p.petal[0]).clone().lerp(toColor(p.petal[1]), mix);
+          petals.push(petalTri(dir.clone().multiplyScalar(L * 0.06), dir.clone().multiplyScalar(L), v3(-Math.sin(a), 0, Math.cos(a)), L * 0.95, p.petal[0], tipCol));
         }
       }
-      const head = merge(petals).setNormals([0, 1, 0], { blend: 0.6 }).material({ ...PETAL, wind: 0 });
-      const heart = fan(ring(D * 0.08, 6, D * 0.08), { centerY: D * 0.12, center: p.center, edge: toColor(p.center).clone().offsetHSL(-0.03, 0, -0.1) }).material({ foliage: true });
-      parts.push(merge(head, heart).translate(at.x, at.y, at.z));
+      blossom.push(merge(petals).setNormals([0, 1, 0], { blend: 0.6 }).translate(at.x, at.y, at.z));
+      const heart = fan(ring(D * 0.09, 5, D * 0.06), { centerY: D * 0.13, center: p.center, edge: tone(toColor(p.center).clone(), -0.03, 0, -0.1) });
+      // solid collar so the blossom still reads when its cut-out petals are minified away
+      const collar = fan(ring(D * 0.3, 6, D * 0.07), { centerY: D * 0.012, center: p.petal[0], edge: toColor(p.petal[0]).clone().lerp(toColor(p.petal[1]), 0.5) })
+        .setNormals([0, 1, 0], { blend: 0.6 });
+      pads.push(merge(heart, collar).translate(at.x, at.y, at.z));
     }
     // Recentre the cluster on the origin (footprint centre).
+    const parts = [merge(pads).material({ ...GLOSSY, wind: 0 })];
+    if (blossom.length) parts.push(merge(blossom).material({ ...PETAL, wind: 0 }));
     const m = merge(parts);
     const b = m.bounds();
     m.translate(-b.center.x, -b.min.y, -b.center.z);
@@ -936,57 +834,45 @@ defineAsset('lily.pad', {
 // =================================================================== broadleaf
 
 defineAsset('plant.broadleaf', {
-  description: 'Low hosta-like plant with a few big, glossy, folded leaves (~0.5 m).',
+  description: 'Low hosta-like plant: a rosette of big, glossy, folded leaves on arching stalks (~0.5 m).',
   radius: 0.35,
   params: {
     height: 0.5,
-    leaves: [5, 7],
-    colors: ['#1f4f24', '#3a8433', '#78bd4a'], // base, mid, tip
-    vein: '#b9df7a', // midrib highlight
+    leaves: [7, 9],
+    colors: ['#143c22', '#2a7a2f', '#6cb843'], // base, mid, tip
+    vein: '#c9ea8a', // midrib highlight
     margin: null, // e.g. '#eef0b0' for variegated (cream-edged) leaves
   },
   build(p, rng) {
     const H = p.height;
     const n = count(rng, p.leaves);
     const a0 = rng() * TAU;
-    const ramp = colorRamp([[0, p.colors[0]], [0.45, p.colors[1]], [1, p.colors[2]]]);
-    const blades = [], stalks = [];
+    const ramp = colorRamp([[0, p.colors[0]], [0.4, p.colors[1]], [1, p.colors[2]]]);
+    const parts = [];
+    const nInner = Math.ceil(n / 3);
     for (let i = 0; i < n; i++) {
-      const inner = i < Math.ceil(n / 3);
-      const a = a0 + (i / n) * TAU * (inner ? 1 : 1) + rng.range(-0.3, 0.3) + (inner ? 0.5 : 0);
+      const inner = i < nInner;
+      const a = a0 + (inner ? (i / nInner) * TAU + 0.6 : ((i - nInner) / (n - nInner)) * TAU) + rng.range(-0.3, 0.3);
       const out = v3(Math.cos(a), 0, Math.sin(a));
-      const stalkH = H * (inner ? rng.range(0.45, 0.6) : rng.range(0.22, 0.36));
-      const stalkOut = H * (inner ? rng.range(0.06, 0.12) : rng.range(0.14, 0.24));
-      const s0 = out.clone().multiplyScalar(rng.range(0.01, 0.035));
+      const side = v3(-Math.sin(a), rng.range(-0.2, 0.2), Math.cos(a));
+      const stalkH = H * (inner ? rng.range(0.42, 0.56) : rng.range(0.2, 0.34));
+      const stalkOut = H * (inner ? rng.range(0.05, 0.12) : rng.range(0.14, 0.26));
+      const s0 = out.clone().multiplyScalar(rng.range(0.01, 0.03));
       const s1 = out.clone().multiplyScalar(stalkOut).setY(stalkH);
-      stalks.push(stem([s0, s1], 0.007, 0.005, [p.colors[0], p.colors[1]]));
-      // Blade: arches out from the stalk top and droops at the tip.
-      const L = H * (inner ? rng.range(0.6, 0.72) : rng.range(0.72, 0.9));
-      const e = inner ? rng.range(0.55, 0.85) : rng.range(0.2, 0.45);
-      const dir = v3(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e));
-      const pts = arc(s1, dir, L, 5, { droop: rng.range(0.18, 0.28) });
-      const W = L * rng.range(0.68, 0.8);
-      const prof = [0.4, 0.88, 1, 0.86, 0.52, 0];
-      const tint = rng.range(-0.02, 0.02), lt = rng.range(-0.04, 0.04);
-      const margin = p.margin ? toColor(p.margin) : null;
-      blades.push(ribbon(pts, {
-        width: (t) => W * prof[Math.round(t * 5)],
-        cols: 2,
-        fold: 0.13,
-        side: v3(-Math.sin(a), 0, Math.cos(a)),
-        color: (t, u) => {
-          const c = ramp(t).offsetHSL(tint, 0, lt);
-          if (u === 0.5) return c.lerp(toColor(p.vein), 0.45);
-          if (margin) return c.lerp(margin, 0.75);
-          return c.multiplyScalar(0.92);
-        },
+      parts.push(ribbon([s0, s1], { width: 0.016, side, color: (t) => ramp(t * 0.4) }));
+      // Blade: lifts off the stalk, arches out and hangs its tip.
+      const L = H * (inner ? rng.range(0.62, 0.76) : rng.range(0.76, 0.95));
+      const pts = arc(s1, polar(a, inner ? rng.range(0.6, 0.95) : rng.range(0.25, 0.5)), L, 4, { droop: rng.range(0.25, 0.38), curl: (t) => 0.5 + t * 1.2 });
+      parts.push(broadBlade(pts, {
+        width: L * rng.range(0.66, 0.8), ramp, vein: p.vein, margin: p.margin, side,
+        tint: rng.range(-0.02, 0.02), lt: rng.range(-0.04, 0.04) + (inner ? 0.03 : 0),
       }));
     }
-    const leaves = merge(blades).shadeSmooth();
-    leaves.setNormals([0, 1, 0], { blend: 0.45 });
-    const m = merge(merge(stalks).material(STEM), leaves.material(LEAF));
-    return windUp(m, H, 0.07, 1.3);
+    const m = merge(parts);
+    m.setNormals([0, 1, 0], { blend: 0.1 });
+    return windOut(m, H * 1.3, 0.09, 1.4).material(GLOSSY);
   },
 });
+
 
 export { PolyMesh, Color };
