@@ -38,7 +38,7 @@ rock.vertexColorFromAO({ samples: 64, distance: 0.8, ground: 0 });   // 烘焙 A
 | `shrinkwrap(target, { mode, axis, both, offset, keepAbove, wrap, limit, cull, group })` | Shrinkwrap | 与 Blender 一致。`mode: 'nearest'`（最近表面点）`\| 'vertex'`（最近顶点）`\| 'project'`（沿 `axis` 投射，如 `'-y'`）`\| 'normal'`（沿顶点法线投射）；`both` 同时试反方向；射线没打中的点不动；`offset` 保持距离；`keepAbove` = Outside Surface；`wrap: 'onSurface' \| 'outsideSurface' \| 'outside' \| 'inside' \| 'above'`；`target` 可以是 PolyMesh 或复用的 `MeshBVH` |
 | `laplacianSmooth({ iterations, lambda, lambdaBorder, preserveVolume, normalized, axes, weights, group })` | Laplacian Smooth | 与 Blender 一致（隐式余切权重求解）。默认值同 Blender：`lambda 0.01, lambdaBorder 0.01, preserveVolume true, normalized true`；λ 取 1..20 强力平滑而几乎不缩小，负值则夸大细节。`weights: 'uniform'` 为扩展（均匀权重） |
 | `relax({ iterations, factor, boundary, sel, group })` | Relax / Smooth Vertices（保体积） | 切平面内向邻点平均移动：把四边形拉均匀而不缩小；开放边界默认固定，`boundary: true` 时沿边界滑动 |
-| `wave({ height, width, narrowness, speed, time, offset, axis, up, start, cyclic, falloff, normals, lifetime, damping, group })` | Wave | `up: 'z'` 时与 Blender 一致（Blender 的帧号即 `time`）。默认 `up: 'y'`：在 XZ 平面传播、沿 Y 抬起；`axis: 'both'` 为同心圆波，单轴为直线波；`normals: true \| 'xz'` 沿顶点法线位移 |
+| `wave({ height, width, narrowness, speed, time, offset, axis, up, start, cyclic, falloff, normals, lifetime, damping, group })` | Wave | `up: 'z'` 时与 Blender 一致（Blender 的帧号即 `time`）。默认 `up: 'y'`：在 XZ 平面传播、沿 Y 抬起；`axis: 'both'` 为同心圆波，单轴为直线波；`normals: true \| 'xz'` 沿顶点法线位移。与 Blender 相同，`cyclic` 的重复波纹只出现在波前（半径 `time × speed`）以内，想要满屏涟漪就把 `time` 调大 |
 | `cast(factor, radius?)` | Cast（球形） | 在 `modifiers.js` 中实现；对居中的网格与 Blender 一致 |
 
 ## 法线与数据

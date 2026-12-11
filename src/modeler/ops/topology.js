@@ -1030,6 +1030,14 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
   return this;
 };
 
+/** True when the quad folds over itself (the two splits disagree), like Blender's is_quad_flip_v3. */
+function quadFlipped([v1, v2, v3, v4]) {
+  const d12 = new Vector3().subVectors(v1, v2), d23 = new Vector3().subVectors(v2, v3);
+  const d34 = new Vector3().subVectors(v3, v4), d41 = new Vector3().subVectors(v4, v1);
+  const c = (x, y) => new Vector3().crossVectors(x, y);
+  return c(d12, d23).dot(c(d34, d41)) < 0 || c(d23, d34).dot(c(d41, d12)) < 0;
+}
+
 /** Blender's join_triangles quad quality (lower is better). */
 function quadError(v1, v2, v3, v4) {
   const triN = (a, b, c) => new Vector3().subVectors(b, a).cross(_c.subVectors(c, a)).normalize();
@@ -1087,12 +1095,12 @@ P.trisToQuads = function trisToQuads({ angle = 40, shape = 40, seam = false, sha
     const quad = [p, s, q, r];
     if (new Set(quad).size < 4) continue;
     const P4 = quad.map((v) => v.p);
-    // shape: every corner of the quad within `shape` degrees of a right angle
-    let bad = false;
+    // shape: not folded over, and every corner within `shape` degrees of a right angle
+    let bad = quadFlipped(P4);
     for (let k = 0; k < 4 && !bad; k++) {
       _a.subVectors(P4[(k + 3) % 4], P4[k]).normalize();
       _b.subVectors(P4[(k + 1) % 4], P4[k]).normalize();
-      bad = Math.abs(Math.acos(Math.max(-1, Math.min(1, _a.dot(_b)))) - Math.PI / 2) >= shapeLim;
+      bad = Math.abs(Math.acos(Math.max(-1, Math.min(1, _a.dot(_b)))) - Math.PI / 2) > shapeLim;
     }
     if (bad) continue;
     const uv = f1.uv && f2.uv ? [f1.uv[x.i], f2.uv[(y.i + 2) % 3], f1.uv[(x.i + 1) % 3], f1.uv[(x.i + 2) % 3]] : null;
