@@ -78,6 +78,7 @@ const LIT_VERTEX_PARS = /* glsl */ `
 varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
+varying float vOmCloud;
 `;
 
 // After project_vertex: world position of the (wind-displaced) vertex and of the instance origin.
@@ -92,6 +93,8 @@ const LIT_VERTEX = /* glsl */ `
   #endif
   vOmWorld = (modelMatrix * olP).xyz;
   vOmOrigin = (modelMatrix * olO).xyz;
+  // Cloud shadows are hundreds of metres across: per vertex is plenty (and much cheaper).
+  vOmCloud = omCloudShadow(vOmWorld);
 }
 `;
 
@@ -102,6 +105,7 @@ uniform vec2 uOmFade, uOmPulse;
 varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
+varying float vOmCloud;
 
 float olHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
 float olNoise3(vec3 p) {
@@ -131,6 +135,13 @@ float olPointFalloff(float d, float range) {
   float f = range > 0.0 ? clamp(1.0 - d / range, 0.0, 1.0) : 1.0 / (1.0 + 0.2 * d * d);
   f *= f;
   return smoothstep(0.0, 0.06, f) * 0.3 + smoothstep(0.18, 0.26, f) * 0.3 + smoothstep(0.45, 0.55, f) * 0.4;
+}
+
+/** One point light (view space vector to the light), wrapped for translucent surfaces. */
+vec3 olPointLight(vec3 lv, vec3 color, float range, vec3 n) {
+  float d = length(lv);
+  float pd = max(smoothstep(-0.1, 0.3, dot(n, lv / max(d, 1e-4))), uOmLight.y * 0.6);
+  return color * (olPointFalloff(d, range) * pd * 0.3);
 }
 
 /** Procedural albedo variation so vertex-coloured models look hand-painted. */
@@ -233,7 +244,7 @@ const LIT_LIGHTS = /* glsl */ `
     float wobble = (olNoise3(vOmLocal * 2.3 + vOmOrigin * 0.37) - 0.5) * uOmShade.w * 2.0;
     float band = olDiffuse(ndl + wobble, uOmShade.x, uOmShade.y, uOmShade.z);
     float shadow = olSunShadow(vOmWorld, olN, vViewPosition.z);
-    float cloud = omCloudShadow(vOmWorld);
+    float cloud = vOmCloud;
     olSunVis = shadow * cloud;
     olKey = band * olSunVis;
 
@@ -258,7 +269,7 @@ const LIT_LIGHTS = /* glsl */ `
 
     // Rim: fresnel, biased to the sun side, softened in shadow.
     float fres = 1.0 - clamp(dot(olN, olV), 0.0, 1.0);
-    float rim = smoothstep(0.55, 0.85, fres) * (0.3 + 0.7 * clamp(ndl * 0.6 + 0.5, 0.0, 1.0)) * mix(0.45, 1.0, olSunVis);
+    float rim = smoothstep(0.55, 0.85, fres) * (0.3 + 0.7 * clamp(ndl * 0.6 + 0.5, 0.0, 1.0)) * mix(0.2, 1.0, olSunVis);
     reflectedLight.directDiffuse += uRimColor * uOmLight.x * rim * (albedo * 1.2 + 0.02);
 
     // Toon specular: one crisp highlight.
@@ -276,11 +287,7 @@ const LIT_LIGHTS = /* glsl */ `
     #pragma unroll_loop_start
     for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
       olPL = pointLights[ i ];
-      vec3 lv = olPL.position - olGeo;
-      float d = length(lv);
-      float pn = dot(normal, lv / max(d, 1e-4));
-      float pd = max(smoothstep(-0.1, 0.3, pn), uOmLight.y * 0.6);
-      olPoint += olPL.color * olPointFalloff(d, olPL.distance) * pd;
+      olPoint += olPointLight(olPL.position - olGeo, olPL.color, olPL.distance, normal);
     }
     #pragma unroll_loop_end
     reflectedLight.directDiffuse += olPoint * BRDF_Lambert(albedo);
@@ -346,6 +353,7 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     let vs = shader.vertexShader, fs = shader.fragmentShader;
     for (const [a, b] of vertex) vs = replaceOrThrow(vs, a, b, 'vertex');
     for (const [a, b] of fragment) fs = replaceOrThrow(fs, a, b, 'fragment');
+    vs = replaceOrThrow(vs, '#include <common>', `${SCENE_GLSL}\n#include <common>`, 'vertex');
     vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}\nvoid main() {\n  vOmLocal = position;`);
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
     fs = fs.replace('#include <shadowmap_pars_fragment>', SHADOW_PARS);

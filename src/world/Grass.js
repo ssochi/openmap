@@ -25,8 +25,7 @@ const GRASS_PARS_VERT = /* glsl */ `
 attribute vec3 iPos;
 attribute vec4 iData; // yaw, height, width, random
 attribute vec2 iNrm; // terrain normal xz at the root
-uniform float uTime, uWindStrength, uGrassFar, uGrassBend;
-uniform vec2 uWindDir;
+uniform float uGrassFar, uGrassBend; // uTime / uWind* come from SCENE_GLSL
 varying float vBladeT;
 varying vec2 vRootXZ;
 varying float vGust;
@@ -154,7 +153,7 @@ export class Grass {
       key: 'om-grass',
       uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry },
       // Same band / tint settings as the terrain so the far field matches the ground.
-      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.35, detail: 'none', shadowTint: 0.4, translucency: this.o.translucency },
+      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.4, translucency: this.o.translucency },
       vertex: [
         ['#include <common>', `#include <common>\n${GRASS_PARS_VERT}`],
         ['#include <beginnormal_vertex>', GRASS_NORMAL_VERT],

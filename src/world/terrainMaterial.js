@@ -150,7 +150,7 @@ export function createTerrainMaterial(uniforms) {
   return applyLighting(mat, {
     key: 'om-terrain',
     uniforms,
-    lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.35, detail: 'none', shadowTint: 0.4 },
+    lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.4 },
     vertex: [
       ['#include <common>', '#include <common>\nvarying vec3 vOmPos;\nvarying vec3 vOmNormal;\nvarying vec2 vOmUv;'],
       ['#include <begin_vertex>', '#include <begin_vertex>\nvOmPos = position;\nvOmNormal = normal;\nvOmUv = uv;'],

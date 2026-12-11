@@ -206,7 +206,8 @@ export class Scatter {
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.computeBoundingSphere();
-        im.castShadow = part.desc.castShadow !== false && drawDistance > 200;
+        // Everything casts: small plants only exist near the camera, where cascade 0 gives crisp contact shadows.
+        im.castShadow = part.desc.castShadow !== false;
         im.receiveShadow = true;
         if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
         root.add(im);

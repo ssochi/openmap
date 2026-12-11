@@ -148,11 +148,10 @@ export function alphaTexture(kind) {
 
 // ------------------------------------------------------------ shader patches
 
+// uTime / uWindDir / uWindStrength come from SCENE_GLSL (lit materials) or WIND_UNIFORMS (depth).
+const WIND_UNIFORMS = 'uniform float uTime;\nuniform vec2 uWindDir;\nuniform float uWindStrength;\n';
 const WIND_PARS = /* glsl */ `
 attribute float wind;
-uniform float uTime;
-uniform vec2 uWindDir;
-uniform float uWindStrength;
 uniform float uWindScale;
 vec3 omWindOffset(vec3 worldPos, float weight) {
   float phase = dot(worldPos.xz, vec2(0.071, 0.113));
@@ -191,6 +190,7 @@ function patchWind(material, scale) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, p.uniforms);
     for (const [a, b] of p.vertex) shader.vertexShader = shader.vertexShader.replace(a, b);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', `${WIND_UNIFORMS}#include <common>`);
   };
 }
 
@@ -312,7 +312,7 @@ export function adoptMaterials(root) {
     m.gradientMap = null;
     applyLighting(m, {
       key: 'om-adopted',
-      lit: litSettings({ soft: isSoft, detail: 'painterly' }),
+      lit: litSettings({ soft: isSoft, detail: 'none', rim: 0 }),
     });
   });
 }

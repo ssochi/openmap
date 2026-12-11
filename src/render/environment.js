@@ -139,6 +139,8 @@ export class Environment {
     scene.add(this.sky.object);
     this.skyMaterial = this.sky.material;
 
+    this.shadowInterval = o.shadowInterval ?? 4; // frames between shadow refreshes for a still camera
+
     this.lights = [];
     for (const l of o.lights || []) this.addLight(l);
 
@@ -291,6 +293,30 @@ export class Environment {
 
   // ---------------------------------------------------------------- frame
 
+  /**
+   * Re-render the shadow cascades only when they can change: the camera or the light moved,
+   * or every `shadowInterval` frames for wind-swayed casters. Shadow passes are the dominant
+   * cost in software rendering (3 cascades), so a still frame renders them once.
+   */
+  _scheduleShadows(camera) {
+    const sh = this.sun.shadow;
+    sh.autoUpdate = false;
+    camera.updateMatrixWorld();
+    const key = this._shadowKey || (this._shadowKey = { m: camera.matrixWorld.clone(), p: camera.projectionMatrix.clone(), l: new Vector3(), far: 0, frame: 0 });
+    const moved = !key.m.equals(camera.matrixWorld) || !key.p.equals(camera.projectionMatrix)
+      || key.l.distanceToSquared(this.sun.position) > 1e-8 || key.far !== sh.camera.far;
+    key.frame++;
+    if (moved || key.frame >= this.shadowInterval || !this._shadowInit) {
+      sh.needsUpdate = true;
+      key.frame = 0;
+      key.m.copy(camera.matrixWorld);
+      key.p.copy(camera.projectionMatrix);
+      key.l.copy(this.sun.position);
+      key.far = sh.camera.far;
+      this._shadowInit = true;
+    }
+  }
+
   /** Every frame: time of day, cloud drift, lights, sky, adoption of stock materials. */
   update(camera, focus = null) {
     const u = sceneUniforms;
@@ -312,6 +338,7 @@ export class Environment {
     // Key light direction (SunLight shines from its position towards the origin).
     this.sun.position.copy(u.uSunDir.value).multiplyScalar(100);
     this.sun.updateMatrixWorld();
+    this._scheduleShadows(camera);
 
     for (const l of this.lights) {
       const { intensity, flicker, seed } = l.userData.om;
