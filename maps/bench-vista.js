@@ -25,7 +25,7 @@ export default function build(map) {
   t.rockStyle = { strata: 0.3, blocks: 0.5 };
   t.snowLine = 225;
 
-  map.colors({ grassA: '#7fc447', grassB: '#63ad3c', grassDry: '#9fc653', rockA: '#d9d6c6', rockB: '#a09c8c', dirt: '#b39a68' });
+  map.colors({ grassA: '#7fc447', grassB: '#63ad3c', grassDry: '#9fc653', rockA: '#c2bca9', rockB: '#8f8a7b', dirt: '#b39a68' });
   map.lake({ x: 40, z: 60, radius: 80, depth: 5, irregularity: 0.45, seed: 2 });
 
   // Woods on the lower ground, lone trees and pines higher up.
@@ -39,14 +39,21 @@ export default function build(map) {
   map.meadow({ area: { x: -60, z: 560, radius: 200 }, density: 1.1, seed: 3 });
 
   map.environment({
-    time: 10.5,
+    time: 9.2,
+    sun: { elevation: 36, azimuth: 82 },   // side light: every ridge gets a lit and a shaded face
+    shadowFar: 1700,                        // mountains shade themselves and the valleys
     fogScale: 1,
     look: {
-      fog: { color: '#a9cdea', sunColor: '#e6eee6', density: 0.0013, heightFalloff: 0.004, max: 0.8 },
+      // Aerial perspective: the haze is bluer and darker than the horizon sky, so far ranges
+      // read as blue silhouettes instead of washing out to white.
+      fog: { color: '#7fabdd', sunColor: '#cfe0ea', density: 0.0011, heightFalloff: 0.003, max: 0.74 },
       sky: { zenith: '#4d9ae6', horizon: '#cfe8f6' },
       clouds: { cover: 0.42, soft: 0.8, scale: 800 },
     },
   });
+
+  // Beyond the map: three more ranges, each paler and bluer than the one in front.
+  map.horizon({ layers: 3, distance: [1700, 6500], height: [240, 900], snowLine: 520, seed: 3 });
 
   // Stand on the highest cliff edge of the southern high ground, looking north over the valley.
   let best = null;

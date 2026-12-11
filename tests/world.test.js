@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { createBackdrop } from '../src/world/Backdrop.js';
 import assert from 'node:assert/strict';
 import { WorldMap } from '../src/world/WorldMap.js';
 import { Terrain, makeBrush } from '../src/world/Terrain.js';
@@ -159,4 +160,46 @@ test('recipes populate their area deterministically', () => {
     assert.ok(Math.hypot(inst.x + 70, inst.z + 70) <= 51);
     assert.equal(a.map.waterLevelAt(inst.x, inst.z), -Infinity);
   }
+});
+
+test('mountains merge into ranges and stay deterministic', () => {
+  const make = (stack) => {
+    const t = new Terrain({ size: 512, resolution: 129, seed: 3 });
+    t.mountain({ x: -40, z: 0, radius: 120, height: 80, seed: 1, stack });
+    t.mountain({ x: 40, z: 0, radius: 120, height: 80, seed: 2, stack });
+    return t;
+  };
+  const a = make(false), b = make(false), c = make(true);
+  assert.deepEqual(a.heights, b.heights);
+  const max = (t) => t.heights.reduce((m, h) => Math.max(m, h), -Infinity);
+  // Merged: about one mountain high. Stacked: clearly higher where they overlap.
+  assert.ok(max(a) > 55 && max(a) < 110, `merged height ${max(a)}`);
+  assert.ok(max(c) > max(a) + 15, `stacked ${max(c)} vs merged ${max(a)}`);
+  assert.ok(a.heights.every(Number.isFinite));
+});
+
+test('backdrop builds layered ranges outside the map', () => {
+  const build = () => createBackdrop({ size: 512, level: 2, hasSea: false, edgeHeight: () => 12 }, { layers: 3, seed: 4, snowLine: 300 });
+  const g = build();
+  const ranges = g.children.filter((m) => m.name.startsWith('backdrop-range'));
+  assert.equal(ranges.length, 3);
+  assert.ok(g.children.some((m) => m.name === 'backdrop-ground'));
+  let top = -Infinity;
+  for (const m of g.children) {
+    const p = m.geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      assert.ok(Number.isFinite(p.getX(i)) && Number.isFinite(p.getY(i)) && Number.isFinite(p.getZ(i)));
+      // Nothing reaches into the square map.
+      assert.ok(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))) >= 255.9);
+      top = Math.max(top, p.getY(i));
+    }
+  }
+  assert.ok(top > 150, `crest ${top}`);
+  // Farther layers are hazier; the build is deterministic.
+  const haze = g.userData.layers.map((l) => l.haze);
+  assert.ok(haze[0] < haze[1] && haze[1] < haze[2]);
+  assert.deepEqual(build().children[0].geometry.attributes.position.array, g.children[0].geometry.attributes.position.array);
+  // With a sea there is no land ring.
+  const s = createBackdrop({ size: 512, level: 0, hasSea: true }, { layers: 2 });
+  assert.ok(!s.children.some((m) => m.name === 'backdrop-ground'));
 });

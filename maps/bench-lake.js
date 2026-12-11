@@ -43,6 +43,9 @@ export default function build(map) {
     },
   });
 
+  // Far shores and ranges beyond the water.
+  map.horizon({ layers: 3, distance: [1900, 7000], height: [150, 700], gaps: 0.6, seed: 5 });
+
   // Stand on the rise in the east, looking west-south-west over the water into the low sun.
   const cx = 404, cz = 176;
   const h = t.heightAt(cx, cz);

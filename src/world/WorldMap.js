@@ -11,12 +11,15 @@ import { Environment } from '../render/environment.js';
 import { smoothstep, lerp, Noise } from '../modeler/math.js';
 import { Terrain } from './Terrain.js';
 import {
-  createGroundUniforms, createHeightTexture, createSplatTexture, createTerrainMaterial,
+  DEFAULT_PALETTE,
+  createCanopyTexture, createGroundUniforms, createHeightTexture, createSplatTexture, createTerrainMaterial,
 } from './terrainMaterial.js';
 import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeometry, waterGeometry } from './Water.js';
 import { spline } from '../modeler/curves.js';
 import { GRASS_DEFAULTS, Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
+import { buildAsset } from '../assets/index.js';
+import { createBackdrop } from './Backdrop.js';
 import * as features from './features.js';
 
 export class WorldMap {
@@ -318,6 +321,18 @@ export class WorldMap {
     return this;
   }
 
+  /**
+   * Far backdrop outside the map: layered mountain ranges fading into the haze, plus rolling land
+   * between the map border and the first range (see BACKDROP_DEFAULTS in Backdrop.js).
+   *   horizon({ layers: 3, distance: [1500, 5500], height: [170, 620], roughness: 0.6, gaps: 0.35,
+   *             arc: [from, to], snowLine, forest: 0.5, haze: [0.1, 0.62], colors, seed })
+   * horizon(false) removes it.
+   */
+  horizon(options = {}) {
+    this.horizonOptions = options === false ? null : { ...this.horizonOptions, ...options };
+    return this;
+  }
+
   /** Default camera for the viewer: view({ position: [x,y,z], target: [x,y,z] }). */
   view(options) {
     this.viewOptions = options;
@@ -379,6 +394,35 @@ export class WorldMap {
     }
 
     group.add(this.scatterer.build());
+
+    // Tree cover darkens the ground (and the grass blades) below the crowns.
+    const crown = new Map();
+    const footprint = (inst) => {
+      if (!inst.name.startsWith('tree.') || inst.name === 'tree.dead') return 0;
+      if (!crown.has(inst.name)) {
+        const b = buildAsset(inst.name, { seed: 1 }).bounds();
+        crown.set(inst.name, Math.max(b.size.x, b.size.z) * 0.42);
+      }
+      return crown.get(inst.name) * inst.scale;
+    };
+    ground.uCanopy.value = createCanopyTexture(terrain, this.scatterer.instances, footprint, Math.min(1024, Math.max(256, Math.round(terrain.size / 2))));
+    ground.uCanopyParams.value.set(1 / terrain.size, this.forestShade ?? 1);
+
+    if (this.horizonOptions) {
+      const sea = this.waters.find((w) => w.kind === 'sea');
+      let level = sea ? sea.level - 0.5 : 0;
+      if (!sea) {
+        // Mean height of the map border.
+        let sum = 0;
+        const n = terrain.res;
+        for (let i = 0; i < n; i++) sum += terrain.heights[i] + terrain.heights[(n - 1) * n + i] + terrain.heights[i * n] + terrain.heights[i * n + n - 1];
+        level = sum / (4 * n);
+      }
+      group.add(createBackdrop({
+        size: terrain.size, level, hasSea: !!sea, palette: { ...DEFAULT_PALETTE, ...this.palette },
+        edgeHeight: (x, z) => terrain.heightAt(x, z),
+      }, this.horizonOptions));
+    }
 
     let grass = null;
     if (this.grassOptions.enabled !== false) {

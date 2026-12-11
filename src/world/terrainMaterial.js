@@ -16,6 +16,7 @@ export const DEFAULT_PALETTE = {
   rockA: '#8b867a', // rock light
   rockB: '#68635a', // rock dark / strata
   snow: '#f3f7fb',
+  forestFloor: '#6f937e', // multiplier for the ground under trees (white = no forest floor shade)
 };
 
 /** Uniforms shared by the terrain, the grass blades and anything that must match the ground. */
@@ -40,6 +41,9 @@ export function createGroundUniforms(palette = {}) {
     uRockSlope: { value: 0.21 }, // 1 - cos(slope)
     uSnowLine: { value: 1e6 },
     uRockStyle: { value: new Vector2(0.6, 0.6) }, // strata, blocks (0..1)
+    uCanopy: { value: blankCanopy() },
+    uForestFloor: { value: new Color(p.forestFloor) },
+    uCanopyParams: { value: new Vector2(1 / 512, 1) },
   };
 }
 
@@ -47,6 +51,9 @@ export function createGroundUniforms(palette = {}) {
 export const GROUND_GLSL = /* glsl */ `
 uniform vec3 uGrassA, uGrassB, uGrassDry, uGrassTip;
 uniform float uTipBlend;
+uniform sampler2D uCanopy;     // tree cover over the ground (R), see createCanopyTexture
+uniform vec3 uForestFloor;     // colour multiplier under closed canopy
+uniform vec2 uCanopyParams;    // x: 1 / terrain size, y: strength
 float omHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float omNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -63,6 +70,9 @@ vec3 omGrassColor(vec2 xz) {
   float n2 = omFbm(xz * 0.011 + 31.0);
   vec3 c = mix(uGrassB, uGrassA, smoothstep(0.34, 0.62, n1));
   c = mix(c, uGrassDry, smoothstep(0.52, 0.72, n2) * 0.65);
+  // Under trees the ground is darker and cooler: forests read as masses, not as dots on a lawn.
+  float canopy = texture2D(uCanopy, xz * uCanopyParams.x + 0.5).r;
+  c *= mix(vec3(1.0), uForestFloor, smoothstep(0.08, 0.75, canopy) * uCanopyParams.y);
   return c;
 }
 /** The lawn as the terrain paints it (grass colour + mottling + painterly strokes). Grass blades
@@ -175,6 +185,53 @@ export function createTerrainMaterial(uniforms) {
       ['#include <color_fragment>', TERRAIN_COLOR],
     ],
   });
+}
+
+let _blank = null;
+function blankCanopy() {
+  if (!_blank) {
+    _blank = new DataTexture(new Uint8Array([0]), 1, 1, RedFormat, UnsignedByteType);
+    _blank.needsUpdate = true;
+  }
+  return _blank;
+}
+
+/**
+ * R8 texture of tree cover: every instance with a footprint (metres) leaves a soft disc.
+ *   createCanopyTexture(terrain, instances, footprintOf(inst) -> radius | 0, res = 512)
+ */
+export function createCanopyTexture(terrain, instances, footprintOf, res = 512) {
+  const cover = new Float32Array(res * res);
+  const cell = terrain.size / res, half = terrain.size / 2;
+  let any = false;
+  for (const inst of instances) {
+    const radius = footprintOf(inst);
+    if (!(radius > 0)) continue;
+    any = true;
+    // The shade reaches a little past the crown.
+    const R = radius * 1.35;
+    const cx = (inst.x + half) / cell - 0.5, cz = (inst.z + half) / cell - 0.5, rc = R / cell;
+    const i0 = Math.max(0, Math.floor(cx - rc)), i1 = Math.min(res - 1, Math.ceil(cx + rc));
+    const j0 = Math.max(0, Math.floor(cz - rc)), j1 = Math.min(res - 1, Math.ceil(cz + rc));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const d = Math.hypot(i - cx, j - cz) / Math.max(rc, 0.75);
+        if (d >= 1) continue;
+        const w = 1 - d * d;
+        const k = j * res + i;
+        // Overlapping crowns add up towards full shade.
+        cover[k] = 1 - (1 - cover[k]) * (1 - w * 0.85);
+      }
+    }
+  }
+  if (!any) return blankCanopy();
+  const data = new Uint8Array(res * res);
+  for (let k = 0; k < data.length; k++) data[k] = Math.round(cover[k] * 255);
+  const tex = new DataTexture(data, res, res, RedFormat, UnsignedByteType);
+  tex.minFilter = tex.magFilter = LinearFilter;
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /** RGBA8 texture of the painted layers: R dirt, G sand, B rock, A snow. */
