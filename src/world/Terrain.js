@@ -6,6 +6,12 @@
 // ('dirt' | 'sand' | 'rock' | 'snow' | 'grass'). Everything is chainable.
 import { BufferAttribute, BufferGeometry, Vector3 } from 'three';
 import { Noise, clamp, lerp, rng, smoothstep } from '../modeler/math.js';
+import { benches, dome, lobes } from './relief.js';
+
+/** Values above `cap` are squeezed into a nearly flat top (a small rise keeps water running off). */
+const softCap = (m, cap) => (m <= cap ? m : cap + (m - cap) * 0.1);
+/** Bench wander fades out at the foot so the ground around a mountain is not lifted. */
+const benchFade = (m) => smoothstep(0.02, 0.2, m);
 
 export const LAYERS = ['dirt', 'sand', 'rock', 'snow', 'grass'];
 
@@ -208,15 +214,17 @@ export class Terrain {
   }
 
   /**
-   * Mountain massif: a few summits along a spine with rounded tops, even flanks and an eased foot,
-   * carved by ridgelines and gullies.
-   *   mountain({ x, z, radius: 120, height: 80, roughness: 0.5, peaks: 3, stretch: 1.5, angle, blunt: 0.5, sharpness: 1.3, stack: false, seed })
-   * `stretch` elongates the massif along `angle` (radians, 0 = east-west, random by default); `blunt`
-   * rounds summits and creases; peaks = 1 with blunt = 0 gives a single pointed cone (`sharpness`).
-   * Overlapping mountains merge into one range; `stack: true` piles them on top of each other instead.
-   * Believable ranges keep height / radius around 0.3-0.5 and put lower hills in front of higher ones.
+   * Mountain massif in the painterly style: rounded lobes stacked along a spine, gentle or flat on
+   * top and steep at the sides, with gullies in the creases - broad and convex, never a spike.
+   *   mountain({ x, z, radius: 120, height: 50, roughness: 0.5, peaks: 3, stretch: 1.5, angle,
+   *              blunt: 0.6, benches: 0.35, mesa: 0, stack: false, seed })
+   * `stretch` elongates the massif along `angle` (radians, 0 = east-west, random by default).
+   * `blunt` 0 gives the old sharp ridged peak (with `sharpness`), 1 very round domes.
+   * `benches` adds shoulders with cliff bands between them; `mesa` (0..1) cuts the top off flat.
+   * Overlapping mountains merge into one range; `stack: true` piles them on top of each other.
+   * Keep height / radius around 0.25-0.45 and put lower hills in front of higher ones.
    */
-  mountain({ x = 0, z = 0, radius = 100, height = 60, roughness = 0.5, sharpness = 1.3, peaks = 3, stretch = 1.5, angle = null, blunt = 0.5, stack = false, seed = 0 } = {}) {
+  mountain({ x = 0, z = 0, radius = 100, height = 60, roughness = 0.5, sharpness = 1.3, peaks = 3, stretch = 1.5, angle = null, blunt = 0.6, benches: shelf = 0.35, mesa = 0, stack = false, seed = 0 } = {}) {
     const massif = (this._massif ??= new Float32Array(this.heights.length));
     const blend = Math.max(1, height * 0.25);
     const nz = this._noise(`m${seed}`);
@@ -238,25 +246,10 @@ export class Terrain {
       });
     }
     const reach = radius + span * 0.5;
-    // Ridged multifractal with rounded creases: ridgelines and gullies that carry the silhouette.
-    const crease = 0.02 + 0.1 * blunt;
-    const ridges = (u, v) => {
-      let amp = 1, freq = 1, sum = 0, norm = 0, prev = 1;
-      for (let i = 0; i < 5; i++) {
-        const n = nz.noise3(u * freq, v * freq, i * 7.3);
-        const c = Math.max(0, 1 + crease - Math.sqrt(n * n + crease * crease));
-        // Later octaves fade out in the valleys: smooth floors, detailed crests.
-        sum += amp * c * c * (i === 0 ? 1 : 0.35 + 0.65 * prev);
-        norm += amp;
-        prev = c * c;
-        amp *= 0.48;
-        freq *= 2.1;
-      }
-      return sum / norm;
-    };
-    const tip = 0.04 + 0.2 * blunt;
-    const tipNorm = Math.sqrt(1 + tip * tip) - tip;
-    const cut = clamp(roughness * 1.25, 0, 0.92);
+    const round = clamp(blunt * 1.6);
+    const cut = clamp(roughness * 0.9, 0, 0.8);
+    const levels = 2 + Math.round(r() * 2);
+    const cap = 1 - 0.45 * clamp(mesa);
     return this._each({ x, z, radius: reach, falloff: 1 }, (k, px, pz) => {
       // Warped coordinates: no circular footprints, no straight spines.
       const ws = radius * 0.8;
@@ -267,23 +260,31 @@ export class Terrain {
       for (const t of tops) {
         const p = clamp(1 - Math.hypot(lx - t.u, lz - t.v) / t.r);
         if (p <= 0) continue;
-        // Even flanks with a rounded top and an eased foot (neither a spike nor a dome).
-        const even = (Math.sqrt(1 + tip * tip) - Math.sqrt((1 - p) * (1 - p) + tip * tip)) / tipNorm;
-        const f = lerp(Math.pow(p, sharpness), even * (0.3 + 0.7 * smoothstep(0, 0.4, p)), clamp(blunt * 2)) * t.h;
+        const f = lerp(Math.pow(p, sharpness), dome(p, blunt), round) * t.h;
         // Smooth maximum: summits merge into one body with saddles between them.
         body = body + f - body * f * (1 - 0.3 * Math.min(body, f));
       }
       if (body <= 0) return;
       body = Math.min(body, 1.05);
-      // Gullies cut deepest on the flanks; the foot stays whole so the massif sits on the land.
-      const r = ridges(wx / (radius * 0.6), wz / (radius * 0.6));
+      // Relief: rounded lobes with gullies between them (ridged crests only when blunt -> 0).
+      const u = wx / (radius * 0.55), v = wz / (radius * 0.55);
+      let relief = lobes(nz, u, v, { round: 0.3 + 0.5 * blunt });
+      if (round < 1) relief = lerp(nz.ridged(u * 1.1, v * 1.1, 0, { octaves: 5 }), relief, round);
       const depth = cut * smoothstep(0, 0.3, body);
-      const h = height * body * (1 - depth * (1 - r)) / (1 - cut * 0.22);
+      let m = body * (1 - depth * (1 - relief)) / (1 - cut * 0.3);
+      // Shoulders and cliff bands; the bench heights wander so they never look like contour lines.
+      if (shelf > 0) {
+        const wander = nz.fbm(px / (radius * 0.5), pz / (radius * 0.5), 17, { octaves: 2 }) * 0.09;
+        m = benches(m + wander, levels, shelf * round) - wander * benchFade(m);
+      }
+      // Mesa: the top is cut off flat, the cliffs below it stay.
+      if (mesa > 0) m = softCap(m, cap);
+      const h = height * Math.max(0, m);
       if (stack) { this.heights[k] += h; return; }
       // Overlapping mountains merge into one range (smooth maximum) instead of piling up.
       const old = massif[k];
-      const m = Math.max(0, blend - Math.abs(h - old)) / blend;
-      const merged = Math.max(h, old) + m * m * blend * 0.25;
+      const mm = Math.max(0, blend - Math.abs(h - old)) / blend;
+      const merged = Math.max(h, old) + mm * mm * blend * 0.25;
       this.heights[k] += merged - old;
       massif[k] = merged;
     });

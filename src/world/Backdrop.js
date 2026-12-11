@@ -7,6 +7,7 @@
 // the regular distance fog has long reached its maximum out there.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, ShaderMaterial } from 'three';
 import { Noise, clamp, lerp, smoothstep } from '../modeler/math.js';
+import { benches, dome, lobes } from './relief.js';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
 
 export const BACKDROP_DEFAULTS = {
@@ -14,7 +15,9 @@ export const BACKDROP_DEFAULTS = {
   distance: null, // [nearest, farthest] crest distance from the map centre (default: from the map size)
   height: [170, 620], // crest height of the nearest / farthest layer (m above `level`)
   depth: 0.55, // radial thickness of a range as a fraction of its distance step
-  roughness: 0.6, // 0 = smooth downs, 1 = jagged alpine crests
+  roughness: 0.4, // 0 = smooth downs, 1 = deeply cut, craggy massifs
+  benches: 0.4, // shoulders and cliff bands (0 = smooth domes)
+  mesa: 0.35, // share of the horizon that is flat-topped table land
   gaps: 0.35, // how much of the horizon drops to low passes (0 = continuous wall)
   arc: null, // [from, to] bearing in degrees clockwise from north; null = all around
   level: null, // base height (default: sea level, or the mean height of the map border)
@@ -75,8 +78,8 @@ function rangeHeight(nz, o, layer, x, z) {
   const r = Math.hypot(x, z);
   const s = (r - layer.inner) / (layer.outer - layer.inner);
   if (s <= 0 || s >= 1) return 0;
-  // Radial envelope: long foot towards the viewer, crest at ~70 %, short drop behind it.
-  const env = smoothstep(0, 0.7, s) * (1 - 0.75 * smoothstep(0.72, 1, s));
+  // Radial envelope: convex rise from the foot to the crest at ~70 %, short drop behind it.
+  const env = dome(s / 0.7, 0.45) * (1 - 0.75 * smoothstep(0.72, 1, s));
   // Along the horizon: massifs and passes, on a circle so the ring closes seamlessly.
   const cx = x / r, cz = z / r;
   const f = layer.freq;
@@ -90,22 +93,20 @@ function rangeHeight(nz, o, layer, x, z) {
     mass *= smoothstep(0, 14, d) * (1 - smoothstep(span - 14, span, d));
   }
   if (mass <= 0) return 0;
-  // Ridgelines and gullies: rounded ridged noise, later octaves only near the crests.
-  const scale = clamp(layer.height * 1.25, 240, layer.depth * 1.2);
-  const crease = 0.07 - 0.06 * o.roughness;
-  let amp = 1, freq = 1, sum = 0, norm = 0, prev = 1;
-  for (let i = 0; i < 4; i++) {
-    const n = nz.noise3((x / scale) * freq, (z / scale) * freq, layer.k * 5.1 + i * 3.3);
-    const c = Math.max(0, 1 + crease - Math.sqrt(n * n + crease * crease));
-    sum += amp * c * c * (i === 0 ? 1 : 0.3 + 0.7 * prev);
-    norm += amp;
-    prev = c * c;
-    amp *= 0.36 + 0.26 * o.roughness;
-    freq *= 2.1;
+  // Rounded lobes several times wider than they are high (see relief.js): broad, never spiky.
+  const scale = Math.max(layer.height * 2.8, 420);
+  const relief = lobes(nz, x / scale, z / scale, { round: 0.8 - 0.45 * o.roughness, gain: 0.2 + 0.25 * o.roughness, offset: layer.k * 5.1 });
+  const cut = 0.32 + 0.4 * o.roughness;
+  let m = env * mass * (1 - cut * (1 - relief)) / (1 - cut * 0.3);
+  // Shoulders with cliff bands, and stretches of flat-topped table land.
+  const wander = nz.fbm(x / (scale * 0.8), z / (scale * 0.8), layer.k * 9.9, { octaves: 2 }) * 0.08;
+  m = Math.max(0, benches(m + wander, 4, o.benches) - wander * smoothstep(0.02, 0.2, m));
+  if (o.mesa > 0) {
+    const table = smoothstep(0.5 - o.mesa * 0.6, 0.62 - o.mesa * 0.6, nz.fbm(cx * f * 1.7 - layer.k * 4.2, cz * f * 1.7 + layer.k * 6.6, 40.5, { octaves: 2 }) + 0.5);
+    const cap = lerp(2, 0.5, table);
+    if (m > cap) m = cap + (m - cap) * 0.08;
   }
-  const ridge = sum / norm;
-  const cut = 0.5 + 0.4 * o.roughness;
-  return layer.height * env * mass * (1 - cut * (1 - ridge)) / (1 - cut * 0.25);
+  return layer.height * 1.3 * m;
 }
 
 function ringGeometry(o, layer, heightFn, palette, nz, rows) {
@@ -125,6 +126,29 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
       hs[k] = h;
       pos[k * 3] = x; pos[k * 3 + 1] = o.level + h - (h <= 0 && !layer.flat ? 6 : 0); pos[k * 3 + 2] = z;
     }
+  }
+  if (!layer.flat) {
+    // No spikes: a point may not stand far above its surroundings one mountain-height away.
+    // Broad domes, benches and cliffs pass unchanged; narrow cones are cut down to table tops.
+    const H = layer.height, d = H;
+    const di = Math.max(1, Math.round(d / ((Math.PI * 2 * (layer.inner + layer.outer) * 0.5) / seg)));
+    const dj = Math.max(1, Math.round(d / ((layer.outer - layer.inner) / (rows - 1))));
+    for (let pass = 0; pass < 3; pass++) {
+      const src = hs.slice();
+      for (let j = 0; j < rows; j++) {
+        for (let i = 0; i <= seg; i++) {
+          const at = (jj, ii) => src[Math.min(rows - 1, Math.max(0, jj)) * (seg + 1) + (((ii % seg) + seg) % seg)];
+          // Seen from the map the skyline runs along i: limit that direction on its own too,
+          // or a ridge pointing at the viewer still reads as a spike.
+          const across = (at(j, i - di) + at(j, i + di)) * 0.5;
+          const around = (across + (at(j - dj, i) + at(j + dj, i)) * 0.5) * 0.5;
+          const k = j * (seg + 1) + i;
+          const limit = Math.min(around + H * 0.27, across + H * 0.3);
+          if (src[k] > limit) hs[k] = limit + (src[k] - limit) * 0.15;
+        }
+      }
+    }
+    for (let k = 0; k < count; k++) pos[k * 3 + 1] = o.level + hs[k] - (hs[k] <= 0 ? 6 : 0);
   }
   const index = [];
   for (let j = 0; j < rows - 1; j++) {
@@ -226,7 +250,7 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   for (let i = n - 1; i >= 0; i--) {
     const layer = layers[i];
     const geo = ringGeometry(o, layer, (x, z) => rangeHeight(nz, o, layer, x, z), colors, nz, 26);
-    add(geo, layer.haze, -900 - i, `backdrop-range-${i}`, lerp(0.92, 1.2, n === 1 ? 0 : i / (n - 1)));
+    add(geo, layer.haze, -900 - i, `backdrop-range-${i}`, lerp(1.02, 1.22, n === 1 ? 0 : i / (n - 1)));
   }
   if (o.ground ?? !hasSea) {
     // Rolling land from the map border (matching its heights) out past the first range.

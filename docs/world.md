@@ -52,7 +52,7 @@ export default function build(map) {
 | `fill(height, area?)` | 设为固定高度 |
 | `noise({ amplitude, scale, octaves, ridged, billow, seed, area })` | 分形噪声起伏；`scale` 是地貌特征的尺度（米） |
 | `hill({ x, z, radius, height })` | 平滑的小山（`height` 为负即洼地） |
-| `mountain({ x, z, radius, height, roughness, peaks = 3, stretch = 1.5, angle, blunt = 0.5, sharpness, stack, seed })` | 山体：沿山脊排布 `peaks` 个圆顶主峰，坡面被山脊线和冲沟切割；`stretch` 沿 `angle`（弧度，0 = 东西向）拉长，`blunt` 让峰顶和棱线变钝（`peaks: 1, blunt: 0` 退回单个尖锥）。重叠的山会融合成一条山脉而不是叠高（`stack: true` 则叠加）。远山要好看：`height / radius` 保持 0.3–0.5，前低后高排两三层，`rockSlope` 调到 38–40 让缓坡长草、陡面露岩 |
+| `mountain({ x, z, radius, height, roughness, peaks = 3, stretch = 1.5, angle, blunt = 0.6, benches = 0.35, mesa = 0, stack, seed })` | 山体（圆包型）：沿山脊排布 `peaks` 个圆顶主峰，由一团团圆顶山包叠成，顶部平缓、侧面陡，山包之间是冲沟——宽而鼓，不是尖锥。`stretch` 沿 `angle`（弧度，0 = 东西向）拉长；`benches` 加山肩和崖壁带；`mesa`（0..1）把山顶削成平顶台地；`blunt: 0` 退回尖脊型山峰。重叠的山会融合成一条山脉（`stack: true` 则叠高）。远山要好看：`height / radius` 保持 0.25–0.45，前低后高排两三层，`rockSlope` 调到 38–40 |
 | `plateau({ height, ...area })` | 抬升 / 压低到一个平顶（台地、悬崖）；`falloff` 越小崖壁越陡 |
 | `flatten({ height?, strength, ...area })` | 压平（建筑地基、营地） |
 | `raise(amount, area)` | 区域内相对抬升 / 降低 |
@@ -172,12 +172,15 @@ map.horizon({
   layers: 3,                 // 山的层数
   distance: [1700, 6500],    // 最近 / 最远一层山脊到地图中心的距离（默认按地图大小推算）
   height: [240, 900],        // 最近 / 最远一层的山脊高度（越远越高才露得出来）
-  roughness: 0.6,            // 0 = 圆缓丘陵，1 = 尖利的高山
+  roughness: 0.4,            // 0 = 圆缓丘陵，1 = 沟壑很深的崎岖山体
+  benches: 0.4, mesa: 0.35,  // 山肩 / 崖壁带的强度；天际线上平顶台地的比例
   gaps: 0.35,                // 天际线上垭口 / 缺口的比例（0 = 连续的山墙）
   arc: [300, 60],            // 只在这段方位角里有山（度，正北起顺时针）；默认一圈
   snowLine: 520, forest: 0.5, haze: [0.06, 0.4], colors: { grass, forest, rock, rockDark, snow }, seed: 3,
 });
 ```
+
+远景山和 `mountain()` 用同一套"圆包"造型（`src/world/relief.js`），并且会自动削掉又窄又高的尖峰：从地图里看，天际线是平缓的长线、圆丘和平顶，不会出现一根根戳向天空的三角形。
 
 远山要读成"一层层的蓝色剪影"，还要配合空气透视：把雾色设得**比地平线天空更蓝、更暗**
 （`look.fog.color`，例如 `#7fabdd`），`max` 降到 0.7–0.8；想要山体有明暗面就用侧光

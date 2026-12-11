@@ -6,16 +6,18 @@ import { hasAsset } from '../assets/index.js';
 const only = (list) => list.filter((n) => hasAsset(typeof n === 'string' ? n : n.name));
 
 const TREES = {
-  oak: [{ name: 'tree.oak', weight: 1 }],
-  birch: [{ name: 'tree.birch', weight: 1 }, { name: 'tree.oak', weight: 0.15 }],
+  oak: [{ name: 'tree.oak', weight: 1 }, { name: 'tree.sapling', weight: 0.18 }],
+  birch: [{ name: 'tree.birch', weight: 1 }, { name: 'tree.oak', weight: 0.15 }, { name: 'tree.sapling', weight: 0.2 }],
   pine: [{ name: 'tree.pine', weight: 1 }],
-  mixed: [{ name: 'tree.oak', weight: 1 }, { name: 'tree.birch', weight: 0.4 }, { name: 'tree.pine', weight: 0.25 }],
+  mixed: [{ name: 'tree.oak', weight: 1 }, { name: 'tree.birch', weight: 0.4 }, { name: 'tree.pine', weight: 0.25 }, { name: 'tree.sapling', weight: 0.2 }],
+  blossom: [{ name: 'tree.blossom', weight: 1 }, { name: 'tree.sapling', weight: 0.15 }],
+  poplar: [{ name: 'tree.poplar', weight: 1 }],
   dead: [{ name: 'tree.dead', weight: 1 }],
 };
 
 /**
  * Woodland: trees plus undergrowth (bushes, ferns, mushrooms, logs, stumps).
- *   forest(map, { area, kind: 'oak' | 'birch' | 'pine' | 'mixed' | 'dead', density: 1, undergrowth: 1, floor: 0, seed, rules })
+ *   forest(map, { area, kind: 'oak' | 'birch' | 'pine' | 'mixed' | 'blossom' | 'poplar' | 'dead', density: 1, undergrowth: 1, floor: 0, seed, rules })
  * density / undergrowth are multipliers; floor > 0 paints that much bare dirt under the trees.
  * rules: extra scatter options for the trees, e.g. { height: [20, 70], cluster: { scale: 50 } }.
  */
@@ -34,13 +36,13 @@ export function forest(map, { area = null, kind = 'mixed', density = 1, undergro
     out.bushes = map.scatter(only(['bush.round', { name: 'bush.berry', weight: 0.4 }, { name: 'bush.flowering', weight: pine ? 0 : 0.3 }]), {
       ...common, density: 0.006 * u, spacing: 2.5, scale: [0.7, 1.3], seed: `bush-${seed}`,
     });
-    out.ferns = map.scatter(only(['fern', { name: 'plant.broadleaf', weight: pine ? 0.1 : 0.5 }]), {
+    out.ferns = map.scatter(only(['fern', { name: 'plant.broadleaf', weight: pine ? 0.1 : 0.5 }, { name: 'plant.clover', weight: 0.3 }, { name: 'flower.foxglove', weight: pine ? 0.05 : 0.15 }]), {
       ...common, density: 0.035 * u, scale: [0.7, 1.4], cluster: { scale: 14, threshold: 0.45, seed }, seed: `fern-${seed}`,
     });
-    out.mushrooms = map.scatter(only([{ name: 'mushroom.brown', weight: 1 }, { name: 'mushroom.red', weight: pine ? 1 : 0.4 }]), {
+    out.mushrooms = map.scatter(only([{ name: 'mushroom.brown', weight: 1 }, { name: 'mushroom.red', weight: pine ? 1 : 0.4 }, { name: 'mushroom.glow', weight: 0.15 }]), {
       ...common, density: 0.012 * u, scale: [0.8, 1.5], cluster: { scale: 9, threshold: 0.55, seed: seed + 3 }, seed: `mush-${seed}`,
     });
-    out.debris = map.scatter(only([{ name: 'branch.twigs', weight: 1 }, { name: 'log.fallen', weight: 0.3 }, { name: 'stump', weight: 0.3 }, { name: 'rock.small', weight: 0.6 }]), {
+    out.debris = map.scatter(only([{ name: 'branch.twigs', weight: 1 }, { name: 'log.fallen', weight: 0.3 }, { name: 'log.hollow', weight: 0.1 }, { name: 'stump', weight: 0.3 }, { name: 'rock.small', weight: 0.6 }]), {
       ...common, density: 0.004 * u, spacing: 3, scale: [0.8, 1.2], align: 0.8, seed: `debris-${seed}`,
     });
   }
@@ -60,7 +62,7 @@ export function meadow(map, { area = null, flowers = ['flower.daisy', 'flower.po
     });
   });
   if (tufts > 0) {
-    out.tufts = map.scatter(only(['grass.tuft']), {
+    out.tufts = map.scatter(only(['grass.tuft', { name: 'grass.pampas', weight: 0.12 }]), {
       area, density: 0.03 * tufts, grass: true, slope, scale: [0.7, 1.3], cluster: { scale: 30, threshold: 0.45, seed: seed + 11 }, seed: `tufts-${seed}`,
     });
   }
@@ -101,7 +103,7 @@ export function shore(map, { area = null, reeds = 1, lilies = 1, stones = 1, see
     });
   }
   if (stones > 0) {
-    out.stones = map.scatter(only([{ name: 'rock.small', weight: 1 }, { name: 'rock.slab', weight: 0.15 }, { name: 'rock.boulder', weight: 0.08 }]), {
+    out.stones = map.scatter(only([{ name: 'rock.small', weight: 1 }, { name: 'rock.slab', weight: 0.15 }, { name: 'rock.boulder', weight: 0.08 }, { name: 'log.driftwood', weight: 0.1 }]), {
       area, density: 0.03 * stones, nearWater: [0, 3.5], avoidWater: false, depth: [0, 0.3], slope: [0, 40], scale: [0.6, 1.2], align: 0.7, sink: 0.05,
       seed: `stones-${seed}`,
     });
@@ -115,7 +117,7 @@ export function shore(map, { area = null, reeds = 1, lilies = 1, stones = 1, see
  */
 export function rocks(map, { area = null, density = 1, big = 1, kinds = null, slope = [0, 50], seed = 1, rules = {} } = {}) {
   const out = {};
-  const large = only(kinds || [{ name: 'rock.boulder', weight: 1 }, { name: 'rock.mossy', weight: 0.5 }, { name: 'rock.slab', weight: 0.3 }, { name: 'rock.spire', weight: 0.08 * big }]);
+  const large = only(kinds || [{ name: 'rock.boulder', weight: 1 }, { name: 'rock.mossy', weight: 0.5 }, { name: 'rock.slab', weight: 0.3 }, { name: 'rock.scree', weight: 0.3 }, { name: 'rock.spire', weight: 0.08 * big }]);
   out.boulders = map.scatter(large, {
     area, density: 0.004 * density, spacing: 3, slope, scale: [0.5, 1.5 * big], align: 0.5, sink: 0.15,
     cluster: { scale: 35, threshold: 0.5, seed }, seed: `rocks-${seed}`, ...rules,

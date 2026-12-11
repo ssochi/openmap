@@ -53,7 +53,7 @@ export default function build(map) {
   });
 
   // Beyond the map: three more ranges, each paler and bluer than the one in front.
-  map.horizon({ layers: 3, distance: [1700, 6500], height: [240, 900], snowLine: 520, seed: 3 });
+  map.horizon({ layers: 3, distance: [1700, 6500], height: [260, 780], snowLine: 620, seed: 3 });
 
   // Stand on the highest cliff edge of the southern high ground, looking north over the valley.
   let best = null;
