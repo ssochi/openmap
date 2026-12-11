@@ -28,6 +28,16 @@ export const PRESETS = {
     clouds: { cover: 0.36, color: '#7186bd', shade: '#1b2650', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.25 },
     grade: { exposure: 1.05, contrast: 1.04, saturation: 0.95, tint: '#e2eaff', bloom: 0.4 },
   },
+  lateNight: {
+    hour: 4,
+    sun: { color: '#a8c2ff', intensity: 0.65, elevation: 22, azimuth: 245 },
+    ambient: { sky: '#3a5394', ground: '#1f2c44', intensity: 1.15 },
+    shade: { tint: '#5a6fc0', rim: '#a9c4ff', rimStrength: 0.35 },
+    sky: { zenith: '#060e2c', horizon: '#26407e', ground: '#101b36', sunDisc: '#e9f0ff', stars: 1 },
+    fog: { color: '#1c3266', sunColor: '#3b5aa0', density: 0.0018, heightFalloff: 0.014, base: 0, max: 0.9 },
+    clouds: { cover: 0.36, color: '#7186bd', shade: '#1b2650', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.25 },
+    grade: { exposure: 1.05, contrast: 1.04, saturation: 0.95, tint: '#e2eaff', bloom: 0.4 },
+  },
   dawn: {
     hour: 5.5,
     sun: { color: '#ffb48a', intensity: 1.35, elevation: 3, azimuth: 78 },
@@ -99,10 +109,21 @@ export const PRESETS = {
     grade: { exposure: 1.02, contrast: 1.03, saturation: 1.05, tint: '#f2e8ff', bloom: 0.38 },
   },
 
+  nightfall: {
+    hour: 21,
+    sun: { color: '#a8c2ff', intensity: 0.72, elevation: 26, azimuth: 145 },
+    ambient: { sky: '#3a5394', ground: '#1f2c44', intensity: 1.15 },
+    shade: { tint: '#5a6fc0', rim: '#a9c4ff', rimStrength: 0.35 },
+    sky: { zenith: '#08102e', horizon: '#2a3f80', ground: '#101b36', sunDisc: '#e9f0ff', stars: 0.9 },
+    fog: { color: '#1c3266', sunColor: '#3b5aa0', density: 0.0018, heightFalloff: 0.014, base: 0, max: 0.9 },
+    clouds: { cover: 0.36, color: '#7186bd', shade: '#1b2650', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.25 },
+    grade: { exposure: 1.05, contrast: 1.04, saturation: 0.95, tint: '#e2eaff', bloom: 0.4 },
+  },
+
   // ---- weather looks (no hour) ------------------------------------------------------------
   overcast: {
-    sun: { color: '#f4f6ff', intensity: 1.1, elevation: 55, azimuth: 150 },
-    ambient: { sky: '#e2eaf2', ground: '#8f987f', intensity: 2.0 },
+    sun: { color: '#f4f6ff', intensity: 0.85, elevation: 55, azimuth: 150 },
+    ambient: { sky: '#e2eaf2', ground: '#8f987f', intensity: 2.15 },
     shade: { tint: '#a6b2c6', rim: '#ffffff', rimStrength: 0.12 },
     sky: { zenith: '#8197ad', horizon: '#cfd8de', ground: '#b2babf', sunDisc: '#c6ccd2', stars: 0 },
     fog: { color: '#c9d3da', sunColor: '#d8dfe4', density: 0.003, heightFalloff: 0.008, base: 0, max: 0.96 },
