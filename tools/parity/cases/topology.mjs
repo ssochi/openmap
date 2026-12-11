@@ -68,6 +68,12 @@ export default [
     ours: (m) => m.subdivideEdges({ cuts: 1, smooth: 1 }),
     blender: `edit(lambda bm: bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=1, smooth=1.0, smooth_falloff='LINEAR', use_grid_fill=True))`,
   },
+  {
+    name: 'topo.subdivide.cube.smooth-c2',
+    input: () => M.box({ size: [2, 1.5, 1] }),
+    ours: (m) => m.subdivideEdges({ cuts: 2, smooth: 0.6 }),
+    blender: `edit(lambda bm: bmesh.ops.subdivide_edges(bm, edges=bm.edges[:], cuts=2, smooth=0.6, smooth_falloff='LINEAR', use_grid_fill=True))`,
+  },
   // ------------------------------------------------------- loops, rings, loop cut
   {
     name: 'topo.loopcut.box.c2',
@@ -169,6 +175,8 @@ edit(lambda bm: bmesh.ops.dissolve_verts(bm, verts=verts_at(bm, pts)))`),
     input: () => M.icoSphere({ radius: 1, subdivisions: 2 }).displace({ noise: 'fbm', scale: 1.3, strength: 0.25, seed: 3 }),
     ours: (m) => m.limitedDissolve({ angle: 12 }),
     blender: `edit(lambda bm: bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(12), verts=bm.verts[:], edges=bm.edges[:], delimit=set()))`,
+    // same faces; Blender's vertex pass keeps a few stale costs, so 1-2 bent verts differ
+    counts: false, dist: 0.01,
   },
   // ------------------------------------------------------------ tris to quads
   {
@@ -248,6 +256,17 @@ def ops():
     bpy.ops.mesh.select_mode(type='EDGE')
     bpy.ops.mesh.bridge_edge_loops(number_cuts=3, interpolation='LINEAR')
 editmode(ops)`),
+    volume: false,
+  },
+  {
+    name: 'topo.bridge.twist',
+    input: () => {
+      const t1 = M.cylinder({ radius: 0.5, height: 1, segments: 6, caps: 'none' }).translate(0, -1, 0);
+      const t2 = M.cylinder({ radius: 0.5, height: 1, segments: 6, caps: 'none' }).translate(0, 1, 0);
+      return selEdges(noSel(M.merge(t1, t2)), (e) => e.boundary && Math.abs(e.a.p.y) < 0.6 && Math.abs(e.b.p.y) < 0.6);
+    },
+    ours: (m) => m.bridgeLoops({ twist: 1 }),
+    blender: py(`edit(lambda bm: bmesh.ops.bridge_loops(bm, edges=sel_edges(bm), twist_offset=1))`),
     volume: false,
   },
   {

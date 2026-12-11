@@ -66,12 +66,19 @@ export function angleNormals(mesh, faceFilter = null) {
   return out;
 }
 
-/** Selected verts + their median (Blender's "Median Point" pivot). */
-function selection(mesh, pivot) {
+/**
+ * Selected verts + the transform pivot: 'median' (mean of the selected verts, Blender's
+ * Median Point), 'bounds' (centre of their bounding box) or an explicit [x, y, z].
+ */
+function selection(mesh, pivot = 'median') {
   const verts = mesh.selectedVerts();
   const c = new Vector3();
-  if (pivot) c.copy(vec3(pivot));
-  else if (verts.length) { for (const v of verts) c.add(v.p); c.multiplyScalar(1 / verts.length); }
+  if (pivot && typeof pivot !== 'string') c.copy(vec3(pivot));
+  else if (verts.length && pivot === 'bounds') {
+    const lo = verts[0].p.clone(), hi = verts[0].p.clone();
+    for (const v of verts) { lo.min(v.p); hi.max(v.p); }
+    c.addVectors(lo, hi).multiplyScalar(0.5);
+  } else if (verts.length) { for (const v of verts) c.add(v.p); c.multiplyScalar(1 / verts.length); }
   return { verts, c };
 }
 
@@ -988,64 +995,67 @@ P.laplacianSmooth = function laplacianSmooth(opts = {}) {
   };
   const lam = Math.abs(lambda), lamB = Math.abs(lambdaBorder);
 
+  // Like Blender, the system (cotangent weights, ring / boundary classification) is built once
+  // from the input positions and re-solved with the updated right-hand side every iteration.
+  const vw = new Float64Array(n), ring = new Float64Array(n), vlen = new Float64Array(n);
+  const neEd = new Int32Array(n), neFa = new Int32Array(n);
+  const zero = new Uint8Array(n);
+  const ew = new Float64Array(edges.length);
+  edges.forEach(([a, b], k) => {
+    neEd[a]++; neEd[b]++;
+    let l = pos[a].distanceTo(pos[b]);
+    if (l < 0.00001) { zero[a] = zero[b] = 1; } else l = 1 / l;
+    ew[k] = l;
+  });
+  const corners = []; // [prev, curr, next, w1, w2, w3]
+  for (const f of faces) {
+    const m = f.length;
+    for (let k = 0; k < m; k++) {
+      const pv = f[(k + m - 1) % m], cu = f[k], nx = f[(k + 1) % m];
+      neFa[cu]++;
+      const area = _c.crossVectors(_a.subVectors(pos[cu], pos[pv]), _b.subVectors(pos[nx], pos[pv])).length() * 0.5;
+      if (area < 0.00001) zero[cu] = 1;
+      ring[pv] += area; ring[cu] += area; ring[nx] += area;
+      let w1, w2, w3;
+      if (weights === 'uniform') { w1 = w2 = w3 = 0.5; } else {
+        w1 = cot(pos[cu], pos[nx], pos[pv]) / 2;
+        w2 = cot(pos[nx], pos[pv], pos[cu]) / 2;
+        w3 = cot(pos[pv], pos[cu], pos[nx]) / 2;
+      }
+      corners.push([pv, cu, nx, w1, w2, w3]);
+      vw[cu] += w2 + w3; vw[nx] += w1 + w3; vw[pv] += w1 + w2;
+    }
+  }
+  const isRing = (i) => neEd[i] === neFa[i];
+  edges.forEach(([a, b], k) => {
+    if (!isRing(a) && !isRing(b)) { vlen[a] += ew[k]; vlen[b] += ew[k]; }
+  });
+  const rows = Array.from({ length: n }, () => new Map());
+  const add = (i, j, v) => rows[i].set(j, (rows[i].get(j) || 0) + v);
+  for (let i = 0; i < n; i++) {
+    const wpaint = wp ? wp[i] : 1;
+    if (zero[i]) { add(i, i, 1); continue; }
+    if (normalized) {
+      vw[i] = vw[i] === 0 ? 0 : (-lam * wpaint) / vw[i];
+      vlen[i] = vlen[i] === 0 ? 0 : (-lamB * wpaint * 2) / vlen[i];
+      add(i, i, isRing(i) ? 1 + lam * wpaint : 1 + lamB * wpaint * 2);
+    } else {
+      const ww = vw[i] * ring[i];
+      vw[i] = ww === 0 ? 0 : (-lam * wpaint) / (4 * ww);
+      vlen[i] = vlen[i] === 0 ? 0 : (-lamB * wpaint * 2) / vlen[i];
+      add(i, i, isRing(i) ? 1 + (lam * wpaint) / (4 * ring[i]) : 1 + lamB * wpaint * 2);
+    }
+  }
+  for (const [pv, cu, nx, w1, w2, w3] of corners) {
+    if (isRing(cu) && !zero[cu]) { add(cu, nx, w3 * vw[cu]); add(cu, pv, w2 * vw[cu]); }
+    if (isRing(nx) && !zero[nx]) { add(nx, cu, w3 * vw[nx]); add(nx, pv, w1 * vw[nx]); }
+    if (isRing(pv) && !zero[pv]) { add(pv, cu, w2 * vw[pv]); add(pv, nx, w1 * vw[pv]); }
+  }
+  edges.forEach(([a, b], k) => {
+    if (!isRing(a) && !isRing(b) && !zero[a] && !zero[b]) { add(a, b, ew[k] * vlen[a]); add(b, a, ew[k] * vlen[b]); }
+  });
+
   for (let it = 0; it < iterations; it++) {
-    const vw = new Float64Array(n), ring = new Float64Array(n), vlen = new Float64Array(n);
-    const neEd = new Int32Array(n), neFa = new Int32Array(n);
-    const zero = new Uint8Array(n);
-    const ew = new Float64Array(edges.length);
-    edges.forEach(([a, b], k) => {
-      neEd[a]++; neEd[b]++;
-      let l = pos[a].distanceTo(pos[b]);
-      if (l < 0.00001) { zero[a] = zero[b] = 1; } else l = 1 / l;
-      ew[k] = l;
-    });
-    const corners = []; // [prev, curr, next, w1, w2, w3]
-    for (const f of faces) {
-      const m = f.length;
-      for (let k = 0; k < m; k++) {
-        const pv = f[(k + m - 1) % m], cu = f[k], nx = f[(k + 1) % m];
-        neFa[cu]++;
-        const area = _c.crossVectors(_a.subVectors(pos[cu], pos[pv]), _b.subVectors(pos[nx], pos[pv])).length() * 0.5;
-        if (area < 0.00001) zero[cu] = 1;
-        ring[pv] += area; ring[cu] += area; ring[nx] += area;
-        let w1, w2, w3;
-        if (weights === 'uniform') { w1 = w2 = w3 = 0.5; } else {
-          w1 = cot(pos[cu], pos[nx], pos[pv]) / 2;
-          w2 = cot(pos[nx], pos[pv], pos[cu]) / 2;
-          w3 = cot(pos[pv], pos[cu], pos[nx]) / 2;
-        }
-        corners.push([pv, cu, nx, w1, w2, w3]);
-        vw[cu] += w2 + w3; vw[nx] += w1 + w3; vw[pv] += w1 + w2;
-      }
-    }
-    const isRing = (i) => neEd[i] === neFa[i];
-    edges.forEach(([a, b], k) => {
-      if (!isRing(a) && !isRing(b)) { vlen[a] += ew[k]; vlen[b] += ew[k]; }
-    });
-    const rows = Array.from({ length: n }, () => new Map());
-    const add = (i, j, v) => rows[i].set(j, (rows[i].get(j) || 0) + v);
-    for (let i = 0; i < n; i++) {
-      const wpaint = wp ? wp[i] : 1;
-      if (zero[i]) { add(i, i, 1); continue; }
-      if (normalized) {
-        vw[i] = vw[i] === 0 ? 0 : (-lam * wpaint) / vw[i];
-        vlen[i] = vlen[i] === 0 ? 0 : (-lamB * wpaint * 2) / vlen[i];
-        add(i, i, isRing(i) ? 1 + lam * wpaint : 1 + lamB * wpaint * 2);
-      } else {
-        const ww = vw[i] * ring[i];
-        vw[i] = ww === 0 ? 0 : (-lam * wpaint) / (4 * ww);
-        vlen[i] = vlen[i] === 0 ? 0 : (-lamB * wpaint * 2) / vlen[i];
-        add(i, i, isRing(i) ? 1 + (lam * wpaint) / (4 * ring[i]) : 1 + lamB * wpaint * 2);
-      }
-    }
-    for (const [pv, cu, nx, w1, w2, w3] of corners) {
-      if (isRing(cu) && !zero[cu]) { add(cu, nx, w3 * vw[cu]); add(cu, pv, w2 * vw[cu]); }
-      if (isRing(nx) && !zero[nx]) { add(nx, cu, w3 * vw[nx]); add(nx, pv, w1 * vw[nx]); }
-      if (isRing(pv) && !zero[pv]) { add(pv, cu, w2 * vw[pv]); add(pv, nx, w1 * vw[pv]); }
-    }
-    edges.forEach(([a, b], k) => {
-      if (!isRing(a) && !isRing(b) && !zero[a] && !zero[b]) { add(a, b, ew[k] * vlen[a]); add(b, a, ew[k] * vlen[b]); }
-    });
     const vini = preserveVolume ? volume() : 0;
     for (let ax = 0; ax < 3; ax++) {
       const b = pos.map((p) => comp(p, ax));
@@ -1177,15 +1187,18 @@ P.wave = function wave(opts = {}) {
  * Shear the selection: p[along] += factor * (p[axis] - pivot[axis]).
  *   shear(0.5, 'y', 'x')   leans the selection along +x as y grows (Blender: Shear, Shift+Ctrl+Alt+S)
  */
-P.shear = function shear(factor, axis = 'y', along = 'x', { pivot = null } = {}) {
+P.shear = function shear(factor, axis = 'y', along = 'x', { pivot = 'median' } = {}) {
   const { verts, c } = selection(this, pivot);
   const a = AX[axis], b = AX[along];
   for (const v of verts) setComp(v.p, b, comp(v.p, b) + factor * (comp(v.p, a) - comp(c, a)));
   return this;
 };
 
-/** To Sphere (Shift+Alt+S): blend the selection towards a sphere of its mean radius around the pivot. */
-P.toSphere = function toSphere(factor = 1, { pivot = null } = {}) {
+/**
+ * To Sphere (Shift+Alt+S): blend the selection towards a sphere of its mean radius around the
+ * pivot (default: the centre of the selection's bounding box, as Blender does).
+ */
+P.toSphere = function toSphere(factor = 1, { pivot = 'bounds' } = {}) {
   const { verts, c } = selection(this, pivot);
   if (!verts.length) return this;
   let radius = 0;
@@ -1233,7 +1246,7 @@ P.shrinkFatten = function shrinkFatten(distance, { even = false } = {}) {
 };
 
 /** Push / Pull: move the selected verts towards (positive) or away from (negative) the pivot. */
-P.pushPull = function pushPull(distance, { pivot = null } = {}) {
+P.pushPull = function pushPull(distance, { pivot = 'bounds' } = {}) {
   const { verts, c } = selection(this, pivot);
   for (const v of verts) {
     _a.subVectors(c, v.p);
@@ -1248,7 +1261,7 @@ P.pushPull = function pushPull(distance, { pivot = null } = {}) {
  *   flatten('y')         all selected verts get the pivot's y
  *   flatten([0, 1, 1])   plane with that normal;  flatten() uses the mean selected face normal
  */
-P.flatten = function flatten(axis = null, { pivot = null } = {}) {
+P.flatten = function flatten(axis = null, { pivot = 'median' } = {}) {
   const { verts, c } = selection(this, pivot);
   let n;
   if (axis === null) {

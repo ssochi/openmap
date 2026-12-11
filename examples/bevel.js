@@ -16,10 +16,9 @@ export default function () {
   add('segments 6, smooth', M.box({ size: 1 }).bevel({ width: 0.25, segments: 6 }).shadeSmooth().color('#d98b5f').material(wood));
 
   // Crate: rounded frame, the bevel faces painted darker through their 'bevel' tag.
-  const crate = M.box({ size: [1.2, 0.8, 0.9] }).bevel({ width: 0.06, segments: 3, harden: true }).shadeSmooth()
-    .color('#b07a45');
-  for (const f of crate.faces) if (f.hasTag('bevel')) f.col = crate.verts()[0].col.clone().multiplyScalar(0.7);
-  add('crate (harden)', crate.material(wood));
+  // Crate: the bevel strips go to their own material slot (Blender's material_offset / Ctrl+B "Material").
+  add('crate (harden, mat)', M.box({ size: [1.2, 0.8, 0.9] }).material({ color: '#b07a45' })
+    .bevel({ width: 0.06, segments: 3, harden: true, mat: { color: '#6b4524' } }).shadeSmooth());
 
   // Weighted edges: only the top rim, plus a thinner bevel on the vertical edges.
   add('weights', M.box({ size: [1, 0.7, 0.8] })
@@ -69,7 +68,7 @@ export default function () {
   add('subsurf only', M.box({ size: [1, 0.6, 0.8] }).subsurf(2).shadeSmooth().color('#5f9ed9').material(wood));
 
   // Bevel material slot on a cylinder rim.
-  add('mat slot', M.cylinder({ radius: 0.45, height: 0.6, segments: 24 }).color('#7a5a3c')
-    .bevel({ width: 0.06, segments: 3, mat: { color: '#e8d26a' }, harden: true }).shadeSmooth(40).material(wood));
+  add('mat slot', M.cylinder({ radius: 0.45, height: 0.6, segments: 24 }).material({ color: '#7a5a3c' })
+    .bevel({ width: 0.06, segments: 3, mat: { color: '#e8d26a' }, harden: true }).shadeSmooth(40));
   return items;
 }

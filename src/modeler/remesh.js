@@ -595,7 +595,7 @@ PolyMesh.prototype.remesh = function remesh(opts = {}) {
   this.faces = out.faces;
   this.edgeData = new Map();
   if (adaptivity > 0 && mode !== 'blocks') {
-    this.decimate({ maxError: adaptivity * h * 0.5, preserveBoundary: true, colorWeight: 4 });
+    this.decimate({ maxError: adaptivity * h * 0.25, preserveBoundary: true, colorWeight: 4 });
   }
   return this;
 };

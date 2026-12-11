@@ -236,13 +236,15 @@ function hullTriangles(points) {
  *   uv           u around each limb (0..1), v = distance from the root in metres * uvScale
  *   bendLimit    degrees: 2-edge nodes bending more than this get a hull joint (default 75)
  *   subdivide    split long edges into several rings like Blender (default true)
+ *   jointRadius  'limb' (default): a limb leaving a joint starts at <= 1.5x its next node's
+ *                radius; 'node': it starts at the joint node's radius (Blender)
  *   mat          material slot index
  *   info         optional object filled with { joints, jointNodes, cappedEnds, boxes, triangles }
  */
 export function skin(graph, opts = {}) {
   const {
     subsurf = 0, sides = 4, smoothShade = true, caps = true, uv = true, uvScale = 1,
-    bendLimit = 75, mat = 0, subdivide = true, absorbReach = 2,
+    bendLimit = 75, mat = 0, subdivide = true, absorbReach = 4, jointRadius = 'limb',
   } = opts;
   const n = Math.max(3, sides | 0);
   const src = graph.nodes || [];
@@ -346,7 +348,13 @@ export function skin(graph, opts = {}) {
   let clusters = [];
   const frameOf = (end) => {
     const t = Math.min(end.o / end.e.len, 1);
-    const r0 = endRadius(end.e, end.u), r1 = endRadius(end.e, end.v);
+    const r1 = endRadius(end.e, end.v);
+    let r0 = endRadius(end.e, end.u);
+    // 'limb': a thin limb leaving a thick joint node starts at about its own radius instead
+    // of the joint node's (Blender's 'node' behaviour makes every limb as thick as the joint).
+    if (jointRadius === 'limb' && !(end.e.a === end.u ? end.e.ra : end.e.rb)) {
+      r0 = [Math.min(r0[0], r1[0] * 1.5), Math.min(r0[1], r1[1] * 1.5)];
+    }
     return {
       c: P[end.u].clone().addScaledVector(end.d, end.o),
       r: [r0[0] + (r1[0] - r0[0]) * t, r0[1] + (r1[1] - r0[1]) * t],
@@ -356,11 +364,23 @@ export function skin(graph, opts = {}) {
     const centers = cl.ends.map((end) => frameOf(end));
     cl.ends.forEach((end, k) => {
       const f = centers[k];
-      // Flat side towards the other frames of the joint.
-      const pref = new Vector3();
-      centers.forEach((g, m) => { if (m !== k) pref.add(g.c); });
-      if (centers.length > 1) pref.multiplyScalar(1 / (centers.length - 1)).sub(f.c);
-      else pref.set(0, 1, 0);
+      // Turn the frame so its flat sides face the other frames of the joint: n-fold circular
+      // mean of the directions to them, projected into the frame plane.
+      const base = perpendicular(end.d, Math.abs(end.d.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0));
+      const side = new Vector3().crossVectors(end.d, base);
+      let cs = 0, sn = 0;
+      centers.forEach((g, m) => {
+        if (m === k) return;
+        const to = g.c.clone().sub(f.c);
+        const px = to.dot(base), py = to.dot(side);
+        const w = Math.hypot(px, py) * Math.max(g.r[0], g.r[1]);
+        if (w < 1e-12) return;
+        const th = Math.atan2(py, px) * n;
+        cs += w * Math.cos(th);
+        sn += w * Math.sin(th);
+      });
+      const phi = cs * cs + sn * sn > 1e-20 ? Math.atan2(sn, cs) / n : 0;
+      const pref = base.clone().multiplyScalar(Math.cos(phi)).addScaledVector(side, Math.sin(phi));
       end.c = f.c;
       end.r = f.r;
       end.x = perpendicular(end.d, pref);
@@ -419,7 +439,7 @@ export function skin(graph, opts = {}) {
           if (end.o > availOf(end)) {
             // Short edge next to the joint: pull its far node into the joint (bounded, so a
             // fat skeleton does not collapse into one big convex blob).
-            if (!end.vLeaf && !hub[end.v] && end.e.len < 2.5 * end.rm && reach(end.u, end.v)) {
+            if (!end.vLeaf && !hub[end.v] && reach(end.u, end.v)) {
               hub[end.v] = true;
               seedOf[end.v] = seedOf[end.u];
               cpar[cfind(end.v)] = cfind(end.u);

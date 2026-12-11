@@ -919,7 +919,8 @@ P.dissolveFaces = function dissolveFaces({ verts = false } = {}) {
 /**
  * Limited dissolve (Blender: X > Limited Dissolve, Decimate "Planar"): merges selected faces
  * whose normals differ by less than `angle` degrees (flattest first, like Blender), then removes
- * vertices between two nearly collinear edges.
+ * vertices with two edges whose bend (scaled by the angle between the faces on either side, as
+ * in Blender) is below the limit.
  *   limitedDissolve({ angle: 5, delimit: ['seam', 'sharp', 'material'], verts: true })
  */
 P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = true } = {}) {
@@ -931,13 +932,13 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
   const uf = unionFind(faces.length);
   const N = faces.map((f) => f.areaNormal(new Vector3()));
   const members = faces.map((f) => [f]);
-  const version = faces.map(() => 0);
   const angleOf = (g1, g2) => {
     const l1 = N[g1].length(), l2 = N[g2].length();
     if (l1 < 1e-20 || l2 < 1e-20) return 0;
     return Math.acos(Math.max(-1, Math.min(1, N[g1].dot(N[g2]) / (l1 * l2))));
   };
   const heap = new Heap();
+  const candsOf = faces.map(() => []);
   for (const e of T.E.values()) {
     if (e.faces.length !== 2) continue;
     const [x, y] = e.faces;
@@ -948,26 +949,33 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
     if (d && ((lim.includes('seam') && d.seam) || (lim.includes('sharp') && d.sharp))) continue;
     if (lim.includes('material') && x.f.mat !== y.f.mat) continue;
     const c = { i: index.get(x.f), j: index.get(y.f) };
+    candsOf[c.i].push(c);
+    candsOf[c.j].push(c);
     const ang = angleOf(c.i, c.j);
-    if (ang < limit) heap.push(ang, { c, g1: c.i, g2: c.j, v1: 0, v2: 0 });
+    if (ang < limit) heap.push(ang, c);
   }
+  // Flattest edge first; after each merge the edges around the new face are re-queued with the
+  // angle to the merged normal (Blender updates their heap entries the same way).
   while (heap.size) {
-    const item = heap.pop()[1];
-    const g1 = uf.find(item.c.i), g2 = uf.find(item.c.j);
+    const [key, c] = heap.pop();
+    const g1 = uf.find(c.i), g2 = uf.find(c.j);
     if (g1 === g2) continue;
-    if (g1 !== item.g1 || g2 !== item.g2 || version[g1] !== item.v1 || version[g2] !== item.v2) {
-      const na = angleOf(g1, g2); // a neighbour merged meanwhile: re-queue with the new angle
-      if (na < limit) heap.push(na, { c: item.c, g1, g2, v1: version[g1], v2: version[g2] });
-      continue;
-    }
+    const na = angleOf(g1, g2);
+    if (na > key + 1e-12) { if (na < limit) heap.push(na, c); continue; }
     const merged = members[g1].concat(members[g2]);
     if (!mergeRegion(merged)) continue;
     const r = uf.union(g1, g2);
-    const o = r === g1 ? g2 : g1;
     members[r] = merged;
-    members[o] = null;
+    members[r === g1 ? g2 : g1] = null;
     N[r] = N[g1].clone().add(N[g2]);
-    version[r]++;
+    for (const f of merged) {
+      for (const c2 of candsOf[index.get(f)]) {
+        const r1 = uf.find(c2.i), r2 = uf.find(c2.j);
+        if (r1 === r2) continue;
+        const a2 = angleOf(r1, r2);
+        if (a2 < limit) heap.push(a2, c2);
+      }
+    }
   }
   const groups = [];
   faces.forEach((f, i) => { if (uf.find(i) === i && members[i] && members[i].length > 1) groups.push(members[i]); });
@@ -991,9 +999,14 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
       const [p, q] = [...nb];
       _a.subVectors(p.p, v.p); _b.subVectors(q.p, v.p);
       const l = _a.length() * _b.length();
-      if (l < 1e-20) return 0;
-      return Math.PI - Math.acos(Math.max(-1, Math.min(1, _a.dot(_b) / l)));
+      const dev = l < 1e-20 ? 0 : Math.PI - Math.acos(Math.max(-1, Math.min(1, _a.dot(_b) / l)));
+      if (fs.length !== 2) return dev;
+      // Blender: between two faces the bend is scaled by the angle of those faces (so a bent
+      // edge between coplanar faces always goes)
+      const fa = Math.acos(Math.max(-1, Math.min(1, fs[0].normal(_a).dot(fs[1].normal(_b)))));
+      return dev * fa / (Math.PI / 2);
     };
+    // smallest cost first; costs are re-checked when popped (removals change face normals)
     const vh = new Heap();
     for (const v of selVerts) { const d = devOf(v); if (d < limit) vh.push(d, v); }
     const gone = new Set();
@@ -1008,7 +1021,7 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
       if (!removeVertFromFaces(v, fs)) continue;
       gone.add(v);
       VF.delete(v);
-      for (const x of nbs) { const dx = devOf(x); if (dx < limit && !gone.has(x)) vh.push(dx, x); }
+      for (const x of nbs) { const dx = devOf(x); if (dx < limit) vh.push(dx, x); }
     }
   }
   pruneEdgeData(this);

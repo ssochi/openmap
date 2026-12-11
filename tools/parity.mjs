@@ -141,7 +141,7 @@ const prepared = cases.map((c) => {
   try { ours = c.ours(input.clone()); } catch (e) { error = e; }
   return { c, payload, ours, error };
 });
-const tmp = join(root, 'out/parity');
+const tmp = join(root, 'out/parity', String(process.pid)); // per run: several runs may be in flight
 mkdirSync(tmp, { recursive: true });
 writeFileSync(join(tmp, 'cases.json'), JSON.stringify(prepared.map((p) => p.payload)));
 execFileSync(python, [join(root, 'tools/parity/blender_run.py'), join(tmp, 'cases.json'), join(tmp, 'results.json')], { stdio: ['ignore', 'ignore', 'inherit'] });

@@ -25,7 +25,7 @@ export default function () {
   add('remesh sharp', parts().remesh({ voxel: 0.06, mode: 'sharp' }));
   add('remesh blocks', M.icoSphere({ radius: 0.6, subdivisions: 3 }).displace({ strength: 0.2, scale: 2, seed: 1 })
     .gradient('y', [[0, '#5a8f3c'], [1, '#a5d46a']]).remesh({ voxel: 0.1, mode: 'blocks' }).material({}));
-  add('remesh adaptive', parts().remesh({ voxel: 0.03, adaptivity: 1 }).shadeFlat());
+  add('remesh adaptive', parts().remesh({ voxel: 0.03, adaptivity: 0.5 }).shadeFlat());
 
   // metaballs: a cloud and a little creature
   const puffs = [[0, 0, 0, 0.9], [0.7, 0.1, 0.1, 0.75], [-0.7, 0.05, -0.1, 0.7], [0.3, 0.4, -0.2, 0.7], [-0.25, 0.35, 0.25, 0.65], [1.2, -0.05, -0.1, 0.5], [-1.15, -0.05, 0.1, 0.5]];

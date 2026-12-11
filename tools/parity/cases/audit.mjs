@@ -2,9 +2,13 @@
 // Blender. Run with `node tools/parity.mjs audit`. Our Y-up frame maps to Blender's Z-up frame as
 // Blender (x, y, z) -> ours (x, z, -y): Blender primitives are built and then rotated by -90 degrees
 // about X (see `rotated`), so Blender's +Z becomes our +Y and Blender's +Y (north) our -Z.
+import { Matrix4 } from 'three';
 import * as M from '../../../src/modeler/index.js';
 
 const empty = () => new M.PolyMesh();
+const rotY = (a) => new Matrix4().makeRotationY(a);
+/** Python: run a modifier on the mesh turned so our Y axis is Blender's Z (cylinder-type axes). */
+const yUp = (code) => `mesh.transform(mathutils.Matrix.Rotation(math.pi / 2, 4, 'X'))\n${code}\nobj.rotation_euler = (-math.pi / 2, 0, 0)\nbpy.context.view_layer.update()`;
 const cube = () => M.box({ size: 2 });
 
 /** Python: run a bpy.ops.mesh.primitive_* operator rotated into our frame, return its object. */
@@ -118,5 +122,50 @@ const editOps = [
 result = [o for o in bpy.context.scene.objects if o is not obj][0]`, volume: false },
 ];
 
-export default [...primitives, ...editOps];
+const bowl = () => M.uvSphere({ segments: 10, rings: 6 }).warp(wobble(0.08)).select((f) => f.center().y > 0.4).deleteSel();
+const blob = () => M.icoSphere({ subdivisions: 2 }).warp(wobble(0.15)).translate(0.1, 0.05, -0.1);
+const withWeights = (m) => m.weight('w', (p) => 0.5 + 0.5 * Math.sin(p.x * 3 + p.y * 2));
+
+const modifiers = [
+  { name: 'solidify.angle', input: bowl, ours: (m) => m.solidify({ thickness: 0.15, normals: 'angle' }), blender: `modifier('SOLIDIFY', thickness=0.15, offset=-1)` },
+  { name: 'solidify.even', input: bowl, ours: (m) => m.solidify({ thickness: 0.15, even: true }), blender: `modifier('SOLIDIFY', thickness=0.15, offset=-1, use_even_offset=True)` },
+  { name: 'solidify.hq', input: bowl, ours: (m) => m.solidify({ thickness: 0.15, normals: 'hq' }), blender: `modifier('SOLIDIFY', thickness=0.15, offset=-1, use_quality_normals=True)` },
+  { name: 'solidify.hq.even.offset', input: bowl, ours: (m) => m.solidify({ thickness: 0.2, offset: 0.3, normals: 'hq', even: true }), blender: `modifier('SOLIDIFY', thickness=0.2, offset=0.3, use_quality_normals=True, use_even_offset=True)` },
+  { name: 'solidify.norim', input: bowl, ours: (m) => m.solidify({ thickness: 0.1, normals: 'angle', rim: false }), blender: `modifier('SOLIDIFY', thickness=0.1, offset=-1, use_rim=False)`, volume: false },
+  { name: 'solidify.rimonly', input: bowl, ours: (m) => m.solidify({ thickness: 0.1, normals: 'angle', rimOnly: true }), blender: `modifier('SOLIDIFY', thickness=0.1, offset=-1, use_rim_only=True)`, volume: false },
+  { name: 'solidify.clamp', input: () => M.grid({ size: 2, segments: 4 }).warp((p) => { p.y = 0.3 * p.x * p.x; }), ours: (m) => m.solidify({ thickness: 0.8, normals: 'angle', clamp: 0.5 }), blender: `modifier('SOLIDIFY', thickness=0.8, offset=-1, thickness_clamp=0.5)` },
+  { name: 'solidify.flip', input: bowl, ours: (m) => m.solidify({ thickness: 0.1, offset: 1, normals: 'angle', flip: true }), blender: `modifier('SOLIDIFY', thickness=0.1, offset=1, use_flip_normals=True)` },
+  { name: 'mirror.bisect', input: () => blob(), ours: (m) => m.mirror('x', { bisect: true, merge: 0.001 }), blender: `modifier('MIRROR', use_axis=(True, False, False), use_bisect_axis=(True, False, False), use_mirror_merge=True, merge_threshold=0.001)` },
+  { name: 'mirror.bisect.flip', input: () => blob(), ours: (m) => m.mirror('x', { bisect: true, flip: true, merge: 0.001 }), blender: `modifier('MIRROR', use_axis=(True, False, False), use_bisect_axis=(True, False, False), use_bisect_flip_axis=(True, False, False), use_mirror_merge=True, merge_threshold=0.001)` },
+  { name: 'mirror.merge', input: () => M.box({ size: [1, 1, 1], segments: [2, 1, 1] }).translate(0.5, 0, 0).select({ normal: [-1, 0, 0] }).deleteSel().warp((p) => { if (p.x < 0.01) p.x += 0.03; }),
+    ours: (m) => m.mirror('x', { merge: 0.1 }), blender: `modifier('MIRROR', use_axis=(True, False, False), merge_threshold=0.1)` },
+  { name: 'mirror.nomerge.yz', input: () => blob().translate(1.5, 1.5, 1.5), ours: (m) => m.mirror('yz', { merge: false }), blender: `modifier('MIRROR', use_axis=(False, True, True), use_mirror_merge=False)` },
+  { name: 'array.relative+constant', input: () => blob(), ours: (m) => m.array({ count: 3, relative: [1.1, 0, 0], offset: [0, 0.5, 0] }), blender: `modifier('ARRAY', count=3, relative_offset_displace=(1.1, 0, 0), use_constant_offset=True, constant_offset_displace=(0, 0.5, 0))` },
+  { name: 'array.merge', input: () => M.box({ size: 1 }), ours: (m) => m.array({ count: 4, relative: [1, 0, 0], merge: 0.01 }), blender: `modifier('ARRAY', count=4, use_merge_vertices=True, merge_threshold=0.01)` },
+  { name: 'array.fitlength', input: () => M.box({ size: 1 }), ours: (m) => m.array({ fitLength: 5.5, relative: [1.2, 0, 0] }), blender: `modifier('ARRAY', fit_type='FIT_LENGTH', fit_length=5.5, relative_offset_displace=(1.2, 0, 0))` },
+  { name: 'array.caps', input: () => M.box({ size: 1 }), ours: (m) => m.array({ count: 3, relative: [1, 0, 0], start: M.cone({ segments: 6 }).scale(0.4), end: M.uvSphere({ segments: 6, rings: 4 }).scale(0.4) }),
+    blender: `${pyObject(M.cone({ segments: 6 }).scale(0.4), 'S')}
+${pyObject(M.uvSphere({ segments: 6, rings: 4 }).scale(0.4), 'E')}
+modifier('ARRAY', count=3, start_cap=S, end_cap=E)` },
+  { name: 'array.object', input: () => M.box({ size: [0.3, 1, 0.3] }).translate(1, 0, 0), ours: (m) => m.array({ count: 6, matrix: rotY(Math.PI / 3), offset: [0, 0.2, 0] }),
+    blender: `E = bpy.data.objects.new('E', None)\nbpy.context.scene.collection.objects.link(E)\nE.rotation_euler = (0, math.pi / 3, 0)\nmodifier('ARRAY', count=6, use_relative_offset=False, use_constant_offset=True, constant_offset_displace=(0, 0.2, 0), use_object_offset=True, offset_object=E)` },
+  { name: 'displace.normal', input: () => withWeights(blob()), ours: (m) => m.displace({ noise: 'none', strength: 0.4, midlevel: 0.3, group: 'w', normals: 'angle' }),
+    blender: `modifier('DISPLACE', strength=0.4, mid_level=0.3, vertex_group='w')` },
+  { name: 'displace.axis', input: () => withWeights(blob()), ours: (m) => m.displace({ noise: 'none', strength: -0.3, group: 'w', direction: 'z' }),
+    blender: `modifier('DISPLACE', strength=-0.3, mid_level=0, vertex_group='w', direction='Z')` },
+  { name: 'cast.sphere', input: () => M.box({ size: 2, segments: 3 }).translate(0.2, 0, 0), ours: (m) => m.cast({ factor: 0.7 }), blender: `modifier('CAST', factor=0.7)` },
+  { name: 'cast.sphere.size.radius', input: () => M.box({ size: 2, segments: 3 }), ours: (m) => m.cast({ factor: 1, size: 1.5, radius: 1.3, axes: 'xy' }), blender: `modifier('CAST', factor=1, size=1.5, radius=1.3, use_z=False, use_radius_as_size=False)` },
+  { name: 'cast.sphere.size', input: () => M.box({ size: 2, segments: 3 }), ours: (m) => m.cast({ factor: 1, size: 1.5 }), blender: `modifier('CAST', factor=1, size=1.5, use_radius_as_size=False)` },
+  { name: 'cast.sphere.radius', input: () => M.box({ size: 2, segments: 3 }), ours: (m) => m.cast({ factor: 1, radius: 1.3 }), blender: `modifier('CAST', factor=1, radius=1.3)` },
+  { name: 'cast.sphere.axes', input: () => M.box({ size: 2, segments: 3 }), ours: (m) => m.cast({ factor: 1, axes: 'xy' }), blender: `modifier('CAST', factor=1, use_z=False)` },
+  { name: 'cast.cylinder.z', input: () => M.box({ size: [2, 2, 3], segments: 3 }), ours: (m) => m.rotateX(-Math.PI / 2).cast({ type: 'cylinder', factor: 0.8 }).rotateX(Math.PI / 2), blender: `modifier('CAST', cast_type='CYLINDER', factor=0.8)` },
+  { name: 'cast.cylinder', input: () => M.box({ size: [2, 3, 2], segments: 3 }), ours: (m) => m.cast({ type: 'cylinder', factor: 0.8 }), blender: yUp(`modifier('CAST', cast_type='CYLINDER', factor=0.8)`) },
+  { name: 'cast.cuboid', input: () => M.uvSphere({ segments: 12, rings: 8 }).scale(1, 0.6, 0.8), ours: (m) => m.cast({ type: 'cuboid', factor: 0.9 }), blender: `modifier('CAST', cast_type='CUBOID', factor=0.9)` },
+  { name: 'cast.cuboid.size', input: () => M.uvSphere({ segments: 12, rings: 8 }), ours: (m) => m.cast({ type: 'cuboid', factor: 1, size: 0.7 }), blender: `modifier('CAST', cast_type='CUBOID', factor=1, size=0.7, use_radius_as_size=False)` },
+  { name: 'smooth.blender', input: blob, ours: (m) => m.smooth({ factor: 0.8, repeat: 3 }), blender: `modifier('SMOOTH', factor=0.8, iterations=3)` },
+  { name: 'smooth.axes.group', input: () => withWeights(blob()), ours: (m) => m.smooth({ factor: 1.2, repeat: 2, axes: 'xy', group: 'w' }), blender: `modifier('SMOOTH', factor=1.2, iterations=2, use_z=False, vertex_group='w')` },
+  { name: 'smooth.legacy-vs-half', input: blob, ours: (m) => m.smooth(2, 0.3), blender: `modifier('SMOOTH', factor=0.6, iterations=2)`, note: 'legacy smooth(n, f) == Blender factor 2f' },
+];
+
+export default [...primitives, ...editOps, ...modifiers];
 export { empty, cube, rotated, pyObject, wobble };

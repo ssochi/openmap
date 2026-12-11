@@ -30,18 +30,22 @@ function antler() {
   return M.skin(s, { subsurf: 2 }).gradient('y', [[0, '#8b6e4e'], [1, '#efe6d2']]).material({});
 }
 
-/** Branching coral. */
+/** Branching coral (recursive forks that spread apart). */
 function coral() {
   const s = M.skeleton();
   const r = M.rng(11);
-  const root = s.node([0, 0, 0], 0.12);
+  const root = s.node([0, 0, 0], 0.11);
   const grow = (from, p, dir, depth) => {
-    const len = 0.35 * (0.8 + 0.4 * r());
+    const len = 0.32 * (0.8 + 0.4 * r());
     const q = [p[0] + dir[0] * len, p[1] + dir[1] * len, p[2] + dir[2] * len];
-    const [i] = s.branch(from, [q], 0.035 + depth * 0.025);
+    const [i] = s.branch(from, [q], 0.03 + depth * 0.022);
     if (depth === 0) return;
+    const spin = r.range(0, Math.PI * 2);
     for (let k = 0; k < 2; k++) {
-      const d = [dir[0] + r.range(-0.7, 0.7), dir[1] + 0.3, dir[2] + r.range(-0.7, 0.7)];
+      // fork: tilt away from the parent direction on opposite sides
+      const a = spin + k * Math.PI;
+      const side = [Math.cos(a), 0, Math.sin(a)];
+      const d = [dir[0] + side[0] * 0.75, dir[1] + 0.35, dir[2] + side[2] * 0.75];
       const l = Math.hypot(...d);
       grow(i, q, d.map((x) => x / l), depth - 1);
     }
