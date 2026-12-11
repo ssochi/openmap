@@ -180,6 +180,9 @@ edit(lambda bm: bmesh.ops.dissolve_verts(bm, verts=verts_at(bm, pts)))`),
     input: () => M.icoSphere({ radius: 1, subdivisions: 2 }).displace({ noise: 'fbm', scale: 1.3, strength: 0.25, seed: 3 }),
     ours: (m) => m.limitedDissolve({ angle: 12 }),
     blender: `edit(lambda bm: bmesh.ops.dissolve_limit(bm, angle_limit=math.radians(12), verts=bm.verts[:], edges=bm.edges[:], delimit=set()))`,
+    // identical faces (vertex sets); the volume of non-planar n-gons depends on where each
+    // face's corner list starts, which differs
+    volume: 0.01,
   },
   // ------------------------------------------------------------ tris to quads
   {
