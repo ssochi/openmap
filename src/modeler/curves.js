@@ -23,9 +23,10 @@ function resample(pts, samples) {
 
 /**
  * Rotation-minimising frames along a polyline.
- * tangents: 'chord' (default: direction from the previous to the next point) | 'bisector' (the sum
- * of the two unit segment directions, as Blender's poly curves do - differs when the segments have
- * different lengths).
+ * tangents: 'chord' (default: direction from the previous to the next point; the first normal is
+ * cross(up, tangent) with up = Y, or X for steep tangents) | 'bisector' (Blender's poly curves:
+ * the sum of the two unit segment directions, and Blender's minimum-twist start normal - horizontal
+ * unless the tangent is vertical).
  */
 export function frames(points, closed = false, tangentMode = 'chord') {
   const n = points.length;
@@ -39,8 +40,14 @@ export function frames(points, closed = false, tangentMode = 'chord') {
     return new Vector3().subVectors(b, a).normalize();
   });
   const t0 = tangents[0];
-  const ref = Math.abs(t0.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
-  let normal = new Vector3().crossVectors(ref, t0).normalize();
+  let normal;
+  if (tangentMode === 'bisector') {
+    // Blender's minimum-twist start: horizontal, perpendicular to the tangent (+X when vertical).
+    normal = Math.abs(t0.x) + Math.abs(t0.z) < 1e-4 ? new Vector3(1, 0, 0) : new Vector3(-t0.z, 0, t0.x).normalize();
+  } else {
+    const ref = Math.abs(t0.y) < 0.9 ? new Vector3(0, 1, 0) : new Vector3(1, 0, 0);
+    normal = new Vector3().crossVectors(ref, t0).normalize();
+  }
   const q = new Quaternion();
   const out = [];
   for (let i = 0; i < n; i++) {
@@ -158,23 +165,33 @@ export function lathe(profile, { segments = 16, angle = TAU, screw = 0, turns = 
 
 /**
  * Build a surface by connecting a series of rings (Blender: Bridge Edge Loops / loft).
- * rings: Vector3[][] each with the same number of points, ordered counter-clockwise
- * when seen from the end of the stack.
+ * rings: Vector3[][] each with the same number of points.
+ * For closed rings the result always faces outward, whatever the ring winding or stacking order
+ * (the orientation is chosen so the volume enclosed together with the end caps is positive).
+ * caps: close both ends with n-gons (tagged 'cap'). closed: false lofts open polylines (a sheet,
+ * oriented by the ring order: the front side is counter-clockwise for ring points going +X and
+ * rings stacking +Y). uv: add u along the ring / v along the stack.
  */
-export function loft(rings, { closed = true, caps = true, smooth = true, mat = 0 } = {}) {
+export function loft(rings, { closed = true, caps = true, smooth = true, mat = 0, uv = false } = {}) {
   const m = new PolyMesh();
   const vr = rings.map((r) => r.map((p) => new Vert(vec3(p).clone())));
   const k = vr[0].length;
+  const segs = closed ? k : k - 1;
   for (let i = 0; i < vr.length - 1; i++) {
     const A = vr[i], B = vr[i + 1];
-    for (let j = 0; j < (closed ? k : k - 1); j++) {
+    const v0 = i / (vr.length - 1), v1 = (i + 1) / (vr.length - 1);
+    for (let j = 0; j < segs; j++) {
       const j1 = (j + 1) % k;
-      m.addFace([A[j], A[j1], B[j1], B[j]], { smooth, mat });
+      const u0 = j / segs, u1 = (j + 1) / segs;
+      m.addFace([A[j], A[j1], B[j1], B[j]], { smooth, mat, uv: uv ? [[u0, v0], [u1, v0], [u1, v1], [u0, v1]] : null });
     }
   }
-  if (caps && closed) {
-    m.addFace([...vr[0]].reverse(), { mat });
-    m.addFace(vr[vr.length - 1], { mat });
+  if (closed) {
+    const capFaces = [m.addFace([...vr[0]].reverse(), { mat }), m.addFace(vr[vr.length - 1], { mat })];
+    // Outward: the volume enclosed with the caps must be positive.
+    if (m.volume() < 0) m.flip(true);
+    if (caps) for (const f of capFaces) f.tags = ['cap'];
+    else m.faces = m.faces.filter((f) => !capFaces.includes(f));
   }
   return m;
 }

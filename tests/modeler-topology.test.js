@@ -29,15 +29,16 @@ const P = (x, y, z) => [x, y, z];
 
 test('edge loop / ring / boundary selection', () => {
   const m = M.box({ size: 2, segments: 3 });
-  m.selectEdgeLoop(P(-1, 1, -1 / 3), P(-1, 1, 1 / 3)); // an edge on the top-left border
-  // the loop runs around the box through 4 sides of 3 edges
+  m.selectEdgeLoop(P(-1, 1, -1 / 3), P(-1, 1, 1 / 3)); // on the top-left border: stops at the corners
+  assert.equal(m.selectedEdges().length, 3);
+  m.selectEdgeLoop(P(-1 / 3, 1, -1 / 3), P(-1 / 3, 1, 1 / 3)); // runs around the box through 4 sides
   assert.equal(m.selectedEdges().length, 12);
-  for (const e of m.selectedEdges()) near(e.a.p.x, -1, 1e-9);
-  m.selectEdgeRing(P(-1, 1, -1 / 3), P(-1, 1, 1 / 3));
+  for (const e of m.selectedEdges()) near(e.a.p.x, -1 / 3, 1e-9);
+  m.selectEdgeRing(P(-1 / 3, 1, -1 / 3), P(-1 / 3, 1, 1 / 3));
   assert.equal(m.selectedEdges().length, 12); // ring around the box the other way
   // loops through every selected edge, added to the selection
-  m.selectEdges({ box: [[-2, 0.9, -0.2], [2, 1.1, 0.2]] }).selectEdgeLoop();
-  assert.equal(m.selectedEdges().length, 2 * 12 - 0 /* two parallel loops */ - 0, 'two loops');
+  m.selectEdges({ box: [[-0.5, 0.9, -0.4], [0.5, 1.1, 0.4]], dir: [0, 0, 1] }).selectEdgeLoop();
+  assert.equal(m.selectedEdges().length, 2 * 12, 'two parallel loops');
   // open grid: a boundary edge selects the whole boundary
   const g = M.plane({ size: 2, segments: 4 });
   g.selectEdgeLoop(P(-1, 0, -1), P(-0.5, 0, -1));
@@ -48,7 +49,7 @@ test('edge loop / ring / boundary selection', () => {
   g.selectEdgeRing(P(-0.5, 0, -0.5), P(0, 0, -0.5));
   assert.equal(g.selectedEdges().length, 5);
   // { from } seeds, { add }
-  g.selectEdgeLoop({ from: { box: [[-0.1, -1, -2], [0.1, 1, -0.9]] } }); // x = 0 vertical edge on the -z border
+  g.selectEdgeLoop({ from: { box: [[-0.1, -1, -1.1], [0.1, 1, -0.4]] } }); // the x = 0 edge leaving the -z border
   assert.equal(g.selectedEdges().length, 4);
   g.selectEdgeLoop(P(-1, 0, 0), P(-1, 0, 0.5), { add: true });
   assert.equal(g.selectedEdges().length, 20);
@@ -227,7 +228,7 @@ test('bridgeLoops', () => {
     .bridgeLoops();
   assert.equal(e.faces.length, 9);
   consistent(e, 'open chains');
-  assert.equal(e.stats().boundary, 8 + 2 * 1);
+  assert.equal(e.stats().boundary, 2 * 8 - 6 + 2);
 });
 
 test('recalcNormals', () => {

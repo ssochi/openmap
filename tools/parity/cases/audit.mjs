@@ -227,5 +227,24 @@ def _op(bm):
 edit(_op)` },
 ];
 
-export default [...primitives, ...editOps, ...modifiers, ...curves];
+/** A boolean case: our `a.boolean(b, op)` against Blender's Exact boolean with the same operands. */
+// Both results are triangulated before comparing: the surface distance samples face centres,
+// and the centre of a concave n-gon can lie outside the face. Face counts are not comparable.
+const bool = (name, a, b, op, extra = {}) => ({
+  name: `boolean.${name}`, input: a, ours: (m) => m.boolean(b(), op).triangulate(), counts: false, dist: 1e-4,
+  blender: `${pyObject(b())}\nmodifier('BOOLEAN', operation='${op.toUpperCase()}', solver='EXACT', object=B${extra.py || ''})\nmodifier('TRIANGULATE')`, ...extra,
+});
+const booleans = [
+  bool('cube-sphere', cube, () => M.uvSphere({ radius: 1.3, segments: 16, rings: 8 }), 'difference'),
+  bool('cube+cube', cube, () => M.box({ size: 2 }).translate(1, 0.6, 0.4), 'union'),
+  bool('cube&cylinder', cube, () => M.cylinder({ radius: 0.8, height: 3, segments: 12 }), 'intersect'),
+  bool('cube-cylinder.through', cube, () => M.cylinder({ radius: 0.6, height: 3, segments: 10 }).rotateX(0.3), 'difference'),
+  bool('coplanar.union', cube, () => M.box({ size: [1, 2, 1] }).translate(1.2, 0, 0.3), 'union'),
+  bool('coplanar.difference', cube, () => M.box({ size: [1, 2, 1] }).translate(1, 0, 0.5), 'difference'),
+  bool('coplanar.touching', cube, () => M.box({ size: 2 }).translate(2, 0.5, 0), 'union'),
+  bool('sphere-sphere', () => M.icoSphere({ subdivisions: 2 }), () => M.icoSphere({ subdivisions: 2, radius: 0.8 }).translate(0.7, 0.3, 0.2), 'difference'),
+  bool('open-box-sphere', () => cube().select({ normal: [0, 1, 0] }).deleteSel(), () => M.uvSphere({ radius: 0.9, segments: 12, rings: 6 }).translate(0, 1, 0), 'difference', { volume: false, py: ', use_hole_tolerant=True' }),
+];
+
+export default [...primitives, ...editOps, ...modifiers, ...curves, ...booleans];
 export { empty, cube, rotated, pyObject, wobble };

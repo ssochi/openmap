@@ -238,8 +238,11 @@ function hullTriangles(points) {
  *   subdivide    split long edges into several rings like Blender (default true)
  *   jointRadius  'limb' (default): a limb leaving a joint starts at <= 1.5x its next node's
  *                radius; 'node': it starts at the joint node's radius (Blender)
+ *   absorbReach  joints may swallow nearby nodes within this many joint radii (default 3)
+ *   uvScale      metres -> v
  *   mat          material slot index
- *   info         optional object filled with { joints, jointNodes, cappedEnds, boxes, triangles }
+ *   info         optional object filled with { joints, jointNodes, ends, cappedEnds, boxes, triangles }
+ *                (cappedEnds: limbs that could not join their joint's hull and overlap it instead)
  */
 export function skin(graph, opts = {}) {
   const {
@@ -526,11 +529,11 @@ export function skin(graph, opts = {}) {
         break;
       }
       // Drop the thinnest offending frame (usually swallowed by a thicker one) and retry.
-      if (opts.info && opts.info.debug) {
-        (opts.info.drops ||= []).push(valid.map((e, ei) => ({ u: e.u, v: e.v, bad: bad.has(ei), tri: frameTri[ei], o: +e.o.toFixed(3), r: +rmaxOf(e.r).toFixed(3), d: e.d.toArray().map((x) => +x.toFixed(2)), fixed: e.fixed })));
-      }
+      // Clamped frames (they could not reach a valid offset) are the usual culprits even when
+      // the hull flags another frame, so they go first, thinnest first.
       let worst = -1;
-      for (const ei of bad) if (worst < 0 || rmaxOf(valid[ei].r) < rmaxOf(valid[worst].r)) worst = ei;
+      const pool = valid.some((e) => e.fixed) ? valid.map((e, ei) => (e.fixed ? ei : -1)).filter((ei) => ei >= 0) : [...bad];
+      for (const ei of pool) if (worst < 0 || rmaxOf(valid[ei].r) < rmaxOf(valid[worst].r)) worst = ei;
       valid = valid.filter((_, ei) => ei !== worst);
     }
     if (joint) tris.push(...joint);
@@ -724,10 +727,11 @@ export function skin(graph, opts = {}) {
     mesh.addFace(f, { ...faceOpts, uv: uv ? uvs : null });
   }
   if (opts.info) {
-    if (opts.info.debug) opts.info.ends = clusters.map((c) => c.ends.map((e) => ({ u: e.u, v: e.v, o: +e.o.toFixed(3), avail: +e.avail.toFixed(3), fixed: e.fixed, capped: e.capped, r: e.r.map((x) => +x.toFixed(3)) })));
+    if (opts.info.debug) opts.info.endList = clusters.map((c) => c.ends.map((e) => ({ u: e.u, v: e.v, o: +e.o.toFixed(3), avail: +e.avail.toFixed(3), fixed: e.fixed, capped: e.capped, r: e.r.map((x) => +x.toFixed(3)) })));
     Object.assign(opts.info, {
       joints: clusters.length,
       jointNodes: clusters.reduce((a, c) => a + c.nodes.length, 0),
+      ends: clusters.reduce((a, c) => a + c.ends.length, 0),
       cappedEnds: clusters.reduce((a, c) => a + c.ends.filter((e) => e.capped).length, 0),
       boxes: clusters.filter((c) => c.ends.every((e) => e.capped)).length,
       triangles: mesh.faces.filter((f) => f.v.length === 3).length,

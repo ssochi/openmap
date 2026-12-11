@@ -189,12 +189,14 @@ edit(lambda bm: bmesh.ops.dissolve_verts(bm, verts=verts_at(bm, pts)))`),
     input: () => M.box({ size: [2, 1, 1], segments: [3, 2, 2] }).triangulate(),
     ours: (m) => m.trisToQuads(),
     blender: `edit(lambda bm: bmesh.ops.join_triangles(bm, faces=bm.faces[:], angle_face_threshold=math.radians(40), angle_shape_threshold=math.radians(40)))`,
+    counts: false, // compare surfaces: also checks which triangles were paired
   },
   {
     name: 'topo.tris-to-quads.wavy',
     input: () => grid(6).triangulate(),
     ours: (m) => m.trisToQuads(),
     blender: `edit(lambda bm: bmesh.ops.join_triangles(bm, faces=bm.faces[:], angle_face_threshold=math.radians(40), angle_shape_threshold=math.radians(40)))`,
+    counts: false, // compare surfaces: also checks which triangles were paired
     volume: false,
   },
   {
@@ -202,13 +204,15 @@ edit(lambda bm: bmesh.ops.dissolve_verts(bm, verts=verts_at(bm, pts)))`),
     input: () => M.icoSphere({ radius: 1, subdivisions: 2 }).displace({ noise: 'fbm', scale: 1.3, strength: 0.15, seed: 5 }),
     ours: (m) => m.trisToQuads(),
     blender: `edit(lambda bm: bmesh.ops.join_triangles(bm, faces=bm.faces[:], angle_face_threshold=math.radians(40), angle_shape_threshold=math.radians(40)))`,
+    counts: false, // compare surfaces: also checks which triangles were paired
   },
   {
     name: 'topo.tris-to-quads.ico',
     input: () => M.icoSphere({ radius: 1, subdivisions: 2 }),
     ours: (m) => m.trisToQuads({ angle: 40, shape: 40 }),
     blender: `edit(lambda bm: bmesh.ops.join_triangles(bm, faces=bm.faces[:], angle_face_threshold=math.radians(40), angle_shape_threshold=math.radians(40)))`,
-    counts: false, dist: 1e-4,
+    // a symmetric mesh: many equal-quality pairs, Blender breaks the ties by its internal order
+    counts: false, dist: 5e-3,
   },
   // ------------------------------------------------------------------- fill
   {

@@ -465,10 +465,11 @@ P.selectLinked = function selectLinked({ delimit = null } = {}) {
   return this;
 };
 
-/** Deselect faces on the border of the face selection (Blender: Select Less, Ctrl -). */
+/** Deselect faces on the border of the face selection or of the mesh (Blender: Select Less, Ctrl -). */
 P.shrinkSelection = function shrinkSelection() {
   const outside = new Set();
   for (const f of this.faces) if (!f.sel) for (const v of f.v) outside.add(v);
+  for (const e of topo(this.faces).E.values()) if (e.faces.length === 1) { outside.add(e.a); outside.add(e.b); }
   for (const f of this.faces) if (f.sel && f.v.some((v) => outside.has(v))) f.sel = false;
   return this;
 };
