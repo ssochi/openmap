@@ -30,7 +30,7 @@ node tools/parity.mjs            # 把建模算子与真实 Blender（bpy）逐�
 
 | 层 | 目录 | 作用 | 文档 |
 | --- | --- | --- | --- |
-| 建模库 | `src/modeler` | 用 JS 复刻 Blender 的建模流程：n 边形网格、挤出 / 内插 / 倒角、细分曲面、镜像、阵列、实体化、置换、布尔、曲线扫掠 / 车削、散布实例化、顶点色与法线编辑 | [docs/modeler.md](docs/modeler.md) |
+| 建模库 | `src/modeler` | 用 JS 复刻 Blender 的建模流程，并用真实 Blender 逐顶点对照（347 个用例）：n 边形网格、边 / 顶点组、挤出 / 内插 / 多段倒角、环切 / 溶解 / 桥接、细分曲面、镜像、阵列、实体化、布尔、晶格 / 曲线 / 缩裹等变形、减面 / 体素重构 / 融球、Skin、贝塞尔 / NURBS 曲线、UV 展开、GLB / OBJ 导入导出 | [docs/modeler.md](docs/modeler.md) |
 | 素材库 | `src/assets` | 基于建模库的参数化、带种子的素材生成器（树、灌木、花草、蘑菇、岩石、倒木…） | [docs/assets.md](docs/assets.md) |
 | 世界工具 | `src/world` | 地形雕刻与绘制、湖泊 / 河流 / 海洋、风吹草地、规则化散布、生态配方、环境光照 | [docs/world.md](docs/world.md) |
 
@@ -106,5 +106,5 @@ defineAsset('prop.pillar', {
 - [x] 第一步：地形、湖泊 / 河流 / 海、草地、树木花草、岩石，以及生态配方
 - [ ] 第二步：废墟、村庄、城市（建筑构件库 + 布局工具）
 - [ ] 瀑布、悬崖素材拼接、桥
-- [ ] 建模库：多段倒角、减面（decimate）、glTF 导出
+- [x] 建模库对齐 Blender：多段倒角、拓扑工具、变形修改器、减面 / 重构网格、Skin、UV、glTF 导入导出
 - [ ] 地形分块 LOD（更大的地图）

@@ -18,6 +18,26 @@ const pillar = M.cylinder({ radius: 0.5, height: 3, segments: 12, origin: 'base'
   .material({ color: '#ffffff' });
 ```
 
+## 模块索引与 Blender 对照
+
+本页是核心参考；各功能块有独立文档。「对照用例」是 `node tools/parity.mjs` 里与真实 Blender（`bpy` 5.3）逐顶点比较的用例数，目前 **347 个全部吻合**。
+
+| 功能块 | Blender 对应 | 文档 | 对照用例 |
+| --- | --- | --- | --- |
+| 核心：网格、选择、细分、镜像、实体化、挤出、内插 | Edit Mode / Modifiers | 本页 | 10 |
+| 基本体、编辑算子、修改器、布尔的 Blender 选项 | Add Mesh / Modifiers / Boolean | [modeler-audit.md](./modeler-audit.md) | 97 |
+| 倒角：多段、轮廓、顶点倒角、权重 / 选择限制 | Bevel（Ctrl+B） | [modeler-bevel.md](./modeler-bevel.md) | 112 |
+| 拓扑：环切、细分边、溶解、三角转四边、填充、桥接、重算法线、对称化、旋绕 | Loop Cut / Dissolve / Fill / Bridge / Spin | [modeler-topology.md](./modeler-topology.md) | 44 |
+| 变形：简单变形、晶格、曲线、缩裹、拉普拉斯平滑、波浪、衰减编辑、加权法线、AO 烘焙 | Deform Modifiers / Proportional Editing | [modeler-deform.md](./modeler-deform.md) | 55 |
+| 减面、反细分、体素重构、融球、SDF 建模 | Decimate / Remesh / Metaball | [modeler-decimate.md](./modeler-decimate.md) | 11 |
+| Skin、贝塞尔 / NURBS 曲线、线框、沿曲线阵列、螺旋 | Skin / Curve / Wireframe / Screw | [modeler-skin.md](./modeler-skin.md) | 19 |
+| 导入导出（GLB / OBJ / PLY / STL）、UV 展开 | Import-Export / UV Unwrap | [modeler-io.md](./modeler-io.md) | 往返测试 |
+
+各功能块的示例画廊：`node tools/shot.mjs out/x.png "?example=bevel"`（`modeler / audit / bevel / topology / deform / decimate / skin / uv`）。
+
+对照工具：`python3 -m venv .venv-bpy && .venv-bpy/bin/pip install bpy` 之后运行 `node tools/parity.mjs [关键词…]`。
+新增或修改有 Blender 对应物的算子时，在 `tools/parity/cases/` 里加用例。
+
 ## 约定
 
 - **坐标系**：three.js 约定，**Y 轴向上**，1 单位 = 1 米。面的顶点**逆时针**为正面。
@@ -108,7 +128,7 @@ mesh.markEdges({ seam: true }) / markEdges({ bevel: 1 }) / clearEdgeMarks('creas
 | 方法 | Blender 对应 | 说明 |
 | --- | --- | --- |
 | `subsurf(levels, { simple, crease })` | Subdivision Surface | Catmull-Clark，结果与 Blender（关闭 Limit Surface）逐顶点一致；顶点色 / UV / 选择集 / 顶点组都会插值。遵守 `markEdges({ crease })` 的边折痕（含 0..1 的半锐折痕）；`crease: 角度` 让夹角大于该角度的边保持硬边 |
-| `bevel(w)` / `bevel({ width, angle: 30, edges })` | Bevel（1 段） | 倒角所有夹角大于 `angle`° 的边；想要圆角就接 `subsurf()` |
+| `bevel(w)` / `bevel({ width, segments, profile, limit, affect, … })` | Bevel | 多段倒角，与 Blender 逐顶点一致：分段、超椭圆轮廓、顶点倒角、按夹角 / 权重 / 选中边限制、防重叠。详见 [modeler-bevel.md](./modeler-bevel.md) |
 | `mirror('x' \| 'xz' …)` | Mirror | 过原点镜像并焊接接缝 |
 | `array({ count, offset \| relative \| matrix, merge })` | Array | 线性 / 相对 / 矩阵累乘阵列 |
 | `radialArray({ count, axis, angle })` | Array + Empty | 环形阵列 |

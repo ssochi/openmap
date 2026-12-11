@@ -37,6 +37,13 @@ def run_case(case):
     def edge(i, j):
         return lookup[tuple(sorted((i, j)))]
 
+    # from_pydata leaves everything selected: start from a clean selection.
+    for v in mesh.vertices:
+        v.select = False
+    for e in mesh.edges:
+        e.select = False
+    for poly in mesh.polygons:
+        poly.select = False
     sel = case.get("sel")
     if sel:
         for poly, s in zip(mesh.polygons, sel):
