@@ -15,12 +15,13 @@ import {
   MeshToonMaterial, RGBAFormat, RedFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector2,
 } from 'three';
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
+import { sceneUniforms } from './scene.js';
 
-/** Global wind state, shared by every wind-enabled material (and the grass). */
+/** Global wind state: the same uniform objects as sceneUniforms (see scene.js). */
 export const windUniforms = {
-  uTime: { value: 0 },
-  uWindDir: { value: new Vector2(0.8, 0.6) },
-  uWindStrength: { value: 1 },
+  uTime: sceneUniforms.uTime,
+  uWindDir: sceneUniforms.uWindDir,
+  uWindStrength: sceneUniforms.uWindStrength,
 };
 
 function rampTexture(stops) {
