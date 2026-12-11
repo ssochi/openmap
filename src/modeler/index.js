@@ -13,6 +13,7 @@ import './export.js';
 
 export { PolyMesh, Vert, Face, mixVerts, edgeKey } from './PolyMesh.js';
 export { weightOf } from './ops/edges.js';
+export { meshBVH, MeshBVH, Lattice, curvePath, falloff, angleNormals, keyWeights, trackQuat } from './ops/deform.js';
 export * from './primitives.js';
 export * from './curves.js';
 export * from './scatter.js';

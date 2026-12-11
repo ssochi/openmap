@@ -183,7 +183,33 @@ function fixTJunctions(mesh, tol) {
 }
 
 /** Group faces by their source face and merge each connected group into as few n-gons as possible. */
-function mergeFragments(mesh) {
+function mergeFragments(mesh, original, tol) {
+  // Verts the BSP left on a straight region outline: on that outline graph they have exactly two
+  // neighbours and lie between them. They are dropped from the outlines of every region.
+  const owner = new Map();
+  for (const f of mesh.faces) f.v.forEach((a, k) => owner.set(dk(a, f.v[(k + 1) % f.v.length]), f));
+  const outline = new Map();
+  for (const f of mesh.faces) {
+    f.v.forEach((a, k) => {
+      const b = f.v[(k + 1) % f.v.length];
+      const g = owner.get(dk(b, a));
+      if (g && g._src === f._src) return;
+      if (!outline.has(a)) outline.set(a, new Set());
+      if (!outline.has(b)) outline.set(b, new Set());
+      outline.get(a).add(b); outline.get(b).add(a);
+    });
+  }
+  const drop = new Set();
+  const d = new Vector3(), w = new Vector3();
+  for (const [v, nb] of outline) {
+    if (original.has(v) || nb.size !== 2) continue;
+    const [a, b] = [...nb];
+    d.subVectors(b.p, a.p);
+    const len2 = d.lengthSq();
+    w.subVectors(v.p, a.p);
+    const t = len2 > 0 ? w.dot(d) / len2 : -1;
+    if (t > 0 && t < 1 && w.addScaledVector(d, -t).lengthSq() <= tol * tol) drop.add(v);
+  }
   const bySrc = new Map();
   for (const f of mesh.faces) {
     const list = bySrc.get(f._src);
@@ -192,7 +218,7 @@ function mergeFragments(mesh) {
   const out = [];
   for (const group of bySrc.values()) {
     if (group.length === 1) { out.push(group[0]); continue; }
-    for (const part of components(group)) out.push(...mergeRegion(part));
+    for (const part of components(group)) out.push(...mergeRegion(part, drop));
   }
   mesh.faces = out;
 }
@@ -217,8 +243,7 @@ function components(faces) {
  * holes is re-triangulated from its boundary loops only (dropping the BSP's interior split verts)
  * and the triangles are merged back greedily.
  */
-function mergeRegion(group) {
-  if (group.length === 1) return group;
+function mergeRegion(group, drop) {
   const next = new Map();
   const set = new Set();
   for (const f of group) f.v.forEach((a, k) => set.add(dk(a, f.v[(k + 1) % f.v.length])));
@@ -240,7 +265,9 @@ function mergeRegion(group) {
     let v = start;
     while (v && !used.has(v)) { used.add(v); loop.push(v); v = next.get(v); }
     if (v !== start) return mergeGroup(group);
-    loops.push(loop);
+    const kept = loop.filter((x) => !drop.has(x));
+    if (kept.length < 3) return mergeGroup(group);
+    loops.push(kept);
   }
   const template = group[0];
   if (loops.length === 1) {
@@ -434,7 +461,7 @@ PolyMesh.prototype.boolean = function boolean(other, op = 'difference', opts = {
   fixTJunctions(this, tol);
   // Drop slivers that collapsed to a line.
   this.faces = this.faces.filter((f) => new Set(f.v).size >= 3 && f.areaNormal(_q).length() > tol * tol);
-  if (merge) mergeFragments(this);
+  if (merge) mergeFragments(this, original, tol);
   dissolveCollinear(this, original, tol);
   for (const f of this.faces) {
     if (f._tri && f._tri.uv) f.uv = f.v.map((v) => triUV(f._tri, v.p));
