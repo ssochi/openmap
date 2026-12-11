@@ -14,7 +14,9 @@ vec2 wTerrainUv(vec2 xz) { return (xz / uTerrainSize + 0.5) * (uTerrainRes - 1.0
 /** Water depth below a surface at height y (uOutsideDepth beyond the terrain). */
 float wDepth(vec2 xz, float y) {
   vec2 uv = wTerrainUv(xz);
-  float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+  // Blend towards uOutsideDepth over the outer 6% of the terrain so the sea has no seam there.
+  float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  float inside = smoothstep(0.0, 0.06, edge);
   float ground = texture(uHeightMap, clamp(uv, 0.0, 1.0)).r;
   return mix(uOutsideDepth, y - ground, inside);
 }
@@ -117,7 +119,7 @@ void main() {
   float dW = max(wDepth(p + n.xz * 0.5, vWorld.y), 0.0);
   float deepness = smoothstep(0.0, 3.0, dW);
   vec3 body = mix(uShallow, uDeep, deepness);
-  body *= mix(1.0, 0.72, smoothstep(3.0, 12.0, dW));
+  body *= mix(1.0, 0.75, smoothstep(2.5, 7.0, dW));
   // Light the body: ambient sky plus sunlight (dimmed under cloud shadows).
   vec3 light = uAmbientSky * 0.5 + uSunColor * (max(uSunDir.y, 0.0) * 0.3 * cs);
   body *= light;
@@ -132,10 +134,10 @@ void main() {
   r = normalize(r);
   vec3 sky = omSky(r, vWorld, 0.0);
   float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-  fres = mix(fres, 1.0, smoothstep(150.0, 900.0, dist) * 0.5);
-  float refl = clamp(fres * 0.9 + 0.08, 0.0, 1.0);
+  fres = mix(fres, 1.0, smoothstep(150.0, 900.0, dist) * 0.5 * (1.0 - ndv));
+  float refl = clamp(fres * 0.9 + 0.05, 0.0, 1.0);
   vec3 col = mix(body, sky, refl);
-  float alpha = mix(0.35, 0.96, smoothstep(0.0, 3.5, depth));
+  float alpha = mix(0.35, 1.0, smoothstep(0.0, 4.5, depth));
   alpha = max(alpha, refl);
 
   // Sun glitter: a soft path towards the sun broken into hard toon sparkles.
