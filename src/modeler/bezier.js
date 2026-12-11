@@ -69,7 +69,8 @@ function computeHandles(pts, closed) {
  *   bezier([{ p, left, right }, { p, type: 'vector' }, ...]) explicit / corner handles
  * Options: resolution (samples per segment, Blender's Resolution Preview U, default 12),
  * closed (cyclic). Returns Vector3[] with `segments * resolution (+1 when open)` points,
- * matching Blender's evaluated points; per-point radius / tilt are interpolated.
+ * matching Blender's evaluated points (a segment between two 'vector' points is straight and
+ * contributes a single point, as in Blender); per-point radius / tilt are interpolated.
  */
 export function bezier(points, { resolution = 12, closed = false } = {}) {
   const pts = points.map(bezPoint);
@@ -82,9 +83,11 @@ export function bezier(points, { resolution = 12, closed = false } = {}) {
   for (let s = 0; s < segs; s++) {
     const A = pts[s], B = pts[(s + 1) % n];
     const last = !closed && s === segs - 1;
-    const count = last ? resolution + 1 : resolution;
+    // A segment between two vector handles is straight: Blender emits only its start point.
+    const res = A.type === 'vector' && B.type === 'vector' ? 1 : resolution;
+    const count = last ? res + 1 : res;
     for (let i = 0; i < count; i++) {
-      const t = i / resolution, u = 1 - t;
+      const t = i / res, u = 1 - t;
       const p = new Vector3()
         .addScaledVector(A.p, u * u * u)
         .addScaledVector(A.right, 3 * u * u * t)
