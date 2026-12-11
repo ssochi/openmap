@@ -55,6 +55,7 @@ export class CascadedSunShadow extends SunLightShadow {
     this.lambda = 0.9;
     this.blend = 0.12; // fraction of a cascade that cross-fades into the next one
     this.fadeOut = 0.22; // fraction of the last cascade over which shadows fade out
+    this.depthStart = 0; // view depth where the first cascade starts (> near for cameras high above the ground)
   }
 
   updateMatrices(light, viewCamera) {
@@ -68,7 +69,8 @@ export class CascadedSunShadow extends SunLightShadow {
     const camera = this.camera;
     const camNear = viewCamera.near;
     const camFar = Math.max(camNear + 1e-6, Math.min(camera.far, viewCamera.far));
-    const splits = cascadeSplits(camNear, camFar, CASCADES, this.lambda);
+    const start = Math.min(Math.max(camNear, this.depthStart), camFar * 0.9);
+    const splits = cascadeSplits(start, camFar, CASCADES, this.lambda);
     this._cascadeSplits = splits;
 
     _lightDir.setFromMatrixPosition(light.matrixWorld).negate().normalize();

@@ -304,7 +304,7 @@ export class Environment {
     camera.updateMatrixWorld();
     const key = this._shadowKey || (this._shadowKey = { m: camera.matrixWorld.clone(), p: camera.projectionMatrix.clone(), l: new Vector3(), far: 0, frame: 0 });
     const moved = !key.m.equals(camera.matrixWorld) || !key.p.equals(camera.projectionMatrix)
-      || key.l.distanceToSquared(this.sun.position) > 1e-8 || key.far !== sh.camera.far;
+      || key.l.distanceToSquared(this.sun.position) > 1e-8 || key.far !== sh.camera.far || key.start !== sh.depthStart;
     key.frame++;
     if (moved || key.frame >= this.shadowInterval || !this._shadowInit) {
       sh.needsUpdate = true;
@@ -313,6 +313,7 @@ export class Environment {
       key.p.copy(camera.projectionMatrix);
       key.l.copy(this.sun.position);
       key.far = sh.camera.far;
+      key.start = sh.depthStart;
       this._shadowInit = true;
     }
   }
@@ -324,7 +325,10 @@ export class Environment {
     camera.getWorldDirection(_dir);
     const groundY = focus ? focus.y : 0;
     const groundDist = Math.max(0, camera.position.y - groundY) / Math.max(-_dir.y, 0.15);
-    const far = Math.max(this.shadowFar, Math.min(groundDist * 1.6, camera.far));
+    const high = groundDist > this.shadowFar * 0.6;
+    const far = high ? Math.min(groundDist * 1.3, camera.far) : this.shadowFar;
+    // Nothing but air in front of a high camera: start the cascades near the ground.
+    this.sun.shadow.depthStart = high ? groundDist * 0.8 : 0;
     if (this.sun.shadow.camera.far !== far) this.sun.shadow.camera.far = far;
     const now = u.uTime.value;
     const dt = this._lastTime === null ? 0 : now - this._lastTime;
