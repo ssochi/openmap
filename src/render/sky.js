@@ -184,10 +184,10 @@ vec3 omStarField(vec3 d, float px) {
     v -= d * dot(v, d);
     float r = length(v) / max(px, 1e-5);
     float mag = h / dens; // 0 = brightest
-    float size = mix(1.25, 0.6, mag);
+    float size = mix(1.15, 0.55, mag);
     float tw = 0.75 + 0.25 * sin(uTime * (1.3 + 2.0 * fract(h * 91.0)) + h * 400.0);
     vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.75, 0.85, 1.0), fract(h * 37.0));
-    acc += tint * exp(-r * r / (size * size)) * mix(1.5, 0.3, mag) * tw * (k == 0 ? 1.0 : 0.55);
+    acc += tint * exp(-r * r / (size * size)) * (pow(1.0 - mag, 3.0) * 1.6 + 0.12) * tw * (k == 0 ? 1.0 : 0.55);
   }
   // Faint nebulous glow of the band.
   float neb = scFbm(d.xz / (abs(d.y) + 0.6) * 4.0 + 3.0);

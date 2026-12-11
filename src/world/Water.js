@@ -109,7 +109,6 @@ void main() {
   float h0 = wHeight(p);
   float str = mix(0.8, 0.12, smoothstep(20.0, 220.0, dist)) * (river ? 1.3 : 1.0);
   vec3 n = normalize(vec3((h0 - wHeight(p + vec2(e, 0.0))) * str, 0.5, (h0 - wHeight(p + vec2(0.0, e))) * str));
-  if (!gl_FrontFacing) n.y = -n.y;
   float ndv = max(dot(n, v), 0.0);
   float cs = omCloudShadow(vWorld);
   float sunUp = smoothstep(-0.05, 0.12, uSunDir.y);
@@ -163,9 +162,9 @@ void main() {
   if (river) {
     // Streaks drifting downstream.
     float speed = length(vFlow);
-    vec2 q = vec2(vRiver.x * 0.14 - uTime * speed * 0.55, vRiver.y * 5.0);
+    vec2 q = vec2(vRiver.x * 0.08 - uTime * speed * 0.32, vRiver.y * 8.0);
     float st = wNoise(q + vec2(0.0, wNoise(q * 0.3) * 1.5)) * wNoise(q * vec2(0.5, 0.35) + 9.0);
-    float streak = smoothstep(0.42, 0.5, st) * (0.6 + 0.4 * smoothstep(0.4, 1.0, abs(vRiver.y)));
+    float streak = smoothstep(0.46, 0.54, st) * (0.6 + 0.4 * smoothstep(0.4, 1.0, abs(vRiver.y)));
     foam = max(foam, streak * 0.7);
   }
   float fw = fwidth(foam);
