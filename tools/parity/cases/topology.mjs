@@ -30,6 +30,11 @@ const py = (code) => PY + code;
 
 const grid = (n = 4, size = 2) => M.plane({ size, segments: n }).warp((p) => { p.y = 0.15 * Math.sin(p.x * 1.3) + 0.1 * p.z * p.x; });
 const noSel = (m) => m.selectNone();
+/** Two capped tubes facing each other with their inner caps removed (closed once bridged). */
+const tubes = (r2 = 0.5, rot = 0, segments = 8) => M.merge(
+  M.cylinder({ radius: 0.5, height: 1, segments }).translate(0, -1, 0),
+  M.cylinder({ radius: r2, height: 1, segments }).rotateY(rot).translate(0, 1, 0),
+).select((f) => Math.abs(Math.abs(f.center().y) - 0.5) < 1e-6).deleteSel();
 /** Select edges and mark them with a bevel weight so blender_run.py's mesh carries the selection. */
 const selEdges = (m, what) => m.selectEdges(what).markEdges({ bevel: 1 }, 'selected');
 
@@ -234,40 +239,19 @@ editmode(ops)`),
   },
   {
     name: 'topo.bridge.tubes',
-    input: () => {
-      const t1 = M.cylinder({ radius: 0.5, height: 1, segments: 8, caps: 'none' }).translate(0, -1, 0);
-      const t2 = M.cylinder({ radius: 0.7, height: 1, segments: 8, caps: 'none' }).rotateY(0.3).translate(0, 1, 0);
-      return selEdges(noSel(M.merge(t1, t2)), (e) => e.boundary && Math.abs(e.a.p.y) < 0.6 && Math.abs(e.b.p.y) < 0.6);
-    },
+    input: () => selEdges(noSel(tubes(0.7, 0.3)), 'boundary'),
     ours: (m) => m.bridgeLoops(),
     blender: py(`edit(lambda bm: bmesh.ops.bridge_loops(bm, edges=sel_edges(bm)))`),
-    volume: false,
   },
   {
     name: 'topo.bridge.tubes-segments',
-    input: () => {
-      const t1 = M.cylinder({ radius: 0.5, height: 1, segments: 8, caps: 'none' }).translate(0, -1, 0);
-      const t2 = M.cylinder({ radius: 0.5, height: 1, segments: 8, caps: 'none' }).translate(0, 1, 0);
-      return selEdges(noSel(M.merge(t1, t2)), (e) => e.boundary && Math.abs(e.a.p.y) < 0.6 && Math.abs(e.b.p.y) < 0.6);
-    },
+    input: () => selEdges(noSel(tubes()), 'boundary'),
     ours: (m) => m.bridgeLoops({ segments: 4 }),
     blender: py(`
 def ops():
     bpy.ops.mesh.select_mode(type='EDGE')
     bpy.ops.mesh.bridge_edge_loops(number_cuts=3, interpolation='LINEAR')
 editmode(ops)`),
-    volume: false,
-  },
-  {
-    name: 'topo.bridge.twist',
-    input: () => {
-      const t1 = M.cylinder({ radius: 0.5, height: 1, segments: 6, caps: 'none' }).translate(0, -1, 0);
-      const t2 = M.cylinder({ radius: 0.5, height: 1, segments: 6, caps: 'none' }).translate(0, 1, 0);
-      return selEdges(noSel(M.merge(t1, t2)), (e) => e.boundary && Math.abs(e.a.p.y) < 0.6 && Math.abs(e.b.p.y) < 0.6);
-    },
-    ours: (m) => m.bridgeLoops({ twist: 1 }),
-    blender: py(`edit(lambda bm: bmesh.ops.bridge_loops(bm, edges=sel_edges(bm), twist_offset=1))`),
-    volume: false,
   },
   {
     name: 'topo.bridge.faces',

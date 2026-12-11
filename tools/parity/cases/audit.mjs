@@ -167,5 +167,65 @@ modifier('ARRAY', count=3, start_cap=S, end_cap=E)` },
   { name: 'smooth.legacy-vs-half', input: blob, ours: (m) => m.smooth(2, 0.3), blender: `modifier('SMOOTH', factor=0.6, iterations=2)`, note: 'legacy smooth(n, f) == Blender factor 2f' },
 ];
 
-export default [...primitives, ...editOps, ...modifiers];
+/**
+ * Python: Blender's Screw modifier on an edge chain built from a lathe profile [[r, y]...]. The
+ * profile lies in Blender's XZ plane (our XY), the result is turned back into our frame.
+ */
+const screw = (profile, props) => `
+_pv = ${JSON.stringify(profile.map(([r, y]) => [r, 0, y]))}
+_m = bpy.data.meshes.new('P')
+_m.from_pydata(_pv, [(i, i + 1) for i in range(len(_pv) - 1)], [])
+P = bpy.data.objects.new('P', _m)
+bpy.context.scene.collection.objects.link(P)
+_s = P.modifiers.new('S', 'SCREW')
+for _k, _v in dict(${props}).items(): setattr(_s, _k, _v)
+P.rotation_euler = (-math.pi / 2, 0, 0)
+bpy.context.view_layer.update()
+result = P`;
+
+/** Python: a POLY curve through our points with a round bevel (Blender: Curve > Bevel Depth). */
+const bevelCurve = (points, props) => `
+_c = bpy.data.curves.new('C', 'CURVE')
+_c.dimensions = '3D'
+_sp = _c.splines.new('POLY')
+_pts = ${JSON.stringify(points)}
+_sp.points.add(len(_pts) - 1)
+for _p, _q in zip(_sp.points, _pts): _p.co = (_q[0], -_q[2], _q[1], 1)  # our frame -> Blender's (Z up)
+for _k, _v in dict(${props}).items(): setattr(_c, _k, _v)
+C = bpy.data.objects.new('C', _c)
+bpy.context.scene.collection.objects.link(C)
+C.rotation_euler = (-math.pi / 2, 0, 0)
+bpy.context.view_layer.update()
+result = C`;
+
+const vase = [[0, 0], [0.6, 0], [0.8, 0.5], [0.4, 1.2], [0.5, 1.6], [0, 1.6]];
+const curves = [
+  { name: 'lathe.screw.poles', input: empty, ours: () => M.lathe(vase, { segments: 12 }),
+    blender: screw(vase, "steps=12, render_steps=12, use_merge_vertices=True, merge_threshold=1e-4, use_normal_flip=True"), note: 'Blender faces inward for a bottom-to-top profile: Flip Normals on' },
+  { name: 'lathe.screw.open', input: empty, ours: () => M.lathe([[0.5, 0], [1, 0.5], [0.7, 1]], { segments: 16, angle: Math.PI * 0.75 }),
+    blender: screw([[0.5, 0], [1, 0.5], [0.7, 1]], "steps=6, render_steps=6, angle=math.pi * 0.75"), volume: false },
+  { name: 'lathe.screw.helix', input: empty, ours: () => M.lathe([[0.8, 0], [1, 0.2]], { segments: 10, screw: 0.6, turns: 2 }),
+    blender: screw([[0.8, 0], [1, 0.2]], "steps=10, render_steps=10, screw_offset=0.6, iterations=2"), volume: false },
+  { name: 'sweep.straight', input: empty, ours: () => M.sweep([[0, 0, 0], [0, 1, 0], [0, 2.5, 0]], { radius: 0.3, sides: 8 }),
+    blender: bevelCurve([[0, 0, 0], [0, 1, 0], [0, 2.5, 0]], "bevel_depth=0.3, bevel_resolution=2, use_fill_caps=True"), counts: false, note: 'Blender caps are separate triangulated discs' },
+  { name: 'sweep.curved', input: empty, ours: () => M.sweep([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], { radius: 0.2, sides: 8, tangents: 'bisector' }),
+    blender: bevelCurve([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], "bevel_depth=0.2, bevel_resolution=2, use_fill_caps=True"), counts: false },
+  { name: 'loft.bridge', input: empty,
+    ours: () => M.loft([0, 1, 2.2].map((y, k) => Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * Math.PI * 2) * (1 - 0.2 * k), y, -Math.sin(i / 6 * Math.PI * 2) * (1 - 0.2 * k)]))),
+    blender: `
+_rings = [[(math.cos(i / 6 * math.tau) * (1 - 0.2 * k), y, -math.sin(i / 6 * math.tau) * (1 - 0.2 * k)) for i in range(6)] for k, y in enumerate((0, 1, 2.2))]
+def _op(bm):
+    bm.clear()
+    loops = []
+    for r in _rings:
+        vs = [bm.verts.new(p) for p in r]
+        loops.append([bm.edges.new((vs[i], vs[(i + 1) % 6])) for i in range(6)])
+    bmesh.ops.bridge_loops(bm, edges=loops[0] + loops[1])
+    bmesh.ops.bridge_loops(bm, edges=loops[1] + loops[2])
+    bmesh.ops.holes_fill(bm, edges=bm.edges[:])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:])
+edit(_op)` },
+];
+
+export default [...primitives, ...editOps, ...modifiers, ...curves];
 export { empty, cube, rotated, pyObject, wobble };

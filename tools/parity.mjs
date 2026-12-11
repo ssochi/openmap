@@ -8,7 +8,7 @@
 //
 // A case (see tools/parity/cases/core.mjs):
 //   { name, input: () => PolyMesh, ours: (mesh) => PolyMesh, blender: `python snippet`,
-//     counts: true,   // vertex and face counts must match exactly
+//     counts: true,   // vertex and face counts must match exactly (false: compare surfaces only)
 //     dist: 1e-4,     // max distance as a fraction of the bounding-box diagonal: between matching
 //                     // vertices when the counts agree, otherwise between the two surfaces
 //     volume: 1e-3 }  // relative volume difference (closed meshes), false to skip
@@ -160,7 +160,7 @@ prepared.forEach(({ c, ours, error }, i) => {
   const size = theirs.bounds().size.length() || 1;
   // Same vertex count: compare vertex positions (independent of how quads are split into
   // triangles). Otherwise fall back to the distance between the two surfaces.
-  const sameCounts = a.verts === b.verts && a.faces === b.faces;
+  const sameCounts = c.counts !== false && a.verts === b.verts && a.faces === b.faces;
   const dist = sameCounts
     ? vertexDistance(ours, theirs) / size
     : Math.max(surfaceDistance(ours, theirs).max, surfaceDistance(theirs, ours).max) / size;

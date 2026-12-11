@@ -412,6 +412,16 @@ export function skin(graph, opts = {}) {
     }
     clusters = [...map.values()];
     // solve frame offsets so that every frame is a face of the joint's convex hull
+    // Absorbing v would make its onward limb (nearly) parallel to another limb of the joint:
+    // two parallel frames can never both be faces of one convex hull, so don't.
+    const parallelAfterAbsorb = (cl, end) => {
+      for (const k of adj[end.v]) {
+        if (k === end.k) continue;
+        const d = dirFrom(edges[k], end.v);
+        for (const o of cl.ends) if (o !== end && o.d.dot(d) > Math.cos(20 * Math.PI / 180)) return true;
+      }
+      return false;
+    };
     let absorbed = false;
     const solved = new Map(); // `${edge}:${node}` -> offset of joints solved earlier this pass
     // Edge between two joints: what the opposite joint leaves free.
@@ -439,7 +449,7 @@ export function skin(graph, opts = {}) {
           if (end.o > availOf(end)) {
             // Short edge next to the joint: pull its far node into the joint (bounded, so a
             // fat skeleton does not collapse into one big convex blob).
-            if (!end.vLeaf && !hub[end.v] && reach(end.u, end.v)) {
+            if (!end.vLeaf && !hub[end.v] && reach(end.u, end.v) && !parallelAfterAbsorb(cl, end)) {
               hub[end.v] = true;
               seedOf[end.v] = seedOf[end.u];
               cpar[cfind(end.v)] = cfind(end.u);
@@ -516,6 +526,9 @@ export function skin(graph, opts = {}) {
         break;
       }
       // Drop the thinnest offending frame (usually swallowed by a thicker one) and retry.
+      if (opts.info && opts.info.debug) {
+        (opts.info.drops ||= []).push(valid.map((e, ei) => ({ u: e.u, v: e.v, bad: bad.has(ei), tri: frameTri[ei], o: +e.o.toFixed(3), r: +rmaxOf(e.r).toFixed(3), d: e.d.toArray().map((x) => +x.toFixed(2)), fixed: e.fixed })));
+      }
       let worst = -1;
       for (const ei of bad) if (worst < 0 || rmaxOf(valid[ei].r) < rmaxOf(valid[worst].r)) worst = ei;
       valid = valid.filter((_, ei) => ei !== worst);

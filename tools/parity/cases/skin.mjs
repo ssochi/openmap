@@ -27,7 +27,7 @@ const skinCase = (name, build, { subsurf = 0, dist = 0.06, volume = 0.3 } = {}) 
   return {
     name: `skin.${name}${subsurf ? `.sub${subsurf}` : ''}`,
     input: dummy,
-    ours: () => M.skin(g, { subsurf }),
+    ours: () => M.skin(g, { subsurf, jointRadius: 'node' }),
     blender: blenderSkin(g, { subsurf }),
     counts: false, dist, volume,
   };
@@ -89,6 +89,26 @@ for pt, p, w in zip(sp.points, ${JSON.stringify(nurbsPts)}, ${JSON.stringify(wei
 sp.order_u = ${order}; sp.use_endpoint_u = ${endpoint ? 'True' : 'False'}; sp.use_cyclic_u = ${cyclic ? 'True' : 'False'}
 obj2 = bpy.data.objects.new('c', cu); bpy.context.scene.collection.objects.link(obj2)`;
 
+const bevelPy = `
+cu = bpy.data.curves.new('c', 'CURVE'); cu.dimensions = '3D'; cu.resolution_u = 12
+sp = cu.splines.new('BEZIER'); sp.bezier_points.add(${bezierPts.length - 1})
+for bp, p in zip(sp.bezier_points, ${JSON.stringify(bezierPts)}):
+    bp.co = p; bp.handle_left_type = 'AUTO'; bp.handle_right_type = 'AUTO'
+cu.bevel_depth = 0.1; cu.bevel_resolution = 2; cu.use_fill_caps = True
+obj2 = bpy.data.objects.new('c', cu); bpy.context.scene.collection.objects.link(obj2)
+result = obj2`;
+const vectorPts = [{ p: [0, 0, 0], type: 'vector' }, { p: [1, 1, 0], type: 'vector' }, [2, 0, 0.5], { p: [3, 1, 0], left: [2.5, 1.5, 0], right: [3.5, 0.5, 0] }];
+const vectorPy = `
+cu = bpy.data.curves.new('c', 'CURVE'); cu.dimensions = '3D'; cu.resolution_u = 8
+sp = cu.splines.new('BEZIER'); sp.bezier_points.add(3)
+b = sp.bezier_points
+b[0].co = (0, 0, 0); b[0].handle_left_type = 'VECTOR'; b[0].handle_right_type = 'VECTOR'
+b[1].co = (1, 1, 0); b[1].handle_left_type = 'VECTOR'; b[1].handle_right_type = 'VECTOR'
+b[2].co = (2, 0, 0.5); b[2].handle_left_type = 'AUTO'; b[2].handle_right_type = 'AUTO'
+b[3].co = (3, 1, 0); b[3].handle_left_type = 'FREE'; b[3].handle_right_type = 'FREE'
+b[3].handle_left = (2.5, 1.5, 0); b[3].handle_right = (3.5, 0.5, 0)
+obj2 = bpy.data.objects.new('c', cu); bpy.context.scene.collection.objects.link(obj2)`;
+
 export default [
   skinCase('edge', edgeGraph),
   skinCase('y', yGraph),
@@ -118,6 +138,12 @@ export default [
   },
   curveCase('bezier.auto.open', () => M.bezier(bezierPts, { resolution: 12 }), bezierPy(false)),
   curveCase('bezier.auto.cyclic', () => M.bezier(bezierPts, { resolution: 12, closed: true }), bezierPy(true)),
+  curveCase('bezier.vector+free', () => M.bezier(vectorPts, { resolution: 8 }), vectorPy),
+  {
+    name: 'curveMesh.bevel', input: dummy, counts: false, dist: 0.01, volume: 0.02,
+    ours: () => M.curveMesh(M.bezier(bezierPts, { resolution: 12 }), { radius: 0.1, sides: 8 }),
+    blender: bevelPy,
+  },
   curveCase('nurbs.o4', () => M.nurbs(nurbsPts, { order: 4, resolution: 12 }), nurbsPy(4, false, false)),
   curveCase('nurbs.o3.endpoint', () => M.nurbs(nurbsPts, { order: 3, resolution: 12, endpoint: true }), nurbsPy(3, true, false)),
   curveCase('nurbs.o4.cyclic', () => M.nurbs(nurbsPts, { order: 4, resolution: 12, closed: true }), nurbsPy(4, false, true)),

@@ -21,12 +21,21 @@ function resample(pts, samples) {
   return out;
 }
 
-/** Rotation-minimising frames along a polyline. */
-export function frames(points, closed = false) {
+/**
+ * Rotation-minimising frames along a polyline.
+ * tangents: 'chord' (default: direction from the previous to the next point) | 'bisector' (the sum
+ * of the two unit segment directions, as Blender's poly curves do - differs when the segments have
+ * different lengths).
+ */
+export function frames(points, closed = false, tangentMode = 'chord') {
   const n = points.length;
   const tangents = points.map((p, i) => {
     const a = points[closed ? (i + n - 1) % n : Math.max(i - 1, 0)];
     const b = points[closed ? (i + 1) % n : Math.min(i + 1, n - 1)];
+    if (tangentMode === 'bisector' && a !== p && b !== p) {
+      const d1 = new Vector3().subVectors(p, a).normalize(), d2 = new Vector3().subVectors(b, p).normalize();
+      return d1.add(d2).normalize();
+    }
     return new Vector3().subVectors(b, a).normalize();
   });
   const t0 = tangents[0];
@@ -56,11 +65,11 @@ export function frames(points, closed = false) {
 export function sweep(points, opts = {}) {
   const {
     radius = 0.1, sides = 8, profile = null, closed = false, caps = true,
-    twist = null, smooth = true, mat = 0, uv = false, uvScale = [1, 1],
+    twist = null, smooth = true, mat = 0, uv = false, uvScale = [1, 1], tangents = 'chord',
   } = opts;
   const pts = points.map((p) => vec3(p));
   const n = pts.length;
-  const fr = frames(pts, closed);
+  const fr = frames(pts, closed, tangents);
   const shape = profile || Array.from({ length: sides }, (_, i) => {
     const a = (i / sides) * TAU;
     return [Math.cos(a), Math.sin(a)];

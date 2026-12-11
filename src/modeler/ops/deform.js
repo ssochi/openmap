@@ -463,10 +463,10 @@ export function curvePath(path, { closed = false, radius = null, tilt = null } =
     quats[0] = trackQuat(dirs[0], 5, 1);
     for (let i = 1; i < n; i++) minTwist(i, i - 1);
   } else {
-    // Blender's order: last and first are initialised directly, then 1..n-2 propagate, and
+    // Blender's order: the last point is initialised directly, 0..n-2 propagate from it, and
     // the mismatch between the last two is spread over the loop.
     quats[n - 1] = trackQuat(dirs[n - 1], 5, 1);
-    quats[0] = trackQuat(dirs[0], 5, 1);
+    minTwist(0, n - 1);
     for (let i = 1; i < n - 1; i++) minTwist(i, i - 1);
     const first = n - 1, last = n - 2;
     const v1 = new Vector3(0, 1, 0).applyQuaternion(quats[first]).normalize();
@@ -494,6 +494,7 @@ export function curvePath(path, { closed = false, radius = null, tilt = null } =
     points: pts, quats, dirs, radius: rad, accum, length: total, closed,
     /** Position / orientation / radius at fraction `fac` of the length (extrapolates past the ends). */
     at(fac) {
+      if (closed && (fac < 0 || fac > 1)) fac -= Math.floor(fac); // cyclic paths wrap around
       const goal = fac * total;
       let idx;
       if (fac <= 0 || fac >= 1) idx = Math.floor(Math.min(1, Math.max(0, fac)) * (segs - 1));
@@ -1293,8 +1294,6 @@ P.snapToGrid = function snapToGrid(step = 1, { sel = true } = {}) {
 P.randomize = function randomize(amount = 0.1, { seed = 1, normal = 0, uniform = 0 } = {}) {
   const r = rng(seed);
   const verts = this.selectedVerts();
-  const all = this.verts();
-  void all;
   const nrm = angleNormals(this);
   for (const v of verts) {
     const z = r() * 2 - 1, t = r() * Math.PI * 2, s = Math.sqrt(1 - z * z);
@@ -1459,7 +1458,11 @@ P.weightedNormals = function weightedNormals({ mode = 'area', weight = 50, thres
       if (isSharp) { sharp.add(e.a); sharp.add(e.b); }
     }
   }
-  const wf = weight / 50;
+  // Blender's weight mapping: 50 = all faces equal, 100 / 1 = only the largest / smallest.
+  let wf = weight / 50;
+  if (weight === 100) wf = 32767;
+  else if (weight === 1) wf = 1 / 32767;
+  else if ((wf - 1) * 25 > 1) wf = (wf - 1) * 25;
   verts.forEach((v, i) => {
     if (sharp && sharp.has(v)) { v.n = null; return; }
     const list = items[i].sort((a, b) => b[0] - a[0]);
