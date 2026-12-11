@@ -206,3 +206,32 @@ test('"seed" is reserved in asset params', async () => {
   const { defineAsset } = await import('../src/assets/registry.js');
   assert.throws(() => defineAsset('test.bad', { params: { seed: 1 }, build: () => M.box() }), /reserved/);
 });
+
+test('edge selection, marks and vertex groups', () => {
+  const m = M.box({ size: 2 });
+  assert.equal(m.selectEdges({ angle: 30 }).selectedEdges().length, 12);
+  assert.equal(m.selectEdges({ dir: [0, 1, 0] }).selectedEdges().length, 4);
+  m.select({ normal: [0, 1, 0] }).selectEdges('faceSel').markEdges({ crease: 1, sharp: true });
+  assert.equal(m.selectEdges('crease').selectedEdges().length, 4);
+  // Marks survive clone, extrude and subsurf (split edges inherit them).
+  const c = m.clone().extrude(0.5);
+  assert.equal(c.selectEdges('sharp').selectedEdges().length, 4);
+  const s = m.clone().subsurf(2);
+  assert.equal(s.selectEdges('crease').selectedEdges().length, 16);
+  const b = s.bounds();
+  near(b.max.y, 1, 1e-9); // the creased top stays flat (its outline rounds into a curve, as in Blender)
+  assert.ok(M.box({ size: 2 }).subsurf(2).bounds().max.y < 0.9);
+  // Sharp edges split normals even when everything is smooth shaded.
+  const flatTop = M.box({ size: 2 }).shadeSmooth();
+  for (const f of flatTop.faces) f.uv = null; // UV seams would split vertices too
+  const soft = flatTop.toGeometry().getAttribute('position').count;
+  flatTop.markEdges({ sharp: true }, 'all');
+  assert.equal(soft, 8);
+  assert.equal(flatTop.toGeometry().getAttribute('position').count, 24);
+  // Vertex groups limit a deformation.
+  const g = M.box({ size: 2, segments: 2 }).weight('top', (p) => (p.y > 0.5 ? 1 : 0));
+  g.masked('top', (x) => x.translate(0, 1, 0));
+  const gb = g.bounds();
+  near(gb.max.y, 2, 1e-9);
+  near(gb.min.y, -1, 1e-9);
+});

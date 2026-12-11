@@ -1,6 +1,6 @@
 // Modifiers (Blender: Properties > Modifiers). They act on the whole mesh.
 import { Matrix4, Vector3 } from 'three';
-import { PolyMesh, mixVerts } from '../PolyMesh.js';
+import { edgeKey, PolyMesh, mixVerts } from '../PolyMesh.js';
 import { Noise, TAU, axisVector, lerp, vec3 } from '../math.js';
 
 const P = PolyMesh.prototype;
@@ -19,25 +19,29 @@ const setComp = (p, i, v) => { if (i === 0) p.x = v; else if (i === 1) p.y = v; 
  * Vertex colours, wind weights, UVs, selection and tags are interpolated.
  */
 P.subsurf = function subsurf(levels = 1, { simple = false, crease = null } = {}) {
+  // Edge sharpness in OpenSubdiv terms: >= 1 is fully sharp at this level, it drops by one per
+  // level. Blender maps an edge crease c (0..1) to sharpness c * c * 10; c = 1 never softens.
   let sharp = null;
-  if (crease !== null && !simple) {
+  const creased = [...this.edgeData.values()].some((d) => d.crease > 0);
+  if ((crease !== null || creased) && !simple) {
     sharp = new Map();
-    const cosLimit = Math.cos((crease * Math.PI) / 180);
-    this.verts();
+    const cosLimit = crease === null ? -2 : Math.cos((crease * Math.PI) / 180);
     for (const e of this.edges().values()) {
       if (e.faces.length !== 2) continue;
-      if (e.faces[0].f.normal(_a).dot(e.faces[1].f.normal(_b)) < cosLimit) markSharp(sharp, e.a, e.b);
+      const c = e.data?.crease || 0;
+      if (c >= 1 || e.faces[0].f.normal(_a).dot(e.faces[1].f.normal(_b)) < cosLimit) markSharp(sharp, e.a, e.b, Infinity);
+      else if (c > 0) markSharp(sharp, e.a, e.b, c * c * 10);
     }
   }
   for (let l = 0; l < levels; l++) subdivideOnce(this, simple, sharp);
   return this;
 };
 
-function markSharp(sharp, a, b) {
-  if (!sharp.has(a)) sharp.set(a, new Set());
-  if (!sharp.has(b)) sharp.set(b, new Set());
-  sharp.get(a).add(b);
-  sharp.get(b).add(a);
+function markSharp(sharp, a, b, s) {
+  if (!sharp.has(a)) sharp.set(a, new Map());
+  if (!sharp.has(b)) sharp.set(b, new Map());
+  sharp.get(a).set(b, s);
+  sharp.get(b).set(a, s);
 }
 
 function subdivideOnce(mesh, simple, sharp) {
@@ -49,14 +53,18 @@ function subdivideOnce(mesh, simple, sharp) {
   for (const e of edges.values()) {
     e.point = mixVerts([e.a, e.b]);
     e.mid = e.point.p.clone();
-    e.hard = e.faces.length !== 2 || (sharp !== null && sharp.has(e.a) && sharp.get(e.a).has(e.b));
+    // e.s: sharpness (Infinity on boundaries), e.w: how sharp the edge is at this level (0..1).
+    e.s = e.faces.length !== 2 ? Infinity : (sharp !== null && sharp.get(e.a)?.get(e.b)) || 0;
+    e.w = Math.min(1, e.s);
+    e.hard = e.w >= 1;
     if (!simple && !e.hard) {
-      e.point.p.add(e.mid).add(facePoint.get(e.faces[0].f).p).add(facePoint.get(e.faces[1].f).p).multiplyScalar(0.25);
-      // (mid*2 + f1 + f2) / 4 == (a + b + f1 + f2) / 4
+      // smooth rule: (a + b + f1 + f2) / 4, blended towards the midpoint by the sharpness
+      const sm = e.mid.clone().multiplyScalar(2).add(facePoint.get(e.faces[0].f).p).add(facePoint.get(e.faces[1].f).p).multiplyScalar(0.25);
+      e.point.p.lerpVectors(sm, e.mid, e.w);
     }
   }
   if (!simple) {
-    const acc = verts.map(() => ({ F: new Vector3(), nf: 0, R: new Vector3(), ne: 0, B: new Vector3(), nb: 0, open: false }));
+    const acc = verts.map(() => ({ F: new Vector3(), nf: 0, R: new Vector3(), ne: 0, B: new Vector3(), nb: 0, w: 0, open: false }));
     for (const f of mesh.faces) {
       const fp = facePoint.get(f).p;
       for (const v of f.v) { acc[v.i].F.add(fp); acc[v.i].nf++; }
@@ -65,24 +73,31 @@ function subdivideOnce(mesh, simple, sharp) {
       for (const v of [e.a, e.b]) {
         const a = acc[v.i];
         a.R.add(e.mid); a.ne++;
-        if (e.hard) { a.B.add(e.mid); a.nb++; }
+        if (e.w > 0) { a.B.add(e.mid); a.nb++; a.w += e.w; }
         if (e.faces.length !== 2) a.open = true;
       }
     }
     const next = verts.map((v) => {
       const a = acc[v.i];
-      // Crease / boundary rule: 3/4 P + 1/8 (B1 + B2) == 1/2 P + 1/4 (mid1 + mid2)
-      if (a.nb === 2) return v.p.clone().multiplyScalar(0.5).addScaledVector(a.B, 0.25);
-      if (a.nb > 2 || a.open) return v.p.clone(); // corner
       const n = a.ne;
-      if (n < 3 || a.nf !== n) return v.p.clone();
-      return a.F.multiplyScalar(1 / (n * n)).addScaledVector(a.R, 2 / (n * n)).addScaledVector(v.p, (n - 3) / n);
+      const regular = n >= 3 && a.nf === n && !a.open;
+      const smoothP = regular
+        ? a.F.clone().multiplyScalar(1 / (n * n)).addScaledVector(a.R, 2 / (n * n)).addScaledVector(v.p, (n - 3) / n)
+        : v.p.clone();
+      if (a.nb < 2) return a.open ? v.p.clone() : smoothP;
+      const w = a.w / a.nb; // vertex sharpness = mean of its sharp edges
+      // Crease / boundary rule: 3/4 P + 1/8 (B1 + B2) == 1/2 P + 1/4 (mid1 + mid2); 3+ sharp edges: corner.
+      const sharpP = a.nb === 2 ? v.p.clone().multiplyScalar(0.5).addScaledVector(a.B, 0.25) : v.p.clone();
+      return w >= 1 || !regular ? sharpP : smoothP.lerp(sharpP, w);
     });
     verts.forEach((v, i) => v.p.copy(next[i]));
   }
-  if (sharp !== null) {
-    for (const e of edges.values()) {
-      if (e.faces.length === 2 && e.hard) { markSharp(sharp, e.a, e.point); markSharp(sharp, e.point, e.b); }
+  for (const e of edges.values()) {
+    if (sharp !== null && e.faces.length === 2 && e.s > 1) { markSharp(sharp, e.a, e.point, e.s - 1); markSharp(sharp, e.point, e.b, e.s - 1); }
+    if (e.data) { // both halves inherit the edge marks
+      Object.assign(mesh.edgeInfo(e.a, e.point, true), e.data, { a: e.a, b: e.point });
+      Object.assign(mesh.edgeInfo(e.point, e.b, true), e.data, { a: e.point, b: e.b });
+      mesh.edgeData.delete(edgeKey(e.a, e.b));
     }
   }
   const edgeOf = (a, b) => edges.get(a.i < b.i ? a.i * count + b.i : b.i * count + a.i);

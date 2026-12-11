@@ -14,9 +14,16 @@ import { color as toColor, vec3 } from './math.js';
 const _a = new Vector3();
 const _b = new Vector3();
 
+let nextVertId = 1;
+
+/** Canonical key of the undirected edge a-b (stable for the lifetime of the two verts). */
+export const edgeKey = (a, b) => (a.id < b.id ? `${a.id}_${b.id}` : `${b.id}_${a.id}`);
+
 /** A mesh vertex. Attributes live directly on the vertex (point domain). */
 export class Vert {
   constructor(p) {
+    this.id = nextVertId++; // unique, never reused
+    this.g = null; // { groupName: weight } | null  (vertex groups)
     this.p = p; // Vector3 position
     this.col = null; // THREE.Color | null   (vertex color)
     this.wind = 0; // 0..1 sway weight consumed by the wind shader
@@ -29,6 +36,7 @@ export class Vert {
     if (this.col) v.col = this.col.clone();
     v.wind = this.wind;
     if (this.n) v.n = this.n.clone();
+    if (this.g) v.g = { ...this.g };
     return v;
   }
 }
@@ -61,6 +69,13 @@ export function mixVerts(verts, weights = null) {
   out.col = col;
   out.wind = wind;
   if (n) out.n = n.normalize();
+  for (let k = 0; k < verts.length; k++) {
+    const g = verts[k].g;
+    if (!g) continue;
+    const w = weights ? weights[k] : w0;
+    if (!out.g) out.g = {};
+    for (const name in g) out.g[name] = (out.g[name] || 0) + g[name] * w;
+  }
   return out;
 }
 
@@ -127,6 +142,19 @@ export class PolyMesh {
     /** Auto-smooth angle in radians (null = smooth faces are smooth everywhere). */
     this.autoSmoothAngle = null;
     this.name = '';
+    /**
+     * Sparse per-edge data (Blender: edge crease / sharp / seam / bevel weight / edge selection).
+     * Map<edgeKey(a, b), { a, b, crease?, sharp?, seam?, bevel?, sel? }>. See ops/edges.js.
+     */
+    this.edgeData = new Map();
+  }
+
+  /** Edge data record for a-b (or null). Pass create = true to make one. */
+  edgeInfo(a, b, create = false) {
+    const key = edgeKey(a, b);
+    let d = this.edgeData.get(key);
+    if (!d && create) this.edgeData.set(key, (d = { a, b }));
+    return d || null;
   }
 
   // ---------------------------------------------------------------- building
@@ -174,6 +202,10 @@ export class PolyMesh {
       g.tags = f.tags ? [...f.tags] : null;
       m.faces.push(g);
     }
+    for (const d of this.edgeData.values()) {
+      const a = map.get(d.a), b = map.get(d.b);
+      if (a && b) m.edgeData.set(edgeKey(a, b), { ...d, a, b });
+    }
     return m;
   }
 
@@ -194,6 +226,7 @@ export class PolyMesh {
       f.mat = remap[f.mat] ?? 0;
       this.faces.push(f);
     }
+    for (const [key, d] of src.edgeData) this.edgeData.set(key, d);
     return this;
   }
 
@@ -382,19 +415,22 @@ export class PolyMesh {
   // ---------------------------------------------------------------- topology
 
   /**
-   * Edge adjacency. Returns Map<key, { a, b, faces: [{ f, i }] }> where i is
-   * the index of the edge's first vertex inside face f (edge = f.v[i] -> f.v[i+1]).
+   * Edge adjacency. Returns Map<key, { a, b, faces: [{ f, i }], data }> where i is
+   * the index of the edge's first vertex inside face f (edge = f.v[i] -> f.v[i+1])
+   * and data is the edge's edgeData record (or null). Look an edge up with
+   * map.get(a.i < b.i ? a.i * count + b.i : b.i * count + a.i), count = verts().length.
    */
   edges() {
     const count = this.verts().length;
     const map = new Map();
+    const marked = this.edgeData.size > 0;
     for (const f of this.faces) {
       const n = f.v.length;
       for (let i = 0; i < n; i++) {
         const a = f.v[i], b = f.v[(i + 1) % n];
         const key = a.i < b.i ? a.i * count + b.i : b.i * count + a.i;
         let e = map.get(key);
-        if (!e) map.set(key, (e = { a, b, faces: [] }));
+        if (!e) map.set(key, (e = { a, b, faces: [], data: marked ? this.edgeData.get(edgeKey(a, b)) || null : null }));
         e.faces.push({ f, i });
       }
     }
@@ -459,8 +495,46 @@ export class PolyMesh {
       const an = f.areaNormal(new Vector3());
       const unit = an.clone().normalize();
       fn.set(f, { an, unit });
-      if (f.smooth) for (const v of f.v) incident[v.i].push(f);
+      if (f.smooth) for (let k = 0; k < f.v.length; k++) incident[f.v[k].i].push({ f, k });
     }
+    const sharpEdges = [...this.edgeData.values()].some((d) => d.sharp);
+
+    // Smooth fans (Blender's split normals): around every vertex, neighbouring smooth faces
+    // share a normal unless the edge between them is marked sharp or exceeds the auto-smooth
+    // angle. Returns Map<Face, Vector3> for vertex v, computed once per vertex.
+    const fanCache = new Array(verts.length).fill(null);
+    const fans = (v) => {
+      let out = fanCache[v.i];
+      if (out) return out;
+      const list = incident[v.i];
+      const parent = list.map((_, i) => i);
+      const find = (i) => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+      const spokes = new Map(); // neighbour vert -> indices of faces using the edge v-neighbour
+      list.forEach(({ f, k }, i) => {
+        const n = f.v.length;
+        for (const o of [f.v[(k + 1) % n], f.v[(k + n - 1) % n]]) {
+          const arr = spokes.get(o);
+          if (arr) arr.push(i); else spokes.set(o, [i]);
+        }
+      });
+      for (const [o, arr] of spokes) {
+        if (arr.length !== 2) continue;
+        if (sharpEdges && this.edgeData.get(edgeKey(v, o))?.sharp) continue;
+        if (fn.get(list[arr[0]].f).unit.dot(fn.get(list[arr[1]].f).unit) < cosLimit) continue;
+        parent[find(arr[0])] = find(arr[1]);
+      }
+      const sums = new Map();
+      list.forEach(({ f }, i) => {
+        const r = find(i);
+        let sum = sums.get(r);
+        if (!sum) sums.set(r, (sum = new Vector3()));
+        sum.add(fn.get(f).an);
+      });
+      out = new Map();
+      list.forEach(({ f }, i) => out.set(f, sums.get(find(i))));
+      for (const sum of sums.values()) sum.normalize();
+      return (fanCache[v.i] = out);
+    };
 
     const position = [], normal = [], uv = [], col = [], wind = [], index = [];
     const variants = verts.map(() => []); // per vertex: emitted [nx,ny,nz,u,v,r,g,b,index]
@@ -473,13 +547,8 @@ export class PolyMesh {
       if (v.n) n.copy(v.n);
       else if (!f.smooth) n.copy(fn.get(f).unit);
       else {
-        const self = fn.get(f).unit;
-        n.set(0, 0, 0);
-        for (const g of incident[v.i]) {
-          const d = fn.get(g);
-          if (g === f || d.unit.dot(self) >= cosLimit) n.add(d.an);
-        }
-        if (n.lengthSq() < 1e-20) n.copy(self); else n.normalize();
+        n.copy(fans(v).get(f));
+        if (n.lengthSq() < 1e-20) n.copy(fn.get(f).unit);
       }
       const u0 = f.uv ? f.uv[k][0] : 0, v0 = f.uv ? f.uv[k][1] : 0;
       const c = f.col || v.col || WHITE;

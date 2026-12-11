@@ -2,13 +2,24 @@
 import './ops/edit.js';
 import './ops/modifiers.js';
 import './ops/shading.js';
+import './ops/edges.js';
+import './ops/bevel.js';
+import './ops/topology.js';
+import './ops/decimate.js';
+import './ops/deform.js';
+import './ops/uv.js';
 import './boolean.js';
 import './export.js';
 
-export { PolyMesh, Vert, Face, mixVerts } from './PolyMesh.js';
+export { PolyMesh, Vert, Face, mixVerts, edgeKey } from './PolyMesh.js';
+export { weightOf } from './ops/edges.js';
 export * from './primitives.js';
 export * from './curves.js';
 export * from './scatter.js';
+export * from './bezier.js';
+export * from './skin.js';
+export * from './remesh.js';
+export * from './io.js';
 export * from './math.js';
 
 import { PolyMesh } from './PolyMesh.js';

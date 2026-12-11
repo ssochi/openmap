@@ -69,6 +69,28 @@ mesh.selectMore(...) / deselect(...)         // 加选 / 减选，参数同上
 mesh.remember('roof')                        // 给当前选择集打标签，之后 select('roof')
 ```
 
+## 边与顶点组
+
+除了面选择集，网格还有稀疏的**边数据**（`mesh.edgeData`）：边选择、折痕、锐边、缝合线、倒角权重。
+标记跟随边的两个顶点，经过变换 / 挤出 / 内插 / `clone` / `join` / `mirror` / `subsurf`（被切开的两半都继承）后仍然有效。
+
+```js
+mesh.selectEdges('all' | 'boundary' | 'faceSel' | 'selBoundary' | 'sharp' | 'seam' | 'crease' | 'bevel')
+mesh.selectEdges({ angle: 30 })                    // 夹角大于 30° 的边
+mesh.selectEdges({ dir: [0,1,0], minDot: 0.9 })    // 与某方向平行的边
+mesh.selectEdges({ box: [[x0,y0,z0],[x1,y1,z1]] }) // 两端都在盒内；多个键为「与」关系
+mesh.selectEdges(e => e.length > 1, { add: true }) // 谓词；e = { a, b, faces, angle, length, boundary, data }
+mesh.selectedEdges() / deselectEdges(...) / selectNoEdges() / edgeList()
+
+mesh.markEdges({ crease: 1 })                      // 给选中的边设折痕（Shift+E），0..1，subsurf 会遵守
+mesh.markEdges({ sharp: true }, { angle: 40 })     // 第二个参数同 selectEdges：直接标记匹配的边（Mark Sharp）
+mesh.markEdges({ seam: true }) / markEdges({ bevel: 1 }) / clearEdgeMarks('crease')
+```
+
+顶点组（Vertex Groups）：`mesh.weight('top', 1, { sel: true })` 或 `mesh.weight('top', (p, vert) => w)`；
+`mesh.masked('top', m => m.twist(1.2))` 让任意变形只按权重生效（相当于修改器的 Vertex Group 字段）。
+权重会被所有产生新顶点的算子插值。
+
 ## 编辑算子（作用于选择集）
 
 | 方法 | Blender 对应 | 说明 |
@@ -85,7 +107,7 @@ mesh.remember('roof')                        // 给当前选择集打标签，�
 
 | 方法 | Blender 对应 | 说明 |
 | --- | --- | --- |
-| `subsurf(levels, { simple, crease })` | Subdivision Surface | Catmull-Clark；顶点色 / UV / 选择集都会插值。`crease: 角度` 让夹角大于该角度的边保持硬边（相当于折痕 = 1） |
+| `subsurf(levels, { simple, crease })` | Subdivision Surface | Catmull-Clark，结果与 Blender（关闭 Limit Surface）逐顶点一致；顶点色 / UV / 选择集 / 顶点组都会插值。遵守 `markEdges({ crease })` 的边折痕（含 0..1 的半锐折痕）；`crease: 角度` 让夹角大于该角度的边保持硬边 |
 | `bevel(w)` / `bevel({ width, angle: 30, edges })` | Bevel（1 段） | 倒角所有夹角大于 `angle`° 的边；想要圆角就接 `subsurf()` |
 | `mirror('x' \| 'xz' …)` | Mirror | 过原点镜像并焊接接缝 |
 | `array({ count, offset \| relative \| matrix, merge })` | Array | 线性 / 相对 / 矩阵累乘阵列 |
@@ -126,7 +148,7 @@ const leaves = M.instanceOnPoints(pts, leafMesh, { scale: [0.8, 1.2], align: 'no
 
 | 方法 | 说明 |
 | --- | --- |
-| `shadeSmooth(angleDeg?)` / `shadeFlat()` | 平滑着色（可带自动平滑角）/ 平直着色 |
+| `shadeSmooth(angleDeg?)` / `shadeFlat()` | 平滑着色（可带自动平滑角）/ 平直着色。标记为 `sharp` 的边始终断开法线 |
 | `material(desc, { sel })` | 指定材质描述符（见下） |
 | `color(c)` / `colorBy((p, vert, normal) => color)` | 填充 / 程序化顶点色 |
 | `gradient(axis, [[t, color]…], { noise, scale, seed, mode })` | 沿轴的颜色渐变（ColorRamp） |

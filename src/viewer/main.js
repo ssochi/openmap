@@ -115,12 +115,23 @@ function showGallery(items, title) {
   camera.fov = Number(params.get('fov') || 30);
   camera.updateProjectionMatrix();
   const tanH = Math.tan((camera.fov * Math.PI) / 360);
-  const margin = Math.min(2, Math.max(size.x, size.y, size.z) * 0.12 + 0.1);
-  let dist = Math.max((size.x + margin) / (2 * tanH * camera.aspect), (size.y + size.z * 0.5 + margin) / (2 * tanH)) * 1.08 + size.z / 2;
+  // Frame the whole gallery: back the camera off along a fixed direction until every corner
+  // of the bounding box projects inside the view.
   const pitch = rows > 1 ? 0.6 : 0.3;
-  if (rows > 1) dist *= 0.68;
-  camera.position.set(center.x + dist * 0.12, center.y + dist * pitch, center.z + dist);
-  controls.target.set(center.x, center.y * 0.9, center.z);
+  const dir = new Vector3(0.12, pitch, 1).normalize();
+  const target = new Vector3(center.x, center.y * 0.9, center.z);
+  const corners = [];
+  for (const cx of [all.min.x, all.max.x]) for (const cy of [0, all.max.y]) for (const cz of [all.min.z, all.max.z]) corners.push(new Vector3(cx, cy, cz));
+  let dist = Math.max(size.x, size.y, size.z, 0.2);
+  for (let i = 0; i < 40; i++) {
+    camera.position.copy(target).addScaledVector(dir, dist);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    const fits = corners.every((c) => { const p = c.clone().project(camera); return Math.abs(p.x) < 0.94 && Math.abs(p.y) < 0.9 && p.z < 1; });
+    if (fits) break;
+    dist *= 1.12;
+  }
+  controls.target.copy(target);
   ctx.env.setShadowRange(Math.max(size.x, size.z, size.y) * 0.75 + 4);
   ctx.focus = center;
   hud.innerHTML = `<b>${title}</b> &middot; ${items.length} models`;
