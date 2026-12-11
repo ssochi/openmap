@@ -153,7 +153,7 @@ export class Grass {
       key: 'om-grass',
       uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry },
       // Same band / tint settings as the terrain so the far field matches the ground.
-      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.4, translucency: this.o.translucency },
+      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.25, translucency: this.o.translucency },
       vertex: [
         ['#include <common>', `#include <common>\n${GRASS_PARS_VERT}`],
         ['#include <beginnormal_vertex>', GRASS_NORMAL_VERT],

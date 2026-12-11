@@ -15,7 +15,7 @@
 //   rim: 1                  rim-light multiplier (0 = none)
 //   specular: 0, gloss: 24  toon highlight strength / exponent ('glossy' things: berries, wet rock)
 //   translucency: 0         back-light through the surface (0.6 for foliage / alpha cut-outs)
-//   shadowTint: 0.3         0..1 how far shade drifts to the scene's shadow tint, or a colour override
+//   shadowTint: 0.25        0..1 how far shade drifts to the scene's shadow tint, or a colour override
 //   detail: 'painterly'     'none' | 'painterly' | 'rock' | 'bark' | 'wood' | 'fabric' (procedural albedo
 //                           variation); default picked from the asset category (rock / tree trunk ...)
 //   detailStrength: 1
@@ -214,7 +214,7 @@ export function litSettings(desc = {}, features = {}) {
     softness: desc.softness ?? (soft ? 0.22 : 0.04),
     mid: desc.mid ?? (soft ? 0.62 : 0.72),
     noise: desc.noise ?? (leafy ? 0.14 : 0.06),
-    shadowTint: typeof tint === 'number' ? tint : 0.3,
+    shadowTint: typeof tint === 'number' ? tint : 0.25,
     tintColor: typeof tint === 'string' ? tint : null,
     rim: desc.rim ?? (leafy ? 0.8 : 1),
     specular: desc.specular ?? 0,

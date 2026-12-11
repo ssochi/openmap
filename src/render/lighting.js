@@ -29,7 +29,7 @@ export const LIT_DEFAULTS = {
   softness: 0.04, // half-width of a band edge in N.L units
   mid: 0.72, // brightness of the lowest lit band (0..1)
   noise: 0.08, // terminator wobble
-  shadowTint: 0.3, // how far shaded areas drift towards the scene's shadow tint (0..1)
+  shadowTint: 0.25, // how far shaded areas drift towards the scene's shadow tint (0..1)
   tintColor: null, // per-material shadow tint colour override
   rim: 1, // rim light multiplier
   specular: 0, // toon highlight strength

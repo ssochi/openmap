@@ -1,0 +1,118 @@
+# 渲染：光照模型、材质与阴影
+
+所有受光表面（实例化素材、地形、草叶、被"收编"的普通 `MeshToonMaterial`）共用**同一套风格化光照**，
+全部在 `src/render/lighting.js` 的 `applyLighting()` 里完成。场景级状态只来自 `src/render/scene.js` 的
+`sceneUniforms` / `SCENE_GLSL`（雾 `omFog`、云影 `omCloudShadow`、太阳方向与颜色……），由 `Environment` 每帧写入。
+
+| 文件 | 内容 |
+| --- | --- |
+| `src/render/lighting.js` | 光照补丁（唯一入口 `applyLighting`）、每材质参数 `LIT_DEFAULTS` |
+| `src/render/materials.js` | 材质描述符 → 缓存的 three 材质（`makeMaterial`）、`fadedMaterial`、`adoptMaterials` |
+| `src/render/shadows.js` | 三级联太阳阴影 `CascadedSunShadow`、`createSun`、`configureRenderer(renderer)` |
+| `src/render/timeofday.js` | 纯 JS：预设插值、太阳轨迹、月亮、天气混合（有单元测试） |
+| `src/render/environment.js` | `Environment`：时间 / 预设 / 天气 / 点光源 / 天空，写 `sceneUniforms` |
+| `src/render/presets.js` | 外观预设（关键帧，带 `hour` 的参与昼夜循环） |
+
+## 光照模型
+
+每个片元：
+
+- **环境光**：半球光，按世界法线在 `uAmbientGround` 与 `uAmbientSky` 之间插值。
+- **主光**（白天是太阳、夜里是月亮）：分段（band）漫反射，交界线带轻微噪声抖动；乘以级联阴影和漂移的**云影**。
+- **彩色阴影**：主光照不到的地方，环境光向 `uShadowTint` 的色相偏移（亮度不变），而不是单纯变暗。
+- **边缘光**：菲涅尔边缘光 `uRimColor`，朝太阳一侧更强、在阴影里减弱，并带物体固有色。
+- **高光**（可选）：一块硬边卡通高光。
+- **透光**：树叶 / 花瓣 / 草叶在逆光时透亮（看向太阳时最明显）。
+- **点光源**：three 的 `PointLight`（篝火、灯笼），阶梯状卡通衰减；透光材质会被"包裹"照亮。
+- **大气**：`omFog`（指数高度雾 + 太阳方向的暖色散射），在感知空间（gamma 2）混合，近处 `uFogStart`（30 m）内无雾。
+  不再需要 `scene.fog`（只为尚未迁移的水面保留一个近似的 `scene.fog`，`legacyFog: false` 可关闭）。
+
+每个材质的参数都是 uniform，不是 define：shader 程序只按（基础 shader、风、foliage、three 自身特性）区分，数量很少。
+
+## 材质描述符
+
+材质是 `PolyMesh.materials` 里的纯对象，`makeMaterial(desc, features)` 转成缓存的材质。所有字段都可省略：
+
+| 字段 | 默认 | 说明 |
+| --- | --- | --- |
+| `color` | `'#ffffff'` | 基色，与顶点色相乘（一般保持白色，用顶点色上色） |
+| `wind` | `1` | 风动倍率（网格需要 wind 权重）；阴影深度材质会同步风动 |
+| `side` | 单面 | `'double'` 双面 |
+| `foliage` | `false` | 背面不翻转法线（配合 spherizeNormals）；默认软光、透光 |
+| `alpha` | — | `'leaf' \| 'fern' \| 'petal' \| 'blade'` 程序化镂空贴图，`alphaTest` 默认 0.5（阴影同样镂空） |
+| `opacity` | `1` | 小于 1 时半透明 |
+| `soft` | foliage / alpha 为 `true` | 柔和交界线（`softness` 0.22、`mid` 0.62） |
+| `bands` | `2` | 主光分段：`0` 平滑、`1` 明暗两段、`2` 两段 + 高光段、`3+` 更多 |
+| `softness` | `0.04`（软：`0.22`） | 分段边缘半宽（N·L 单位） |
+| `mid` | `0.72`（软：`0.62`） | 最暗受光段的亮度 |
+| `noise` | `0.06`（叶：`0.14`） | 交界线抖动 |
+| `rim` | `1`（叶：`0.8`） | 边缘光倍率，`0` 关闭 |
+| `specular` / `gloss` | `0` / `24` | 卡通高光强度 / 指数（越大越小），适合浆果、湿石头、金属 |
+| `translucency` | `0`（叶 / 镂空：`0.6`） | 逆光透光 |
+| `shadowTint` | `0.25` | 阴影向场景阴影色偏移的程度 0..1；也可写颜色字符串作为本材质的阴影色 |
+| `detail` | 按类别 | `'none' \| 'painterly' \| 'rock' \| 'bark' \| 'wood' \| 'fabric'`：片元里的程序化固有色变化（物体空间，随实例变化）。默认：`rock.*` → rock，树干 → bark，其余 → painterly |
+| `detailStrength` | `1` | 细节强度 |
+| `emissive` / `emissiveIntensity` | — / `1` | 自发光 |
+| `pulse` | `0` | 自发光呼吸：数字（幅度 0..1）或 `{ amount, speed }`（弧度/秒），每个实例相位不同 |
+| `fade` | `true` | 接近可见距离时用屏幕门（screen-door）溶解，避免突然消失（由 `Scatter` 按素材可见距离启用）；`false` 关闭，数字 = 溶解带宽度（米） |
+| `unlit` | `false` | 不受光的纯色（仍然有雾） |
+| `castShadow` | `true` | 是否投射阴影 |
+
+## 阴影
+
+three r187 原生 `SunLight` 的级联阴影（一张图集、每级单独裁剪），我们把它扩成**三级**：
+
+| 级联 | 范围（默认 600 m） | 用途 |
+| --- | --- | --- |
+| 0 | 0 – ~28 m | 草、花、树干的清晰接触阴影 |
+| 1 | ~28 – ~105 m | 周围的树和石头 |
+| 2 | ~105 – 600 m | 远处树木与山体，末端 22 % 渐隐 |
+
+- 每级用视锥切片的外接球（旋转不变）并对齐到整数纹素，移动相机时阴影不"游动"。
+- 偏移在 shader 里按每级纹素大小计算（法线偏移随掠射角增大 + 朝光偏移），草、薄叶片、地形都没有痤疮 / 漂浮。
+- 5 个固定采样点的 PCF（每个是硬件 2×2 比较），半影约 7 cm，再略微收紧成卡通的软边；无噪点。
+- 相机或光源不动时只每 4 帧刷新一次（风动），静帧只渲染一次阴影 —— 软件渲染下阴影 pass 是主要开销。
+- 相机很高（俯视图）时，阴影距离自动延长到能覆盖地面。
+- `map.environment({ shadowRange })`：旧参数，阴影距离 = `shadowRange × 4.3`（140 → 600 m）；也可直接给 `shadowFar`。
+- 渲染器设置：`configureRenderer(renderer)`（PCF 阴影）。
+
+## 环境 API
+
+```js
+map.environment({
+  preset: 'day',          // night | morning | day | sunset | overcast
+  time: 9.5,              // 小时 0..24：在带 hour 的预设之间平滑插值，太阳沿弧线运行，夜里月亮为主光
+  weather: 'overcast',    // 无 hour 的预设作为天气叠加（只在白天改变颜色，云量总是生效）
+  elevation, azimuth,     // 固定主光方向（度；仅在没有 time 时）
+  fogNear, fogFar,        // 旧参数：换算成雾密度倍率（30..849 m ≈ 预设密度）
+  fogDensity,             // 直接指定雾密度（/m）
+  cloudCover,             // 覆盖预设的云量
+  shadowRange, shadowFar, shadowMapSize,
+  lights: [{ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12, flicker: 0.15 }],
+});
+```
+
+运行时（`world.env`）：
+
+```js
+env.setTime(18.5, { duration: 3 });   // 可选过渡秒数
+env.setPreset('sunset');              // 有 hour 的预设：设为基础外观（若启用了 time 则跳到该时刻）
+env.setPreset('overcast');            // 天气预设：叠加
+env.setWeather('overcast', 0.5);
+env.timeScale = 0.1;                  // 每秒推进的游戏小时
+const fire = env.addLight({ position: [x, y + 1, z], color: '#ff9a3c', intensity: 8, distance: 12, flicker: 0.15 });
+env.removeLight(fire);
+```
+
+云影随预设的 `clouds.speed`（m/s）漂移（写入 `uCloudOffset`）。
+
+## 地形与草
+
+- 地形保留自己的程序化调色（草地、泥土、沙、岩石层理、雪线），走同一套光照：云影、阴影色、雾、画笔感的草地纹理（`omLawnColor`）。
+- 草叶：透光、随阵风滚动的高光（`sheen`）、云影；远处草叶的颜色和法线逐渐变成地形自己的颜色 / 法线（`omLawnColor` + 根部地形法线），
+  草与地面之间没有可见边界。`map.grass({ translucency: 0.55, sheen: 1 })`。
+
+## 调试
+
+`maps/` 里的地图可以直接读 `location.search`（例如测试用的 `?tod=`）。查看器支持 `?tod=<小时>` 需要在
+`src/viewer/mapView.js` 加一行：`if (params.has('tod')) map.environment({ time: Number(params.get('tod')) });`
