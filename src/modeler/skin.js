@@ -244,7 +244,7 @@ function hullTriangles(points) {
 export function skin(graph, opts = {}) {
   const {
     subsurf = 0, sides = 4, smoothShade = true, caps = true, uv = true, uvScale = 1,
-    bendLimit = 75, mat = 0, subdivide = true, absorbReach = 4, jointRadius = 'limb',
+    bendLimit = 75, mat = 0, subdivide = true, absorbReach = 3, jointRadius = 'limb',
   } = opts;
   const n = Math.max(3, sides | 0);
   const src = graph.nodes || [];
@@ -446,7 +446,7 @@ export function skin(graph, opts = {}) {
               absorbed = true;
               break;
             }
-            if (hub[end.v] && P[seedOf[end.u]].distanceTo(P[seedOf[end.v]]) <= 1.2 * (rmaxOf(R[seedOf[end.u]]) + rmaxOf(R[seedOf[end.v]]))) {
+            if (hub[end.v] && (reach(end.u, end.v) || reach(end.v, end.u))) {
               cpar[cfind(end.v)] = cfind(end.u); // two joints overlapping: merge them
               absorbed = true;
               break;

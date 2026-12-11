@@ -129,6 +129,7 @@ ${sd('TWIST', 'Z', ", angle=1, origin=e, vertex_group='w'")}`,
   { name: 'curve.-z', input: column, ours: (m) => m.curveDeform(path, { axis: '-z' }), blender: curveSnippet('NEG_Z') },
   { name: 'curve.x.bounds', input: bar, ours: (m) => m.curveDeform(path, { axis: 'x', bounds: true }), blender: curveSnippet('POS_X', 'cu.use_deform_bounds = True') },
   { name: 'curve.x.stretch', input: bar, ours: (m) => m.curveDeform(path, { axis: 'x', stretch: true }), blender: curveSnippet('POS_X', 'cu.use_stretch = True\ncu.use_deform_bounds = True') },
+  { name: 'curve.x.cyclic', input: bar, ours: (m) => m.curveDeform(path, { axis: 'x', closed: true }), blender: curveSnippet('POS_X', 'sp.use_cyclic_u = True') },
   { name: 'curve.x.radius', input: bar, ours: (m) => m.curveDeform(path, { axis: 'x', radius: (t, i) => 1 - 0.15 * i }), blender: curveSnippet('POS_X', 'for i, p in enumerate(sp.points):\n    p.radius = 1 - 0.15 * i') },
   { name: 'curve.x.tilt', input: bar, ours: (m) => m.curveDeform(path, { axis: 'x', twist: (t, i) => 0.3 * i }), blender: curveSnippet('POS_X', 'for i, p in enumerate(sp.points):\n    p.tilt = 0.3 * i') },
   {

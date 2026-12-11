@@ -602,7 +602,8 @@ function quadGrid(f, ce, c, ctx) {
     G[N - i][N] = ce[2].verts[i - 1];
     G[0][N - i] = ce[3].verts[i - 1];
   }
-  for (let j = 1; j < N; j++) for (let i = 1; i < N; i++) G[i][j] = ctx.interp(G[0][j], G[N][j], i / N);
+  // inner verts along chords from edge 0's cuts to edge 2's (Blender's quad_4edge_subdivide)
+  for (let i = 1; i < N; i++) for (let j = 1; j < N; j++) G[i][j] = ctx.interp(G[i][0], G[i][N], j / N);
   const uv = f.uv ? (i, j) => {
     const s = i / N, t = j / N;
     const lo = lerpUV(f.uv[0], f.uv[1], s), hi = lerpUV(f.uv[3], f.uv[2], s);
