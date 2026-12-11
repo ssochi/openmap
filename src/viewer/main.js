@@ -82,18 +82,24 @@ function showGallery(items, title) {
   });
   const widths = entries.map((e) => Math.max(e.size.x, e.size.z)).sort((a, b) => a - b);
   const labelH = Math.min(Math.max(widths[widths.length >> 1] * 0.17, 0.05), 0.8);
-  let x = 0, z = 0, rowDepth = 0, col = 0;
-  for (const e of entries) {
-    e.text.scale.multiplyScalar(labelH);
-    const w = Math.max(e.size.x, e.size.z, e.text.scale.x) + labelH * 0.8;
-    e.obj.position.set(x + w / 2, 0, z);
-    e.text.position.set(x + w / 2, labelH * 0.6, z + e.size.z / 2 + labelH * 1.4);
-    scene.add(e.obj, e.text);
-    all.expandByObject(e.obj);
-    all.expandByPoint(e.text.position);
-    x += w;
-    rowDepth = Math.max(rowDepth, e.size.z + labelH * 4.5);
-    if (++col >= perRow) { col = 0; x = 0; z += rowDepth; rowDepth = 0; }
+  // Lay out row by row; each row is as deep as its deepest model so rows never overlap.
+  let z = 0;
+  for (let r = 0; r * perRow < entries.length; r++) {
+    const row = entries.slice(r * perRow, (r + 1) * perRow);
+    const depth = Math.max(...row.map((e) => e.size.z));
+    if (r > 0) z += Math.max(...row.map((e) => e.size.y)) * 0.45; // tall models must not hide the labels behind them
+    let x = 0;
+    for (const e of row) {
+      e.text.scale.multiplyScalar(labelH);
+      const w = Math.max(e.size.x, e.size.z, e.text.scale.x) + labelH * 0.8;
+      e.obj.position.set(x + w / 2, 0, z + depth / 2);
+      e.text.position.set(x + w / 2, labelH * 0.6, z + depth / 2 + e.size.z / 2 + labelH * 1.4);
+      scene.add(e.obj, e.text);
+      all.expandByObject(e.obj);
+      all.expandByPoint(e.text.position);
+      x += w;
+    }
+    z += depth + labelH * 4.5;
   }
   const rows = Math.ceil(entries.length / perRow);
   const center = all.getCenter(new Vector3());
