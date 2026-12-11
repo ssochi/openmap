@@ -16,10 +16,10 @@ export default function build(map) {
   t.mountain({ x: 420, z: -80, radius: 200, height: 120, roughness: 0.55, seed: 7 });
   t.hill({ x: 40, z: 20, radius: 160, height: 9 });
   t.erode({ droplets: 6000, strength: 0.5, seed: 3, area: { x: 150, z: -300, radius: 380 } });
-  t.rockSlope = 30;
+  t.rockSlope = 36;
   t.rockStyle = { strata: 0.35, blocks: 0.4 };
 
-  map.colors({ grassA: '#84c843', grassB: '#6cb53d', grassDry: '#a6cc55', rockA: '#d6c7a2', rockB: '#a3906f', dirt: '#b39a68' });
+  map.colors({ grassA: '#84c843', grassB: '#6cb53d', grassDry: '#a6cc55', rockA: '#c4b189', rockB: '#917c5d', dirt: '#b39a68' });
   map.grass({ height: 0.6, tip: '#c9e77e', bend: 0.2 });
 
   // Scattered field trees, small groves towards the hills.
@@ -37,10 +37,11 @@ export default function build(map) {
     time: 11.2,
     fogScale: 1,
     look: {
-      fog: { color: '#cfe6f1', sunColor: '#f3f1e0', density: 0.0042, heightFalloff: 0.008 },
+      fog: { color: '#9cc3e6', sunColor: '#e9efe6', density: 0.0026, heightFalloff: 0.006, max: 0.78 },
       sky: { zenith: '#4d9ae6', horizon: '#d3ecf6' },
       clouds: { cover: 0.4, soft: 0.8, scale: 700 },
     },
   });
+  map.horizon({ layers: 3, distance: [1300, 5200], height: [150, 520], seed: 8 });
   map.view({ position: [-6, t.heightAt(-6, 104) + 1.5, 104], target: [60, t.heightAt(60, 20) + 6, 20] });
 }

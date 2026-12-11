@@ -14,4 +14,8 @@ export default function build(map) {
 
   map.scatter('tree.oak', { density: 0.001, spacing: 16, grass: true, slope: [0, 20] });
   map.place('rock.arch', { x: 40, z: -80, rotation: 0.6 });
+  map.place('tree.elder', { x: 70, z: -20, scale: 0.7 });
+
+  // Far shores beyond the sea, so the horizon is not empty.
+  map.horizon({ layers: 2, gaps: 0.6 });
 }

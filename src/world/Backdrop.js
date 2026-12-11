@@ -13,7 +13,7 @@ import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
 export const BACKDROP_DEFAULTS = {
   layers: 3,
   distance: null, // [nearest, farthest] crest distance from the map centre (default: from the map size)
-  height: [170, 620], // crest height of the nearest / farthest layer (m above `level`)
+  height: null, // crest height of the nearest / farthest layer in metres above `level` (default: ~12 % / 10 % of its distance)
   depth: 0.55, // radial thickness of a range as a fraction of its distance step
   roughness: 0.4, // 0 = smooth downs, 1 = deeply cut, craggy massifs
   benches: 0.4, // shoulders and cliff bands (0 = smooth domes)
@@ -204,6 +204,7 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   const near = o.distance?.[0] ?? Math.max(size * 0.95, 900);
   const far = o.distance?.[1] ?? near * 3.6;
   const n = Math.max(1, Math.round(o.layers));
+  const heights = o.height ?? [near * 0.12, far * 0.1];
   const nz = new Noise(`backdrop:${o.seed}`);
   const colors = {
     grass: lin(o.colors.grass ?? palette.grassB ?? '#6aa040'),
@@ -241,7 +242,7 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
       inner: crest - depth,
       outer: crest + depth * 0.42,
       depth,
-      height: lerp(o.height[0], o.height[1], t),
+      height: lerp(heights[0], heights[1], t),
       freq: 2.6 + i * 1.3,
       haze: lerp(o.haze[0], o.haze[1], t),
     });
