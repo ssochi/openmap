@@ -4,8 +4,12 @@
 //   node tools/shot.mjs out/oak.png "?gallery=tree.oak"
 //   node tools/shot.mjs out/a.png "?map=demo&cam=0,60,120&look=0,0,0" out/b.png "?map=demo&cam=..."
 //   options: --size 1280x720   --timeout 180 (seconds)   --scale 1
+//            --quality low|medium|high|ultra   (post-processing; default high, a ?quality= in the query wins)
+//            --json      also write <out>.json next to each PNG: { query, seconds, info, stats }
+// After each shot it prints map.describe() (window.__info) and the renderer stats (window.__stats:
+// draw calls, triangles, geometries, textures, shader programs, post passes).
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -15,14 +19,17 @@ const { chromium } = require('playwright');
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const args = process.argv.slice(2);
-const opt = { size: '1280x720', timeout: '180', scale: '1' };
+const opt = { size: '1280x720', timeout: '180', scale: '1', quality: null, json: false };
+const FLAGS = new Set(['json']); // options without a value
 const jobs = [];
 for (let i = 0; i < args.length; i++) {
-  if (args[i].startsWith('--')) opt[args[i].slice(2)] = args[++i];
-  else jobs.push([args[i], args[++i] ?? '']);
+  if (args[i].startsWith('--')) {
+    const k = args[i].slice(2);
+    opt[k] = FLAGS.has(k) ? true : args[++i];
+  } else jobs.push([args[i], args[++i] ?? '']);
 }
 if (jobs.length === 0) {
-  console.error('usage: node tools/shot.mjs <out.png> "<viewer query>" [<out2.png> "<query2>" ...] [--size WxH]');
+  console.error('usage: node tools/shot.mjs <out.png> "<viewer query>" [<out2.png> "<query2>" ...] [--size WxH] [--quality high] [--json]');
   process.exit(1);
 }
 const [width, height] = opt.size.split('x').map(Number);
@@ -40,7 +47,8 @@ try {
   page.on('pageerror', (e) => { failed = true; console.log(`[pageerror] ${e.message}`); });
   page.on('response', (r) => { if (r.status() >= 400) { failed = true; console.log(`[http ${r.status()}] ${r.url()}`); } });
   for (const [out, query] of jobs) {
-    const q = query.replace(/^\?/, '');
+    let q = query.replace(/^\?/, '');
+    if (opt.quality && !/(^|&)quality=/.test(q)) q += `${q ? '&' : ''}quality=${opt.quality}`;
     const t0 = Date.now();
     await page.goto(`${base}?${q}${q ? '&' : ''}shot=1`);
     try {
@@ -53,7 +61,13 @@ try {
     mkdirSync(dirname(resolve(out)), { recursive: true });
     await page.screenshot({ path: out });
     const info = await page.evaluate(() => window.__info || null);
-    console.log(`${out}  (${((Date.now() - t0) / 1000).toFixed(1)}s)${info ? '  ' + JSON.stringify(info) : ''}`);
+    const stats = await page.evaluate(() => window.__stats || null);
+    const seconds = Number(((Date.now() - t0) / 1000).toFixed(1));
+    console.log(`${out}  (${seconds}s)${info ? '  ' + JSON.stringify(info) : ''}`);
+    if (stats) {
+      console.log(`  stats: quality=${stats.quality} calls=${stats.calls} (scene ${stats.sceneCalls}, post ${stats.postPasses}) triangles=${stats.triangles} geometries=${stats.geometries} textures=${stats.textures} programs=${stats.programs} lastFrame=${stats.frameMs}ms`);
+    }
+    if (opt.json) writeFileSync(resolve(out).replace(/\.[a-z]+$/i, '') + '.json', JSON.stringify({ query: q, seconds, info, stats }, null, 2));
   }
 } finally {
   await browser.close();

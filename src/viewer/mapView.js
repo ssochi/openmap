@@ -68,8 +68,17 @@ export async function showMap(ctx, name) {
     if (params.has('shot') && !settled) { world.settle(camera); settled = true; } else world.update(camera, dt);
   };
   ctx.env = null; // the world drives the environment itself
+  ctx.environment = world.env; // for the control panel / colour grade (setPreset, setTime, grade)
+  ctx.world = world;
+  // Grass and small plants have noisy depth: keep outlines off them and AO faint (see post.setMask).
+  const chunks = map.scatterer.chunks || [];
+  const big = new Set(chunks.filter((c) => c.drawDistance > 170).map((c) => c.mesh.material));
+  const small = chunks.filter((c) => c.drawDistance <= 170 && !big.has(c.mesh.material)).map((c) => c.mesh.material);
+  ctx.post?.setMask([world.grass?.material, ...small]);
+  ctx.look = params.get('preset') || map.envOptions.preset || 'day';
   ctx.ready = () => !world.grass || world.grass.pending === 0;
   window.__world = world;
   window.__info = { ...world.info, buildMs: { script: Math.round(t1 - t0), scene: Math.round(t2 - t1) } };
+  window.__map = map;
   hud.innerHTML = `<b>map: ${name}</b> &middot; ${size} m &middot; ${world.info.instances} objects<br/>drag to orbit &middot; wheel to zoom &middot; WASD to walk (Shift = run)`;
 }
