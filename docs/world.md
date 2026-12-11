@@ -157,10 +157,36 @@ map.environment({ preset: 'day', time: 9.5, weather: 'overcast', particles: 'mot
                   lights: [{ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12 }] });
 // preset: night | dawn | morning | day | afternoon | goldenHour | sunset | dusk …；time 为 0..24 小时（昼夜插值）；
 // 完整参数见 docs/render.md（光照 / 材质 / 阴影）、docs/render-sky.md（天空 / 水 / 粒子）、docs/render-post.md（后处理）
-map.colors({ grassA: '#7fb53c', grassB: '#5d9a35', grassDry: '#a9bd4e', dirt, dirtDark, sand, rockA, rockB, snow }, { shallow, deep, foam });
+map.colors({ grassA: '#7fb53c', grassB: '#5d9a35', grassDry: '#a9bd4e', dirt, dirtDark, sand, rockA, rockB, snow, forestFloor }, { shallow, deep, foam });
 map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机位
 map.post({ shafts: 1, bloom: 1.3, outline: 0.4 });       // 这张地图想要的后处理强度（URL 参数优先）
 ```
+
+### 远景：地图外的山影 `map.horizon`
+
+地图只有几百米到一两公里，远眺好不好看取决于地图**外面**有什么。`map.horizon()` 在地图外生成几圈远山
+（每圈几千个三角面，不投影、不参与碰撞），越远越蓝越淡；没有海的地图还会把地表从地图边缘（高度对齐）一直铺到第一圈山脚。
+
+```js
+map.horizon({
+  layers: 3,                 // 山的层数
+  distance: [1700, 6500],    // 最近 / 最远一层山脊到地图中心的距离（默认按地图大小推算）
+  height: [240, 900],        // 最近 / 最远一层的山脊高度（越远越高才露得出来）
+  roughness: 0.6,            // 0 = 圆缓丘陵，1 = 尖利的高山
+  gaps: 0.35,                // 天际线上垭口 / 缺口的比例（0 = 连续的山墙）
+  arc: [300, 60],            // 只在这段方位角里有山（度，正北起顺时针）；默认一圈
+  snowLine: 520, forest: 0.5, haze: [0.06, 0.4], colors: { grass, forest, rock, rockDark, snow }, seed: 3,
+});
+```
+
+远山要读成"一层层的蓝色剪影"，还要配合空气透视：把雾色设得**比地平线天空更蓝、更暗**
+（`look.fog.color`，例如 `#7fabdd`），`max` 降到 0.7–0.8；想要山体有明暗面就用侧光
+（`sun: { elevation, azimuth }`）并把 `shadowFar` 拉到整张图的尺度。完整例子见 `maps/bench-vista.js`。
+
+### 林下地面
+
+每棵 `tree.*` 都会在"树冠覆盖图"上留下一块软圆斑，地面和草叶在树冠下乘以 `forestFloor` 色（默认 `#6f937e`，更暗更冷）。
+近看是树下的环境遮蔽，远看让成片的树林连成深色块而不是草坡上的一粒粒点。`map.colors({ forestFloor: '#ffffff' })` 可关闭。
 
 ## 查看与截图
 
