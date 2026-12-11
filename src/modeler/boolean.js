@@ -78,6 +78,15 @@ class Node {
     back = this.back ? this.back.clip(back) : [];
     return front.concat(back);
   }
+  /** Split polygons by every plane of the tree, keeping all pieces (for winding classification). */
+  split(polys) {
+    if (!this.plane) return polys.slice();
+    let front = [], back = [];
+    for (const p of polys) this.plane.split(p, front, back, front, back);
+    if (this.front) front = this.front.split(front);
+    if (this.back) back = this.back.split(back);
+    return front.concat(back);
+  }
   clipTo(bsp) {
     this.polys = bsp.clip(this.polys);
     if (this.front) this.front.clipTo(bsp);
@@ -105,24 +114,103 @@ function toPolys(mesh, origin) {
   for (const f of mesh.faces) {
     if (f.v.length < 3) continue;
     const fn = f.normal(new Vector3());
-    for (const t of triangulateFace(f, fn)) {
+    const tris = triangulateFace(f, fn);
+    // UVs of the pieces are interpolated in the triangle of the source face that contains them.
+    const tri = f.uv ? tris.map((t) => ({ p: t.map((i) => f.v[i].p.clone()), uv: t.map((i) => f.uv[i]) })) : null;
+    for (const t of tris) {
       const v = t.map((i) => f.v[i]);
       const plane = Plane.fromPoly(v);
       if (plane.n.lengthSq() < 0.5) continue;
-      const tri = { p: v.map((x) => x.p.clone()), uv: f.uv ? t.map((i) => f.uv[i]) : null };
       out.push({ v, plane, src: f, tri, origin });
     }
   }
   return out;
 }
 
-/** UV of point p by barycentric interpolation in the source triangle `tri`. */
-function triUV(tri, p) {
-  const [a, b, c] = tri.p;
-  const v0 = _u.subVectors(b, a), v1 = _w.subVectors(c, a), v2 = _q.subVectors(p, a);
-  const d00 = v0.dot(v0), d01 = v0.dot(v1), d11 = v1.dot(v1), d20 = v2.dot(v0), d21 = v2.dot(v1);
-  const den = d00 * d11 - d01 * d01 || 1;
-  const y = (d11 * d20 - d01 * d21) / den, z = (d00 * d21 - d01 * d20) / den, x = 1 - y - z;
+/** Classic CSG on BSP trees (closed operands). */
+function bspBoolean(polysA, polysB, op) {
+  const a = new Node(polysA);
+  const b = new Node(polysB);
+  if (op === 'union') {
+    a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
+    a.build(b.all());
+  } else if (op === 'intersect') {
+    a.invert(); b.clipTo(a); b.invert(); a.clipTo(b); b.clipTo(a);
+    a.build(b.all()); a.invert();
+  } else {
+    a.invert(); a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
+    a.build(b.all()); a.invert();
+  }
+  return a.all();
+}
+
+/** Generalized winding number of a triangle soup at point p (1 inside a closed mesh, 0 outside). */
+function windingNumber(tris, p) {
+  let sum = 0;
+  const a = new Vector3(), b = new Vector3(), c = new Vector3(), t = new Vector3();
+  for (const [A, B, C] of tris) {
+    a.subVectors(A, p); b.subVectors(B, p); c.subVectors(C, p);
+    const la = a.length(), lb = b.length(), lc = c.length();
+    const det = a.dot(t.crossVectors(b, c));
+    const den = la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb;
+    sum += Math.atan2(det, den);
+  }
+  return sum / (2 * Math.PI);
+}
+
+const closedMesh = (m) => { const s = m.stats(); return s.boundary === 0 && s.nonManifold === 0; };
+
+/** Triangles of a mesh as [Vector3, Vector3, Vector3] (for winding numbers). */
+function soup(mesh) {
+  const out = [];
+  for (const f of mesh.faces) for (const t of triangulateFace(f)) out.push(t.map((i) => f.v[i].p));
+  return out;
+}
+
+/**
+ * Hole-tolerant boolean (Blender: Exact solver with Hole Tolerant) for operands that are not
+ * closed: both meshes are split by each other's planes and every piece is kept or dropped by the
+ * generalized winding number of the other operand at a point just in front of it.
+ */
+function windingBoolean(polysA, polysB, meshA, meshB, op, tol) {
+  const treeA = new Node(polysA.map((p) => ({ ...p, v: [...p.v] })));
+  const treeB = new Node(polysB.map((p) => ({ ...p, v: [...p.v] })));
+  const piecesA = treeB.split(polysA), piecesB = treeA.split(polysB);
+  const softA = soup(meshA), softB = soup(meshB);
+  const c = new Vector3();
+  const inside = (piece, tris) => {
+    c.set(0, 0, 0);
+    for (const v of piece.v) c.add(v.p);
+    c.multiplyScalar(1 / piece.v.length).addScaledVector(piece.plane.n, tol * 10);
+    return windingNumber(tris, c) > 0.5;
+  };
+  const out = [];
+  for (const p of piecesA) {
+    const inB = inside(p, softB);
+    if (op === 'intersect' ? inB : !inB) out.push(p);
+  }
+  for (const p of piecesB) {
+    const inA = inside(p, softA);
+    if (op === 'union' ? !inA : inA) out.push(op === 'difference' ? { ...p, v: [...p.v].reverse() } : p);
+  }
+  return out;
+}
+
+/** UV of point p: barycentric in the source triangle that contains it (or comes closest). */
+function triUV(tris, p) {
+  let best = null, score = -Infinity;
+  for (const tri of tris) {
+    const [a, b, c] = tri.p;
+    const v0 = _u.subVectors(b, a), v1 = _w.subVectors(c, a), v2 = _q.subVectors(p, a);
+    const d00 = v0.dot(v0), d01 = v0.dot(v1), d11 = v1.dot(v1), d20 = v2.dot(v0), d21 = v2.dot(v1);
+    const den = d00 * d11 - d01 * d01;
+    if (Math.abs(den) < 1e-30) continue;
+    const y = (d11 * d20 - d01 * d21) / den, z = (d00 * d21 - d01 * d20) / den, x = 1 - y - z;
+    const m = Math.min(x, y, z);
+    if (m > score) { score = m; best = [tri, x, y, z]; }
+  }
+  if (!best) return [...tris[0].uv[0]];
+  const [tri, x, y, z] = best;
   return [0, 1].map((k) => tri.uv[0][k] * x + tri.uv[1][k] * y + tri.uv[2][k] * z);
 }
 const _u = new Vector3(), _w = new Vector3(), _q = new Vector3();
@@ -416,7 +504,9 @@ function dissolveCollinear(mesh, keep, tol) {
  *  - faces keep material, colour, smoothing, tags and (interpolated) UVs of the face they come
  *    from; the cutter's materials are added to this mesh's slots and its faces are tagged 'cut',
  *  - edge marks survive on edges that were not cut.
- * opts.eps: weld / coplanarity tolerance (default 1e-5 x the size of the operands, at least 1e-7).
+ * opts.eps: weld tolerance (default 1e-5 for operands of a metre or more, relative below).
+ * opts.holeTolerant: classify the pieces by generalized winding numbers instead of the BSP (used
+ * automatically when an operand is not closed; Blender: Exact solver, Hole Tolerant).
  */
 PolyMesh.prototype.boolean = function boolean(other, op = 'difference', opts = {}) {
   const { merge = true } = opts;
@@ -431,25 +521,16 @@ PolyMesh.prototype.boolean = function boolean(other, op = 'difference', opts = {
   const box = this.bounds(), box2 = b0.bounds();
   const diag = Math.max(box.size.length(), box2.size.length(), 1e-9);
   const tol = opts.eps ?? Math.max(1e-7, 1e-5 * Math.min(1, diag));
-  const a = new Node(toPolys(this, 0));
-  const b = new Node(toPolys(b0, 1));
-  if (!a.plane || !b.plane) {
+  const polysA = toPolys(this, 0), polysB = toPolys(b0, 1);
+  if (!polysA.length || !polysB.length) {
     if (op === 'union') this.join(other);
     else if (op === 'intersect') this.faces = [];
     return this;
   }
-  if (op === 'union') {
-    a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
-    a.build(b.all());
-  } else if (op === 'intersect') {
-    a.invert(); b.clipTo(a); b.invert(); a.clipTo(b); b.clipTo(a);
-    a.build(b.all()); a.invert();
-  } else {
-    a.invert(); a.clipTo(b); b.clipTo(a); b.invert(); b.clipTo(a); b.invert();
-    a.build(b.all()); a.invert();
-  }
+  const holeTolerant = opts.holeTolerant ?? !(closedMesh(this) && closedMesh(b0));
+  const result = holeTolerant ? windingBoolean(polysA, polysB, this, b0, op, tol) : bspBoolean(polysA, polysB, op);
   const marks = this.edgeData;
-  this.faces = a.all().map((p) => {
+  this.faces = result.map((p) => {
     const f = p.src.like(p.v);
     f.tags = p.src.tags ? [...p.src.tags] : null;
     f._src = p.src;
@@ -464,7 +545,7 @@ PolyMesh.prototype.boolean = function boolean(other, op = 'difference', opts = {
   if (merge) mergeFragments(this, original, tol);
   dissolveCollinear(this, original, tol);
   for (const f of this.faces) {
-    if (f._tri && f._tri.uv) f.uv = f.v.map((v) => triUV(f._tri, v.p));
+    if (f._tri) f.uv = f.v.map((v) => triUV(f._tri, v.p));
     else f.uv = null;
     delete f._src;
     delete f._tri;

@@ -940,7 +940,6 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
     return Math.acos(Math.max(-1, Math.min(1, N[g1].dot(N[g2]) / (l1 * l2))));
   };
   const heap = new Heap();
-  const candsOf = faces.map(() => []);
   for (const e of T.E.values()) {
     if (e.faces.length !== 2) continue;
     const [x, y] = e.faces;
@@ -950,33 +949,86 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
     const d = this.edgeData.get(e.key);
     if (d && ((lim.includes('seam') && d.seam) || (lim.includes('sharp') && d.sharp))) continue;
     if (lim.includes('material') && x.f.mat !== y.f.mat) continue;
-    const c = { i: index.get(x.f), j: index.get(y.f) };
-    candsOf[c.i].push(c);
-    candsOf[c.j].push(c);
-    const ang = angleOf(c.i, c.j);
-    if (ang < limit) heap.push(ang, c);
+    e.cand = { i: index.get(x.f), j: index.get(y.f), failed: false };
+    const ang = angleOf(e.cand.i, e.cand.j);
+    if (ang < limit) heap.push(ang, e.cand);
   }
+  // Every group (a disk of faces) keeps its boundary edges and the number of boundary edges at
+  // each boundary vertex, merged small-into-large, so checking that a merge leaves one simple
+  // loop (no hole, no pinched vertex) costs only the smaller boundary.
+  const group = faces.map((f) => {
+    const bedges = new Set(), bverts = new Map();
+    for (let k = 0; k < f.v.length; k++) {
+      bedges.add(T.edge(f.v[k], f.v[(k + 1) % f.v.length]));
+      bverts.set(f.v[k], (bverts.get(f.v[k]) || 0) + 2);
+    }
+    return { bedges, bverts };
+  });
+  const tryMerge = (g1, g2) => {
+    let [sm, lg] = [g1, g2];
+    if (group[sm].bedges.size > group[lg].bedges.size) [sm, lg] = [lg, sm];
+    const S = [], deg = new Map();
+    for (const e of group[sm].bedges) {
+      if (e.faces.length !== 2) continue;
+      const o = uf.find(index.get(e.faces[0].f)) === sm ? e.faces[1].f : e.faces[0].f;
+      if (uf.find(index.get(o)) !== lg) continue;
+      S.push(e);
+      deg.set(e.a, (deg.get(e.a) || 0) + 1);
+      deg.set(e.b, (deg.get(e.b) || 0) + 1);
+    }
+    if (!S.length || deg.size !== S.length + 1) return false;
+    let ends = 0;
+    for (const n of deg.values()) { if (n > 2) return false; if (n === 1) ends++; }
+    if (ends !== 2) return false;
+    for (const v of group[sm].bverts.keys()) if (group[lg].bverts.has(v) && !deg.has(v)) return false; // pinched
+    // the shared edges must form one path (a path plus a separate cycle has the same counts)
+    const adj = new Map();
+    for (const e of S) { for (const [p, q] of [[e.a, e.b], [e.b, e.a]]) { if (!adj.has(p)) adj.set(p, []); adj.get(p).push(q); } }
+    let start = null;
+    for (const [v, n] of deg) if (n === 1) { start = v; break; }
+    let prev = null, cur = start, walked = 0;
+    for (;;) {
+      const nx = adj.get(cur).find((x) => x !== prev);
+      if (!nx) break;
+      walked++;
+      prev = cur;
+      cur = nx;
+      if (walked > S.length) return false;
+    }
+    if (walked !== S.length) return false;
+    return { sm, lg, S };
+  };
   // Flattest edge first; after each merge the edges around the new face are re-queued with the
   // angle to the merged normal (Blender updates their heap entries the same way).
   while (heap.size) {
     const [key, c] = heap.pop();
+    if (c.failed) continue;
     const g1 = uf.find(c.i), g2 = uf.find(c.j);
     if (g1 === g2) continue;
     const na = angleOf(g1, g2);
     if (na > key + 1e-12) { if (na < limit) heap.push(na, c); continue; }
-    const merged = members[g1].concat(members[g2]);
-    if (!mergeRegion(merged)) continue;
+    const m = tryMerge(g1, g2);
+    if (!m) { c.failed = true; continue; }
+    const { sm, lg, S } = m;
+    const A = group[lg], B = group[sm];
+    for (const e of B.bedges) A.bedges.add(e);
+    for (const e of S) A.bedges.delete(e);
+    for (const [v, n] of B.bverts) A.bverts.set(v, (A.bverts.get(v) || 0) + n);
+    for (const e of S) for (const v of [e.a, e.b]) { const n = A.bverts.get(v) - 2; if (n > 0) A.bverts.set(v, n); else A.bverts.delete(v); }
+    const big = members[lg].length >= members[sm].length ? members[lg] : members[sm];
+    for (const f of big === members[lg] ? members[sm] : members[lg]) big.push(f);
     const r = uf.union(g1, g2);
-    members[r] = merged;
-    members[r === g1 ? g2 : g1] = null;
     N[r] = N[g1].clone().add(N[g2]);
-    for (const f of merged) {
-      for (const c2 of candsOf[index.get(f)]) {
-        const r1 = uf.find(c2.i), r2 = uf.find(c2.j);
-        if (r1 === r2) continue;
-        const a2 = angleOf(r1, r2);
-        if (a2 < limit) heap.push(a2, c2);
-      }
+    members[r] = big;
+    group[r] = A;
+    for (const g of [g1, g2]) if (g !== r) { members[g] = null; group[g] = null; }
+    for (const e of A.bedges) {
+      const c2 = e.cand;
+      if (!c2 || c2.failed) continue;
+      const r1 = uf.find(c2.i), r2 = uf.find(c2.j);
+      if (r1 === r2) continue;
+      const a2 = angleOf(r1, r2);
+      if (a2 < limit) heap.push(a2, c2);
     }
   }
   const groups = [];
@@ -1008,22 +1060,25 @@ P.limitedDissolve = function limitedDissolve({ angle = 5, delimit = [], verts = 
       const fa = Math.acos(Math.max(-1, Math.min(1, fs[0].normal(_a).dot(fs[1].normal(_b)))));
       return dev * fa / (Math.PI / 2);
     };
-    // smallest cost first; costs are re-checked when popped (removals change face normals)
+    // As Blender: smallest cost first; after a removal only the two joined verts get new costs
+    // (plus verts that were blocked as degenerate on the touched faces).
+    const valenceOf = (v) => valence(v, [...(VF.get(v) || [])]);
+    const cost = new Map();
     const vh = new Heap();
-    for (const v of selVerts) { const d = devOf(v); if (d < limit) vh.push(d, v); }
-    const gone = new Set();
+    const setCost = (v, d) => { cost.set(v, d); if (d < limit) vh.push(d, v); };
+    for (const v of selVerts) setCost(v, devOf(v));
     while (vh.size) {
       const [d, v] = vh.pop();
-      if (gone.has(v)) continue;
-      const cur = devOf(v);
-      if (cur > d + 1e-12) { if (cur < limit) vh.push(cur, v); continue; }
+      if (cost.get(v) !== d) continue;
       const fs = [...VF.get(v)];
-      const nbs = new Set();
-      for (const f of fs) for (const x of f.v) if (x !== v) nbs.add(x);
-      if (!removeVertFromFaces(v, fs)) continue;
-      gone.add(v);
+      if (valenceOf(v) !== 2 || collapseIsDegenerate(v, fs, valenceOf)) { cost.set(v, Infinity); continue; }
+      const f0 = fs[0], n = f0.v.length, i = f0.v.indexOf(v);
+      const ends = [f0.v[(i + 1) % n], f0.v[(i + n - 1) % n]];
+      if (!removeVertFromFaces(v, fs)) { cost.set(v, Infinity); continue; }
+      cost.delete(v);
       VF.delete(v);
-      for (const x of nbs) { const dx = devOf(x); if (dx < limit) vh.push(dx, x); }
+      for (const x of ends) if (cost.has(x)) setCost(x, devOf(x));
+      for (const f of fs) for (const x of f.v) if (cost.get(x) === Infinity && !ends.includes(x)) setCost(x, devOf(x));
     }
   }
   pruneEdgeData(this);
@@ -1036,6 +1091,43 @@ function quadFlipped([v1, v2, v3, v4]) {
   const d34 = new Vector3().subVectors(v3, v4), d41 = new Vector3().subVectors(v4, v1);
   const c = (x, y) => new Vector3().crossVectors(x, y);
   return c(d12, d23).dot(c(d34, d41)) < 0 || c(d23, d34).dot(c(d41, d12)) < 0;
+}
+
+/**
+ * Would removing vertex v (two edges) fold a face over or swallow another of its corners?
+ * (Blender's limited dissolve degenerate check, in each face's plane.)
+ */
+function collapseIsDegenerate(v, faces, valenceOf) {
+  for (const f of faces) {
+    const n = f.v.length;
+    if (n <= 3) continue;
+    const i = f.v.indexOf(v);
+    const prev = f.v[(i + n - 1) % n], next = f.v[(i + 1) % n];
+    _a.subVectors(prev.p, v.p).normalize();
+    _b.subVectors(next.p, v.p).normalize();
+    if (Math.abs(_a.dot(_b)) >= 1 - 1e-7) return false; // straight: always fine
+    const nrm = f.normal(new Vector3());
+    const u = new Vector3(Math.abs(nrm.x) < 0.9 ? 1 : 0, Math.abs(nrm.x) < 0.9 ? 0 : 1, 0).cross(nrm).normalize();
+    const w = new Vector3().crossVectors(nrm, u);
+    const to2 = (x) => { const d = x.p.clone().sub(v.p); return [d.dot(u), d.dot(w)]; };
+    const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    const t0 = to2(prev), t1 = [0, 0], t2 = to2(next);
+    if (valenceOf(prev) !== 2) {
+      const adj = to2(f.v[(i + n - 2) % n]);
+      if (Math.sign(cross(adj, t0, t1)) !== Math.sign(cross(adj, t0, t2))) return true;
+    }
+    if (valenceOf(next) !== 2) {
+      const adj = to2(f.v[(i + 2) % n]);
+      if (Math.sign(cross(adj, t2, t1)) !== Math.sign(cross(adj, t2, t0))) return true;
+    }
+    const s0 = Math.sign(cross(t0, t1, t2));
+    for (let k = 2; k < n - 1; k++) {
+      const q = to2(f.v[(i + k) % n]);
+      const a1 = Math.sign(cross(t0, t1, q)), a2 = Math.sign(cross(t1, t2, q)), a3 = Math.sign(cross(t2, t0, q));
+      if (a1 === s0 && a2 === s0 && a3 === s0) return true;
+    }
+  }
+  return false;
 }
 
 /** Blender's join_triangles quad quality (lower is better). */

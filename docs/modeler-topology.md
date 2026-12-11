@@ -53,7 +53,7 @@ const rock = M.icoSphere({ subdivisions: 3 }).displace({ noise: 'ridged', streng
 | `dissolveEdges({ edges, verts: true, angle: 180 })` | X > Dissolve Edges | 合并每条选中边两侧的面；`verts` 同时融并只剩两条边、且周围都是新合并面的端点（`angle`：弯折超过该角度的保留）。边界边、会产生带洞面的合并会被跳过 |
 | `dissolveVerts(verts?)` | X > Dissolve Vertices | 顶点周围的面合并成一个面并去掉该点；边界上的点直接从边界去掉；只有两条边的点直接移除 |
 | `dissolveFaces({ verts: false })` | X > Dissolve Faces | 每块相连的选中面合并成一个 n 边形（带洞的区域保持原样） |
-| `limitedDissolve({ angle: 5, delimit, verts: true })` | X > Limited Dissolve / Decimate「Planar」 | 按法线夹角从小到大合并选中面（合并后重新计算相邻夹角，同 Blender），再去掉弯折很小的两边顶点（弯折 × 两侧面夹角 / 90°，同 Blender）。`delimit: 'seam' \| 'sharp' \| 'material'` |
+| `limitedDissolve({ angle: 5, delimit, verts: true })` | X > Limited Dissolve / Decimate「Planar」 | 按法线夹角从小到大合并选中面（合并后重新计算相邻夹角，同 Blender），再去掉弯折很小的两边顶点（代价 = 弯折 × 两侧面夹角 / 90°，并做 Blender 的退化检查，顺序与代价更新方式都同 Blender）。`delimit: 'seam' \| 'sharp' \| 'material'` |
 | `trisToQuads({ angle: 40, shape: 40, seam, sharp, materials })` | Alt+J（Tris to Quads） | 选中的相邻三角形两两合并：两三角形法线夹角 ≤ `angle`，四边形每个角偏离 90° 小于 `shape`；按 Blender 的质量误差从好到差贪心合并 |
 | `fill()` | F（Fill） | 用 n 边形封住每条选中的闭合边环，朝向与周围的面一致 |
 | `fillHoles({ sides: 4, selected: false })` | Clean Up > Fill Holes | 封住所有边数 ≤ `sides` 的边界洞（0 = 不限）；`selected: true` 只封边全部被选中的洞 |
@@ -74,9 +74,8 @@ const rock = M.icoSphere({ subdivisions: 3 }).displace({ noise: 'ridged', streng
 `bmesh.ops.subdivide_edges / dissolve_edges / dissolve_verts / dissolve_faces / dissolve_limit / join_triangles /
 holes_fill / contextual_create / bridge_loops / recalc_face_normals / split_edges / collapse / pointmerge /
 connect_verts / symmetrize / spin`、Edge Split 修改器以及编辑模式算子（`select_edge_loop_multi / select_edge_ring_multi /
-fill_grid / bridge_edge_loops`）逐顶点对比，目前全部一致。已知差异：
+fill_grid / bridge_edge_loops`）逐顶点对比，目前全部一致（`trisToQuads` 在高度对称的网格上质量相同的候选很多，Blender 按内部顺序取舍，所以只比较表面）。其他已知差异：
 
-- `limitedDissolve` 在不规则网格上，面的合并与 Blender 相同，但 Blender 的顶点阶段沿用部分过期的代价，个别弯折点的取舍可能不同。
 - `bridgeLoops` 的 `twist` 以「最短对齐」为基准；Blender 的基准取决于内部的边顺序，所以同一个 `twist` 值不一定对应同一结果。
 - Blender 的 `bmesh.ops.spin` 在面朝向与旋转方向相反时会产生翻转的侧面，整圈旋转面时还会在每一步留下内部截面；我们始终生成干净、朝外的实体。
 - `subdivideEdges` 的 `smooth` 对应编辑模式 Subdivide 的 Smoothness（线性衰减）；不支持 fractal。

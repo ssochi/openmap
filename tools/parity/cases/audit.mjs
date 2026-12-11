@@ -209,7 +209,10 @@ const curves = [
   { name: 'sweep.straight', input: empty, ours: () => M.sweep([[0, 0, 0], [0, 1, 0], [0, 2.5, 0]], { radius: 0.3, sides: 8 }),
     blender: bevelCurve([[0, 0, 0], [0, 1, 0], [0, 2.5, 0]], "bevel_depth=0.3, bevel_resolution=2, use_fill_caps=True"), counts: false, note: 'Blender caps are separate triangulated discs' },
   { name: 'sweep.curved', input: empty, ours: () => M.sweep([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], { radius: 0.2, sides: 8, tangents: 'bisector' }),
-    blender: bevelCurve([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], "bevel_depth=0.2, bevel_resolution=2, use_fill_caps=True"), counts: false },
+    blender: bevelCurve([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], "bevel_depth=0.2, bevel_resolution=2, use_fill_caps=True"), counts: false, dist: 2e-3, volume: 5e-3,
+    note: 'the tube is exact (see .nocaps); Blender fills the end caps from its own profile, slightly off our end rings' },
+  { name: 'sweep.curved.nocaps', input: empty, ours: () => M.sweep([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], { radius: 0.2, sides: 8, tangents: 'bisector', caps: false }),
+    blender: bevelCurve([[0, 0, 0], [0.3, 1, 0.1], [1, 1.6, 0.4], [2, 1.8, 0.2]], "bevel_depth=0.2, bevel_resolution=2"), volume: false },
   { name: 'loft.bridge', input: empty,
     ours: () => M.loft([0, 1, 2.2].map((y, k) => Array.from({ length: 6 }, (_, i) => [Math.cos(i / 6 * Math.PI * 2) * (1 - 0.2 * k), y, -Math.sin(i / 6 * Math.PI * 2) * (1 - 0.2 * k)]))),
     blender: `
@@ -244,6 +247,9 @@ const booleans = [
   bool('coplanar.touching', cube, () => M.box({ size: 2 }).translate(2, 0.5, 0), 'union'),
   bool('sphere-sphere', () => M.icoSphere({ subdivisions: 2 }), () => M.icoSphere({ subdivisions: 2, radius: 0.8 }).translate(0.7, 0.3, 0.2), 'difference'),
   bool('open-box-sphere', () => cube().select({ normal: [0, 1, 0] }).deleteSel(), () => M.uvSphere({ radius: 0.9, segments: 12, rings: 6 }).translate(0, 1, 0), 'difference', { volume: false, py: ', use_hole_tolerant=True' }),
+  bool('sheet-cube', () => M.grid({ size: 3, segments: 3 }).translate(0, 0.2, 0), () => M.box({ size: 1.4 }).rotateY(0.4), 'difference', { volume: false, py: ', use_hole_tolerant=True' }),
+  bool('sheet&cube', () => M.grid({ size: 3, segments: 3 }).translate(0, 0.2, 0), () => M.box({ size: 1.4 }).rotateY(0.4), 'intersect', { volume: false, py: ', use_hole_tolerant=True' }),
+  bool('cube-hemisphere', cube, () => M.uvSphere({ radius: 1.2, segments: 12, rings: 6 }).translate(0, 1.1, 0).select((f) => f.center().y > 1.15).deleteSel(), 'difference', { py: ', use_hole_tolerant=True' }),
 ];
 
 export default [...primitives, ...editOps, ...modifiers, ...curves, ...booleans];
