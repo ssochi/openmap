@@ -10,6 +10,10 @@
 //      (1 segment), a triangle fan (terminal edge) or a subdivided patch (the "grid fill"/ADJ
 //      pattern, with the exact cube-corner special case),
 //   5. the original faces are rebuilt through the new boundary/profile verts.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Parts of this file are a JavaScript re-implementation that follows the algorithms of Blender
+// (https://www.blender.org, Copyright Blender Authors, GPL-2.0-or-later).
 import { Vector3 } from 'three';
 import { PolyMesh, mixVerts } from '../PolyMesh.js';
 

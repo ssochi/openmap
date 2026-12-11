@@ -7,6 +7,10 @@
 // Vert or a position [x, y, z] (the nearest vertex is used). New vertices are made with mixVerts
 // so every vertex attribute is interpolated; new faces with face.like so material / smoothing /
 // colour / selection / tags carry over; face UVs are interpolated.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Parts of this file are a JavaScript re-implementation that follows the algorithms of Blender
+// (https://www.blender.org, Copyright Blender Authors, GPL-2.0-or-later).
 import { Quaternion, Vector3 } from 'three';
 import { PolyMesh, edgeKey, mixVerts } from '../PolyMesh.js';
 import { axisVector, vec3 } from '../math.js';

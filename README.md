@@ -108,3 +108,11 @@ defineAsset('prop.pillar', {
 - [ ] 瀑布、悬崖素材拼接、桥
 - [x] 建模库对齐 Blender：多段倒角、拓扑工具、变形修改器、减面 / 重构网格、Skin、UV、glTF 导入导出
 - [ ] 地形分块 LOD（更大的地图）
+
+## 许可证
+
+本项目以 **GPL-3.0-or-later** 发布，全文见 [LICENSE](LICENSE)。
+
+建模库中的倒角（`src/modeler/ops/bevel.js`）和部分拓扑工具（`src/modeler/ops/topology.js` 里的有限溶解、三角转四边）
+是参照 [Blender](https://www.blender.org)（Blender Authors，GPL-2.0-or-later）的算法用 JavaScript 重新实现的，
+因此整个项目采用与之兼容的 GPL。依赖的 three.js 为 MIT 许可。
