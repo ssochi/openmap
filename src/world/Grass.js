@@ -1,0 +1,249 @@
+// Wind-swept grass: instanced blades streamed in tiles around the camera.
+import {
+  BufferAttribute, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere, Vector3,
+} from 'three';
+import { ramps, windUniforms } from '../render/materials.js';
+import { Noise, rng } from '../modeler/math.js';
+import { GROUND_GLSL } from './terrainMaterial.js';
+
+export const GRASS_DEFAULTS = {
+  density: 16, // blades per square metre at full coverage
+  height: 0.46, // average blade height (m)
+  width: 0.085, // blade base width (m)
+  distance: 110, // draw distance (m)
+  tile: 22, // tile size (m)
+  tip: '#d3e37a', // tip colour (blended over the ground colour)
+  tipBlend: 0.6,
+  rootDarken: 0.74,
+  bend: 0.4,
+};
+
+const GRASS_PARS_VERT = /* glsl */ `
+attribute vec3 iPos;
+attribute vec4 iData; // yaw, height, width, random
+uniform float uTime, uWindStrength, uGrassFar, uGrassBend;
+uniform vec2 uWindDir;
+varying float vBladeT;
+varying vec2 vRootXZ;
+varying float vGust;
+`;
+
+const GRASS_BEGIN_VERT = /* glsl */ `
+vec3 transformed;
+{
+  float t = position.y;
+  float rnd = iData.w;
+  float dist = distance(iPos.xz, cameraPosition.xz);
+  float fade = 1.0 - smoothstep(uGrassFar * 0.72, uGrassFar, dist);
+  float h = iData.y * fade;
+  // Blades widen with distance so thinning them out is not noticeable.
+  float w = iData.z * (1.0 + dist / uGrassFar * 2.2);
+  vec2 side = vec2(cos(iData.x), sin(iData.x));
+  vec2 fwd = vec2(-side.y, side.x);
+
+  // Rolling gusts: a slow travelling wave plus flutter.
+  float ph = dot(iPos.xz, uWindDir) * 0.19;
+  float cross_ = dot(iPos.xz, vec2(-uWindDir.y, uWindDir.x)) * 0.07;
+  float gust = sin(uTime * 1.5 - ph + sin(cross_ + uTime * 0.3) * 1.7) * 0.5 + 0.5;
+  gust = gust * gust;
+  float flutter = sin(uTime * 5.3 + rnd * 40.0 + iPos.x * 0.9) * 0.12;
+  vec2 lean = fwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.18 + gust * 0.75 + flutter) * uWindStrength;
+  float bend = t * t;
+  vec2 off = lean * bend * h;
+  float drop = dot(off, off) / max(h, 0.001) * 0.45;
+  vec3 p = iPos;
+  p.xz += side * position.x * w + off;
+  p.y += t * h - drop * t;
+  transformed = p;
+  vBladeT = t;
+  vRootXZ = iPos.xz;
+  vGust = gust;
+}
+`;
+
+const GRASS_PARS_FRAG = /* glsl */ `
+${GROUND_GLSL}
+uniform vec3 uGrassTip;
+uniform float uTipBlend, uRootDarken;
+varying float vBladeT;
+varying vec2 vRootXZ;
+varying float vGust;
+`;
+
+const GRASS_COLOR_FRAG = /* glsl */ `
+{
+  vec3 base = omGrassColor(vRootXZ);
+  vec3 tip = mix(base, uGrassTip, uTipBlend);
+  vec3 c = mix(base * uRootDarken, tip, smoothstep(0.0, 1.0, vBladeT));
+  // Gust fronts catch the light.
+  c += vGust * vBladeT * 0.07;
+  diffuseColor.rgb = c;
+}
+`;
+
+function bladeGeometry() {
+  // Tapered strip: 3 quads-ish, pointed tip. x = half-width factor, y = 0..1 along the blade.
+  const rows = [[0, 1], [0.34, 0.86], [0.68, 0.55]];
+  const pos = [];
+  for (const [y, w] of rows) pos.push(-0.5 * w, y, 0, 0.5 * w, y, 0);
+  pos.push(0, 1, 0);
+  const index = [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 6];
+  return { position: new Float32Array(pos), index };
+}
+
+export class Grass {
+  /**
+   * @param terrain  Terrain
+   * @param options  see GRASS_DEFAULTS
+   * @param hooks    { groundUniforms, isWet(x, z) }
+   */
+  constructor(terrain, options, hooks) {
+    this.terrain = terrain;
+    this.o = { ...GRASS_DEFAULTS, ...options };
+    this.hooks = hooks;
+    this.tiles = new Map();
+    this.object = new Group();
+    this.object.name = 'grass';
+    this.noise = new Noise(`grass:${terrain.seed}`);
+    this.blade = bladeGeometry();
+    this.uniforms = {
+      uGrassFar: { value: this.o.distance },
+      uGrassBend: { value: this.o.bend },
+      uGrassTip: { value: new Color(this.o.tip) },
+      uTipBlend: { value: this.o.tipBlend },
+      uRootDarken: { value: this.o.rootDarken },
+    };
+    this.material = this._material();
+    this.pending = 0;
+    this._cam = new Vector3();
+  }
+
+  _material() {
+    const mat = new MeshToonMaterial({ color: 0xffffff, gradientMap: ramps().soft, side: DoubleSide });
+    const g = this.hooks.groundUniforms;
+    mat.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, windUniforms, this.uniforms, {
+        uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry,
+      });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\n${GRASS_PARS_VERT}`)
+        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
+        .replace('#include <begin_vertex>', GRASS_BEGIN_VERT);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${GRASS_PARS_FRAG}`)
+        .replace('#include <color_fragment>', GRASS_COLOR_FRAG)
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
+    };
+    mat.customProgramCacheKey = () => 'om-grass';
+    return mat;
+  }
+
+  _buildTile(tx, tz) {
+    const { terrain, o } = this;
+    const size = o.tile;
+    const x0 = tx * size, z0 = tz * size;
+    const perSide = Math.ceil(size * Math.sqrt(o.density));
+    const step = size / perSide;
+    const r = rng(`grass:${terrain.seed}:${tx}:${tz}`);
+    const pos = [], data = [];
+    let minY = Infinity, maxY = -Infinity;
+    for (let j = 0; j < perSide; j++) {
+      for (let i = 0; i < perSide; i++) {
+        const x = x0 + (i + r()) * step, z = z0 + (j + r()) * step;
+        const keep = r(), yaw = r() * Math.PI * 2, rh = r(), rw = r(), rr = r();
+        if (!terrain.inBounds(x, z, 0.5)) continue;
+        const g = terrain.grassAt(x, z);
+        if (g <= 0.02 || keep > g) continue;
+        if (this.hooks.isWet && this.hooks.isWet(x, z)) continue;
+        const y = terrain.heightAt(x, z);
+        // Patches of taller and shorter grass.
+        const patch = 0.75 + 0.6 * (this.noise.fbm(x * 0.06, z * 0.06, 0, { octaves: 2 }) * 0.5 + 0.5);
+        const h = o.height * patch * (0.65 + rh * 0.7) * Math.min(1, 0.4 + g);
+        pos.push(x, y - 0.02, z);
+        data.push(yaw, h, o.width * (0.75 + rw * 0.6), rr);
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+    const count = pos.length / 3;
+    if (count === 0) return { mesh: null, count: 0 };
+    // Shuffle so drawing only the first N instances thins the tile evenly (LOD).
+    for (let i = count - 1; i > 0; i--) {
+      const j = Math.floor(r() * (i + 1));
+      for (let c = 0; c < 3; c++) { const t = pos[i * 3 + c]; pos[i * 3 + c] = pos[j * 3 + c]; pos[j * 3 + c] = t; }
+      for (let c = 0; c < 4; c++) { const t = data[i * 4 + c]; data[i * 4 + c] = data[j * 4 + c]; data[j * 4 + c] = t; }
+    }
+    const geo = new InstancedBufferGeometry();
+    geo.setAttribute('position', new BufferAttribute(this.blade.position, 3));
+    geo.setIndex(this.blade.index);
+    geo.setAttribute('iPos', new InstancedBufferAttribute(new Float32Array(pos), 3));
+    geo.setAttribute('iData', new InstancedBufferAttribute(new Float32Array(data), 4));
+    geo.instanceCount = count;
+    const center = new Vector3(x0 + size / 2, (minY + maxY) / 2, z0 + size / 2);
+    geo.boundingSphere = new Sphere(center, Math.hypot(size * 0.71, (maxY - minY) / 2 + 1.5));
+    const mesh = new Mesh(geo, this.material);
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.frustumCulled = true;
+    return { mesh, count, center };
+  }
+
+  /**
+   * Stream tiles around the camera. budget = max tiles built per call
+   * (Infinity for stills). Returns the number of tiles still missing.
+   */
+  update(camera, budget = 2) {
+    const { o } = this;
+    const cam = this._cam.copy(camera.position);
+    const groundY = this.terrain.heightAt(cam.x, cam.z);
+    // High above the ground the grass is not visible: shrink the radius.
+    const alt = Math.max(0, cam.y - groundY);
+    const reach = Math.sqrt(Math.max(0, o.distance * o.distance - alt * alt));
+    const size = o.tile;
+    const needed = new Set();
+    const missing = [];
+    if (reach > 0) {
+      const t0x = Math.floor((cam.x - reach) / size), t1x = Math.floor((cam.x + reach) / size);
+      const t0z = Math.floor((cam.z - reach) / size), t1z = Math.floor((cam.z + reach) / size);
+      for (let tz = t0z; tz <= t1z; tz++) {
+        for (let tx = t0x; tx <= t1x; tx++) {
+          const cx = (tx + 0.5) * size, cz = (tz + 0.5) * size;
+          const d = Math.hypot(cx - cam.x, cz - cam.z);
+          if (d > reach + size * 0.71) continue;
+          if (!this.terrain.inBounds(cx, cz, -size)) continue;
+          const key = `${tx},${tz}`;
+          needed.add(key);
+          const tile = this.tiles.get(key);
+          if (!tile) missing.push({ key, tx, tz, d });
+          else if (tile.mesh) {
+            // Thin out far tiles.
+            const lod = d < o.distance * 0.3 ? 1 : Math.max(0.28, 1 - ((d - o.distance * 0.3) / (o.distance * 0.7)) * 0.72);
+            tile.mesh.geometry.instanceCount = Math.max(1, Math.floor(tile.count * lod));
+          }
+        }
+      }
+    }
+    missing.sort((a, b) => a.d - b.d);
+    let built = 0;
+    for (const m of missing) {
+      if (built >= budget) break;
+      const tile = this._buildTile(m.tx, m.tz);
+      this.tiles.set(m.key, tile);
+      if (tile.mesh) this.object.add(tile.mesh);
+      built++;
+    }
+    for (const [key, tile] of this.tiles) {
+      if (needed.has(key)) continue;
+      if (tile.mesh) { this.object.remove(tile.mesh); tile.mesh.geometry.dispose(); }
+      this.tiles.delete(key);
+    }
+    this.pending = missing.length - built;
+    return this.pending;
+  }
+
+  bladeCount() {
+    let n = 0;
+    for (const t of this.tiles.values()) if (t.mesh) n += t.mesh.geometry.instanceCount;
+    return n;
+  }
+}

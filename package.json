@@ -1,0 +1,31 @@
+{
+  "name": "openmap",
+  "version": "1.0.0",
+  "description": "Zelda-style map building toolkit for agents, powered by three.js",
+  "main": "src/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test tests/*.test.js",
+    "shot": "node tools/shot.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ssochi/openmap.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "bugs": {
+    "url": "https://github.com/ssochi/openmap/issues"
+  },
+  "homepage": "https://github.com/ssochi/openmap#readme",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.2"
+  },
+  "type": "module",
+  "private": true
+}

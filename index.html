@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>openmap viewer</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe0f2; font: 13px/1.4 system-ui, sans-serif; }
+      canvas { display: block; }
+      #hud { position: fixed; left: 12px; top: 10px; color: #123; background: rgba(255,255,255,.72); padding: 8px 12px; border-radius: 8px; max-width: 420px; }
+      #hud b { font-size: 14px; }
+      #hud a { color: #0a5; margin-right: 8px; }
+      #err { position: fixed; left: 12px; bottom: 10px; color: #b00; background: rgba(255,255,255,.85); padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; display: none; }
+      .shot #hud { display: none; }
+    </style>
+  </head>
+  <body>
+    <div id="hud"></div>
+    <div id="err"></div>
+    <script type="module" src="/src/viewer/main.js"></script>
+  </body>
+</html>

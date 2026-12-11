@@ -1,0 +1,52 @@
+// Map mode of the viewer: runs a map script from maps/ and shows the world.
+import { WorldMap } from '../world/WorldMap.js';
+
+const maps = import.meta.glob('../../maps/*.js');
+
+export async function showMap(ctx, name) {
+  const loader = maps[`../../maps/${name}.js`];
+  if (!loader) throw new Error(`No map "${name}". Available: ${Object.keys(maps).map((k) => k.split('/').pop().replace('.js', '')).join(', ')}`);
+  const mod = await loader();
+  const { scene, camera, controls, params, hud } = ctx;
+  const t0 = performance.now();
+  const map = new WorldMap(mod.config || {});
+  await mod.default(map);
+  if (params.has('preset')) map.environment({ preset: params.get('preset') });
+  const top = params.get('view') === 'top';
+  if (top) map.grass(false).environment({ fogNear: 1e5, fogFar: 2e5, shadowRange: map.size * 0.75 });
+  if (params.has('shadow')) map.environment({ shadowRange: Number(params.get('shadow')) });
+  const t1 = performance.now();
+  const world = map.build(scene);
+  const t2 = performance.now();
+
+  const size = map.size;
+  const { max } = map.terrain.minMax();
+  if (top) {
+    // Near-orthographic bird's-eye view of the whole map (north = -Z = up).
+    camera.fov = 20;
+    camera.far = size * 12;
+    const dist = (size * 0.56) / Math.tan((camera.fov * Math.PI) / 360);
+    camera.position.set(0, dist, 0.01);
+    controls.target.set(0, 0, 0);
+    controls.maxPolarAngle = Math.PI;
+  } else if (map.viewOptions) {
+    camera.position.set(...map.viewOptions.position);
+    controls.target.set(...map.viewOptions.target);
+  } else {
+    camera.position.set(size * 0.1, max + size * 0.12, size * 0.5);
+    controls.target.set(0, 0, 0);
+  }
+  camera.far = Math.max(camera.far, size * 8);
+  camera.updateProjectionMatrix();
+  controls.maxDistance = size * 6;
+
+  let settled = false;
+  ctx.update = (dt) => {
+    if (params.has('shot') && !settled) { world.settle(camera); settled = true; } else world.update(camera, dt);
+  };
+  ctx.env = null; // the world drives the environment itself
+  ctx.ready = () => !world.grass || world.grass.pending === 0;
+  window.__world = world;
+  window.__info = { ...world.info, buildMs: { script: Math.round(t1 - t0), scene: Math.round(t2 - t1) } };
+  hud.innerHTML = `<b>map: ${name}</b> &middot; ${size} m &middot; ${world.info.instances} objects<br/>drag to orbit &middot; wheel to zoom &middot; right-drag to pan`;
+}
