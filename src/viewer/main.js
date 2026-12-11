@@ -76,7 +76,9 @@ function showGallery(items, title) {
   const entries = items.map((item) => {
     const obj = polyToObject(item.mesh);
     box.setFromObject(obj);
-    return { obj, text: label(item.label), size: box.getSize(new Vector3()) };
+    const text = label(item.label);
+    text.visible = params.get('labels') !== '0';
+    return { obj, text, size: box.getSize(new Vector3()) };
   });
   const widths = entries.map((e) => Math.max(e.size.x, e.size.z)).sort((a, b) => a - b);
   const labelH = Math.min(Math.max(widths[widths.length >> 1] * 0.17, 0.05), 0.8);
@@ -107,7 +109,8 @@ function showGallery(items, title) {
   camera.fov = Number(params.get('fov') || 30);
   camera.updateProjectionMatrix();
   const tanH = Math.tan((camera.fov * Math.PI) / 360);
-  let dist = Math.max((size.x + 2) / (2 * tanH * camera.aspect), (size.y + size.z * 0.5 + 2) / (2 * tanH)) * 1.08 + size.z / 2;
+  const margin = Math.min(2, Math.max(size.x, size.y, size.z) * 0.12 + 0.1);
+  let dist = Math.max((size.x + margin) / (2 * tanH * camera.aspect), (size.y + size.z * 0.5 + margin) / (2 * tanH)) * 1.08 + size.z / 2;
   const pitch = rows > 1 ? 0.6 : 0.3;
   if (rows > 1) dist *= 0.68;
   camera.position.set(center.x + dist * 0.12, center.y + dist * pitch, center.z + dist);
@@ -127,10 +130,13 @@ async function start() {
     showGallery(await mod.default(), `example: ${params.get('example')}`);
   } else {
     const prefix = params.get('gallery') || '';
-    const seeds = Number(params.get('n') || 3);
+    // ?n=3 shows seeds 1..3; ?seeds=4,9 shows exactly those seeds.
+    const seeds = params.has('seeds')
+      ? params.get('seeds').split(',').map(Number)
+      : Array.from({ length: Number(params.get('n') || 3) }, (_, i) => i + 1);
     const items = [];
     for (const a of listAssets(prefix)) {
-      for (let s = 1; s <= seeds; s++) items.push({ label: `${a.name} #${s}`, mesh: buildAsset(a.name, { seed: s }) });
+      for (const s of seeds) items.push({ label: `${a.name} #${s}`, mesh: buildAsset(a.name, { seed: s }) });
     }
     showGallery(items, `assets: ${prefix || 'all'}`);
     hud.innerHTML += '<br/>' + [...new Set(listAssets().map((a) => a.category))].map((c) => `<a href="?gallery=${c}">${c}</a>`).join('');

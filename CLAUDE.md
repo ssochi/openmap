@@ -10,9 +10,14 @@ automatically: you (the agent) write a short map script, look at screenshots, an
    Each shot takes ~5 s and prints `map.describe()` (height range, water bodies, instance counts).
 3. Open the PNGs with the Read tool, judge the result, adjust, repeat.
    Start with `view=top` for layout, then eye-level shots (camera ~1.7 m above `terrain.heightAt`).
+   Re-render to a new file name each time (an image viewer may cache by path).
+
+Typical script order: sculpt terrain -> water (`sea`, `lake`, `river`) -> paths -> biome recipes
+(`map.forest / meadow / shore / rocks`) -> detail with `map.scatter` rules and hand-placed `map.place` landmarks.
 
 New assets: add a `defineAsset(...)` generator under `src/assets/` using the modeler (`docs/modeler.md`),
-import it from `src/assets/index.js`, and inspect it with `node tools/shot.mjs out/x.png "?gallery=<prefix>&n=3"`.
+import it from `src/assets/index.js`, and inspect it with `node tools/shot.mjs out/x.png "?gallery=<prefix>&n=3"` (`&seeds=4,9`, `&labels=0`, `&cam=`/`&look=` for close-ups).
+After adding or changing assets, regenerate the catalogue: `node tools/assets.mjs --md > docs/assets.md`.
 
 ## Layout
 

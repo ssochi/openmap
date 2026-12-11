@@ -31,7 +31,7 @@ node tools/assets.mjs            # 列出全部素材、参数、面数
 | --- | --- | --- | --- |
 | 建模库 | `src/modeler` | 用 JS 复刻 Blender 的建模流程：n 边形网格、挤出 / 内插 / 倒角、细分曲面、镜像、阵列、实体化、置换、布尔、曲线扫掠 / 车削、散布实例化、顶点色与法线编辑 | [docs/modeler.md](docs/modeler.md) |
 | 素材库 | `src/assets` | 基于建模库的参数化、带种子的素材生成器（树、灌木、花草、蘑菇、岩石、倒木…） | [docs/assets.md](docs/assets.md) |
-| 世界工具 | `src/world` | 地形雕刻与绘制、湖泊 / 海洋、风吹草地、规则化散布、环境光照 | [docs/world.md](docs/world.md) |
+| 世界工具 | `src/world` | 地形雕刻与绘制、湖泊 / 河流 / 海洋、风吹草地、规则化散布、生态配方、环境光照 | [docs/world.md](docs/world.md) |
 
 渲染统一走 `src/render`：两段式卡通光照、顶点色、风动顶点着色、程序化天空与雾。
 
@@ -45,9 +45,17 @@ export default function build(map) {
   map.terrain.fill(5).noise({ amplitude: 8, scale: 180 }).island({ margin: 60, depth: 6 });
   map.sea(0);
   map.lake({ x: 0, z: 0, radius: 35, depth: 4 });
-  map.scatter('tree.oak', { density: 0.01, spacing: 6, grass: true, cluster: { scale: 60 } });
-  map.scatter(['flower.daisy', 'flower.poppy'], { density: 0.05, grass: true, cluster: { scale: 25, threshold: 0.6 } });
-  map.scatter('reed.cattail', { density: 0.4, nearWater: [0, 1.5], avoidWater: false });
+  map.river({ points: [[-120, -90], [-60, -50], [-20, -15]], width: 5 });      // 从高处流进湖里
+
+  // 生态配方：一行铺一片
+  map.forest({ area: { x: -90, z: 40, radius: 60, noise: { scale: 30, amount: 0.7 } }, kind: 'mixed' });
+  map.meadow({ area: { x: 60, z: 30, radius: 80 } });
+  map.shore();                                                                  // 芦苇、睡莲、岸边碎石
+  map.rocks({ density: 0.5 });
+
+  // 细节：规则化散布 / 单个摆放
+  map.scatter('tree.oak', { density: 0.001, spacing: 16, grass: true, slope: [0, 20] });
+  map.place('rock.arch', { x: 40, z: -80, rotation: 0.6 });
 }
 ```
 
@@ -76,10 +84,26 @@ defineAsset('prop.pillar', {
 
 在 `src/assets/index.js` 里 import 一下，就能 `map.scatter('prop.pillar', …)`，也能在 `?gallery=prop` 里看到。
 
+## 素材一览（第一步）
+
+| 类别 | 素材 |
+| --- | --- |
+| 树 | `tree.oak` `tree.pine` `tree.birch` `tree.dead` |
+| 灌木 | `bush.round` `bush.berry` `bush.flowering` |
+| 花草 | `flower.daisy` `flower.poppy` `flower.bluebell` `flower.wild` `fern` `grass.tuft` `plant.broadleaf` `mushroom.red` `mushroom.brown` |
+| 水边 | `reed.cattail` `lily.pad` |
+| 岩石 | `rock.boulder` `rock.mossy` `rock.small` `rock.slab` `rock.spire` `rock.cliff` `rock.arch` |
+| 林地小物 | `log.fallen` `stump` `branch.twigs` |
+
+每个素材都是「参数 + 种子」驱动的：`buildAsset('tree.oak', { seed: 3, height: 12, leaves: [...] })`，
+换种子得到不同个体，换参数得到不同品种。完整参数表见 [docs/assets.md](docs/assets.md)（由 `node tools/assets.mjs --md` 生成），
+也可以 `node tools/export.mjs tree.oak` 导出 OBJ（`out/tree.oak.obj`）到 Blender 里查看。
+
 ## 路线图
 
 - [x] 建模库（JS 版 Blender 建模能力）
-- [x] 第一步：地形、植物、草地、湖泊
-- [ ] 河流（带流向的水面）、瀑布、悬崖素材拼接
+- [x] 第一步：地形、湖泊 / 河流 / 海、草地、树木花草、岩石，以及生态配方
 - [ ] 第二步：废墟、村庄、城市（建筑构件库 + 布局工具）
-- [ ] 地形分块 LOD、导出 glTF
+- [ ] 瀑布、悬崖素材拼接、桥
+- [ ] 建模库：多段倒角、减面（decimate）、glTF 导出
+- [ ] 地形分块 LOD（更大的地图）

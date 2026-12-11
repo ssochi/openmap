@@ -17,6 +17,7 @@ import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeom
 import { spline } from '../modeler/curves.js';
 import { Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
+import * as features from './features.js';
 
 export class WorldMap {
   /**
@@ -267,6 +268,20 @@ export class WorldMap {
   scatter(names, opts) {
     return this.scatterer.scatter(names, opts);
   }
+
+  // ---------------------------------------------------------------- recipes
+
+  /** Woodland with undergrowth: forest({ area, kind: 'oak'|'birch'|'pine'|'mixed'|'dead', density, undergrowth, floor, seed }). */
+  forest(opts) { return features.forest(this, opts); }
+
+  /** Flower meadow: meadow({ area, flowers, density, tufts, seed }). */
+  meadow(opts) { return features.meadow(this, opts); }
+
+  /** Reeds, lily pads and bank stones along lakes and rivers: shore({ area, reeds, lilies, stones, seed }). */
+  shore(opts) { return features.shore(this, opts); }
+
+  /** Boulder field: rocks({ area, density, big, kinds, seed }). */
+  rocks(opts) { return features.rocks(this, opts); }
 
   // ---------------------------------------------------------------- settings
 

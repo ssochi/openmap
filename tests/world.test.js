@@ -131,3 +131,32 @@ test('place aligns and sinks', () => {
   assert.equal(map.scatterer.isFree(10, 10, 0.5), false);
   assert.equal(map.scatterer.isFree(40, 40, 0.5), true);
 });
+
+test('recipes populate their area deterministically', () => {
+  const make = () => {
+    const map = new WorldMap({ size: 300, seed: 3 });
+    map.terrain.fill(4);
+    map.terrain.noise({ amplitude: 2, scale: 80, seed: 1 });
+    map.lake({ x: 60, z: 60, radius: 30, depth: 3 });
+    const area = { x: -70, z: -70, radius: 50 };
+    return {
+      map,
+      forest: map.forest({ area, kind: 'mixed', seed: 1 }),
+      meadow: map.meadow({ area: { x: 60, z: -60, radius: 40 }, seed: 1 }),
+      shore: map.shore({ seed: 1 }),
+      rocks: map.rocks({ area: { x: -60, z: 70, radius: 40 }, density: 3, seed: 1 }),
+    };
+  };
+  const a = make(), b = make();
+  assert.ok(a.forest.trees > 40, `trees ${a.forest.trees}`);
+  assert.ok(a.forest.ferns > 0 && a.forest.bushes > 0);
+  assert.ok(Object.values(a.meadow).reduce((s, n) => s + n, 0) > 100);
+  assert.ok(a.shore.reeds > 10, `reeds ${a.shore.reeds}`);
+  assert.ok(Object.values(a.rocks).reduce((s, n) => s + n, 0) > 10);
+  assert.deepEqual(a.map.scatterer.counts(), b.map.scatterer.counts());
+  // Trees stay inside the brush and out of the water.
+  for (const inst of a.map.scatterer.instances.filter((i) => i.name.startsWith('tree.'))) {
+    assert.ok(Math.hypot(inst.x + 70, inst.z + 70) <= 51);
+    assert.equal(a.map.waterLevelAt(inst.x, inst.z), -Infinity);
+  }
+});

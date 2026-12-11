@@ -15,6 +15,7 @@ const polyCache = new Map();
 const partsCache = new Map();
 
 export function defineAsset(name, def) {
+  if (def.params && 'seed' in def.params) throw new Error(`Asset "${name}": "seed" is reserved (it selects the variant) and cannot be a param name`);
   registry.set(name, { name, category: name.split('.')[0], params: {}, description: '', radius: 0.5, ...def });
 }
 

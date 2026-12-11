@@ -120,6 +120,20 @@ map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
 `scatter` 返回实际放置的数量。所有实例通过 GPU instancing 绘制，并按素材类别设定可见距离（树很远，花草较近）。
 可用素材见 [`docs/assets.md`](./assets.md)，或在浏览器里打开 `?gallery=` 浏览。
 
+## 生态配方
+
+配方是对 `scatter` / `paint` 的封装：一行代码铺出一整片有层次的生态（乔木 + 灌木 + 林下植物 + 朽木…），
+比例和生长规则已经调好。先用配方铺大面，再用 `scatter` / `place` 补细节。
+
+| 方法 | 说明 |
+| --- | --- |
+| `map.forest({ area, kind, density: 1, undergrowth: 1, floor: 0, scale, slope, seed, rules })` | 树林。`kind`: `'oak' \| 'birch' \| 'pine' \| 'mixed' \| 'dead'`；`undergrowth` 控制灌木、蕨、蘑菇、树桩、倒木的多少；`floor > 0` 在林下涂一层泥土；`rules` 是追加给乔木的散布规则（如 `{ height: [20, 70] }`） |
+| `map.meadow({ area, flowers, density: 1, tufts: 1, slope, seed, rules })` | 花甸：成片的野花（每种花各自成簇）+ 高草丛 |
+| `map.shore({ area, reeds: 1, lilies: 1, stones: 1, seed })` | 水岸：岸线芦苇、浅水睡莲、岸边碎石。缺省作用于全图所有淡水岸 |
+| `map.rocks({ area, density: 1, big: 1, kinds, slope, seed, rules })` | 乱石：成堆的巨石 / 石板 / 苔石 + 碎石 |
+
+`density` 等都是相对倍数；每个配方返回各类素材的放置数量（如 `{ trees, bushes, ferns, … }`）。区域用带 `noise` 的画刷（`{ x, z, radius, noise: { scale, amount, seed } }`）可以得到自然的林缘。
+
 ## 草地
 
 草是围绕相机按区块流式生成的实例化草叶，带风浪动画，根部颜色与地面一致。
@@ -147,7 +161,7 @@ map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机
 | 截图 | `node tools/shot.mjs out/a.png "?map=<name>&cam=x,y,z&look=x,y,z&fov=55"` |
 | 俯视全图 | `"?map=<name>&view=top"`（上北下南，自动关闭雾和草） |
 | 其它参数 | `preset=sunset`、`time=3.5`（风的相位）、`shadow=300`（阴影范围）、`--size 1920x1080` |
-| 素材画廊 | `"?gallery=tree&n=3"`（名称前缀 + 每个素材的种子数） |
+| 素材画廊 | `"?gallery=tree&n=3"`（名称前缀 + 每个素材的种子数；`seeds=4,9` 指定种子，`labels=0` 隐藏标签） |
 
 `tools/shot.mjs` 会在每张图后打印 `map.describe()` 的结果（高度范围、水体、各素材数量、构建耗时），可用来自检。
 一次调用可以传多组 `<输出文件> "<查询串>"`。

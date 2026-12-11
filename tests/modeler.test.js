@@ -187,3 +187,22 @@ test('convex hull', () => {
   const cube = M.convexHull([[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1], [0, 0, 0]]);
   near(cube.volume(), 8);
 });
+
+test('bevel stays bounded on near-straight corners', () => {
+  // Pentagonal prism: the cap corner A is almost straight, and the side face below A-B leans
+  // out so far that A-B is under the bevel angle while the neighbouring cap edge is not.
+  const top = [[-1, 1, -1], [1, 1, -1], [1, 1, 1], [0, 1, 1.02], [-1, 1, 1]];
+  const bottom = [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [0, -1, 8], [-1, -1, 8]];
+  const faces = [[4, 3, 2, 1, 0], [5, 6, 7, 8, 9]];
+  for (let k = 0; k < 5; k++) { const n = (k + 1) % 5; faces.push([k, n, n + 5, k + 5]); }
+  const m = M.PolyMesh.fromData([...top, ...bottom], faces);
+  assert.ok(m.volume() > 0);
+  m.bevel({ width: 0.15, angle: 30 });
+  const b = m.bounds();
+  assert.ok(b.min.x > -1.2 && b.max.x < 1.2 && b.max.y < 1.2 && b.min.z > -1.2, `no spikes: ${JSON.stringify(b)}`);
+});
+
+test('"seed" is reserved in asset params', async () => {
+  const { defineAsset } = await import('../src/assets/registry.js');
+  assert.throws(() => defineAsset('test.bad', { params: { seed: 1 }, build: () => M.box() }), /reserved/);
+});

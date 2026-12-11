@@ -344,6 +344,11 @@ P.bevel = function bevel(opts = {}) {
         else {
           pos.addScaledVector(pPrev, (wPrev - c * wNext) / det);
           pos.addScaledVector(pNext, (wNext - c * wPrev) / det);
+          // Near-straight corners (and edges shorter than the bevel) would shoot the corner far
+          // away; keep the slide within half of the shorter adjacent edge.
+          const limit = Math.min(4 * width, 0.5 * Math.min(v.p.distanceTo(prev.p), v.p.distanceTo(next.p)));
+          const moved = pos.distanceTo(v.p);
+          if (moved > limit) pos.sub(v.p).multiplyScalar(limit / moved).add(v.p);
         }
       }
       const corner = { f, i, v, pos, moved: !!(wPrev || wNext), parent: null, out: null };

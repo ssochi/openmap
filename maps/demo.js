@@ -1,4 +1,5 @@
-// Demo map: a lake valley below a mountain, with meadows and mixed woods.
+// Demo map: a lake valley below a snow-capped mountain, with a stream,
+// meadows, mixed woods and a rocky mesa. 512 m square island.
 export const config = { size: 512, seed: 11 };
 
 export default function build(map) {
@@ -19,7 +20,7 @@ export default function build(map) {
   map.sea(0);
   map.lake({ x: 10, z: 40, radius: 52, depth: 5, irregularity: 0.35, seed: 1 });
   map.lake({ x: -120, z: 110, radius: 20, depth: 2.2, seed: 2 });
-  // A stream from the mountain's foot down into the big lake, and the lake's outflow to the sea.
+  // A stream from the mountain's foot into the big lake, and the lake's outflow to the sea.
   map.river({ points: [[-95, -75], [-60, -50], [-55, -15], [-25, 5], [-5, 30]], width: 5, depth: 1 });
   map.river({ points: [[45, 75], [70, 110], [60, 150], [85, 190], [80, 240]], width: 7, depth: 1.2 });
 
@@ -27,15 +28,24 @@ export default function build(map) {
   t.path({ points: [[-40, 215], [-30, 160], [-75, 120], [-70, 60], [-110, 10], [-90, -40]], width: 3.2 });
 
   // --- woods --------------------------------------------------------------
-  map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
-    density: 0.012, spacing: 6, slope: [0, 24], height: [2, 60], grass: true,
-    cluster: { scale: 70, threshold: 0.52, seed: 1 }, nearWater: [3, Infinity], scale: [0.8, 1.35],
-  });
-  map.scatter('tree.pine', {
-    density: 0.02, spacing: 4.5, slope: [0, 34], height: [22, 75],
-    area: { x: -150, z: -150, radius: 190 }, cluster: { scale: 50, threshold: 0.45, seed: 2 }, scale: [0.8, 1.4],
-  });
-  map.scatter('tree.dead', { count: 6, area: { x: 150, z: -40, radius: 45 }, spacing: 10 });
+  map.forest({ area: { x: -150, z: -150, radius: 195, noise: { scale: 40, amount: 0.6, seed: 2 } }, kind: 'pine', rules: { height: [20, 74], slope: [0, 34] }, seed: 1 });
+  map.forest({ area: { x: -45, z: 135, radius: 62, noise: { scale: 30, amount: 0.7, seed: 3 } }, kind: 'mixed', seed: 2 });
+  map.forest({ area: { x: 105, z: 25, radius: 55, noise: { scale: 30, amount: 0.7, seed: 4 } }, kind: 'oak', seed: 3 });
+  map.forest({ area: { x: -10, z: -75, radius: 42, noise: { scale: 25, amount: 0.7, seed: 5 } }, kind: 'birch', density: 1.2, seed: 4 });
+  // Lone trees dotted over the open fields.
+  map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.3 }], { density: 0.0011, spacing: 16, slope: [0, 20], height: [3, 40], grass: true, nearWater: [4, Infinity], scale: [0.9, 1.45], seed: 9 });
+  map.scatter('tree.dead', { count: 5, area: { x: 150, z: -40, radius: 42 }, spacing: 10 });
+
+  // --- meadows, shores, rocks ----------------------------------------------
+  map.meadow({ area: { x: 10, z: 60, radius: 150 }, seed: 1 });
+  map.meadow({ area: { x: 150, z: 110, radius: 80 }, flowers: ['flower.poppy', 'flower.daisy'], density: 1.4, seed: 2 });
+  map.shore({ seed: 1 });
+  map.rocks({ area: { x: 150, z: -40, radius: 85 }, density: 2.5, seed: 1 });
+  map.rocks({ area: { x: -150, z: -150, radius: 150 }, density: 2, big: 1.3, rules: { height: [30, 95] }, seed: 2 });
+  map.rocks({ density: 0.35, seed: 3 });
+  map.place('rock.arch', { x: 70, z: -105, rotation: 0.6, scale: 1.1, sink: 0.3 });
+  map.place('rock.spire', { x: 142, z: -52, scale: 1.4, seed: 2, sink: 0.3 });
+  map.place('rock.spire', { x: 160, z: -30, scale: 1.0, seed: 4, sink: 0.3 });
 
   map.view({ position: [-70, 34, 150], target: [10, 6, 30] });
 }

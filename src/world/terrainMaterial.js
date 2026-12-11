@@ -72,6 +72,18 @@ varying vec3 vOmPos;
 varying vec3 vOmNormal;
 varying vec2 vOmUv;
 float omEdge(float w, float n, float soft) { return smoothstep(0.5 - soft, 0.5 + soft, w + (n - 0.5) * 0.5); }
+// Cell pattern: x = distance to the nearest cell border (0 on cracks), y = random value per cell.
+vec2 omCells(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  float f1 = 8.0, f2 = 8.0, id = 0.0;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 g = vec2(float(x), float(y));
+    vec2 o = vec2(omHash(i + g), omHash(i + g + 19.19));
+    float d = length(g + o - f);
+    if (d < f1) { f2 = f1; f1 = d; id = omHash(i + g + 7.7); } else if (d < f2) { f2 = d; }
+  }
+  return vec2(f2 - f1, id);
+}
 `;
 
 const TERRAIN_COLOR = /* glsl */ `
@@ -86,7 +98,11 @@ const TERRAIN_COLOR = /* glsl */ `
   // Subtle mottling so large lawns are not flat colour.
   col *= 0.94 + 0.12 * omNoise(wp.xz * 0.35);
 
+  // Dirt: two tones plus scattered pebbly specks.
   vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid));
+  vec2 peb = omCells(wp.xz * 2.3);
+  dirt *= 1.0 - 0.14 * step(0.82, peb.y) * smoothstep(0.0, 0.12, peb.x);
+  dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
   col = mix(col, dirt, omEdge(splat.r, fine, 0.12));
   col = mix(col, uSand * (0.95 + 0.1 * mid), omEdge(splat.g, fine, 0.15));
 
@@ -94,11 +110,22 @@ const TERRAIN_COLOR = /* glsl */ `
   float slope = 1.0 - wn.y;
   float rockW = smoothstep(uRockSlope - 0.035, uRockSlope + 0.035, slope + (mid - 0.5) * 0.1 + (fine - 0.5) * 0.04);
   rockW = max(rockW, omEdge(splat.b, fine, 0.1));
-  float strata = omNoise(vec2(wp.y * 0.55 + omNoise(wp.xz * 0.05) * 6.0, 3.7));
-  float cracks = smoothstep(0.55, 0.75, omFbm(vec2(wp.x + wp.z, wp.y * 2.5) * 0.16));
-  vec3 rock = mix(uRockB, uRockA, smoothstep(0.3, 0.6, strata));
-  rock = mix(rock, uRockB * 0.82, cracks * 0.5);
-  rock = mix(rock, uRockA * 1.08, smoothstep(0.35, 0.05, slope) * 0.5);
+  // Layered strata with crisp ledges, broken into chiselled blocks.
+  float warp = omNoise(wp.xz * 0.045) * 5.0 + omNoise(wp.xz * 0.3) * 0.5;
+  float band = fract(wp.y * 0.16 + warp * 0.22);
+  float strata = smoothstep(0.42, 0.5, band) - smoothstep(0.9, 0.98, band);
+  // Blocks are projected along the cliff face; blend the two projections to hide the seam.
+  float layer = floor(wp.y * 0.16 + warp * 0.22) * 3.1;
+  vec2 bx = omCells(wp.zy * vec2(0.24, 0.5) + layer);
+  vec2 bz = omCells(wp.xy * vec2(0.24, 0.5) + layer + 40.0);
+  float wz = smoothstep(0.3, 0.7, abs(wn.z) / (abs(wn.x) + abs(wn.z) + 1e-4));
+  float tone = mix(bx.y, bz.y, wz);
+  float crack = mix(1.0 - smoothstep(0.0, 0.06, bx.x), 1.0 - smoothstep(0.0, 0.06, bz.x), wz);
+  vec3 rock = mix(uRockB, uRockA, 0.35 + 0.65 * strata);
+  rock *= 0.93 + 0.14 * tone;
+  rock *= 1.0 - 0.2 * crack * smoothstep(0.12, 0.3, slope);
+  rock *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.05, abs(band - 0.46)));  // ledge shadow lines
+  rock = mix(rock, uRockA * 1.1, smoothstep(0.4, 0.08, slope) * 0.55);  // sun-bleached tops
   col = mix(col, rock, rockW);
 
   // Snow: painted or above the snow line, but it slides off very steep faces.

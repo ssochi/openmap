@@ -43,7 +43,7 @@ const pillar = M.cylinder({ radius: 0.5, height: 3, segments: 12, origin: 'base'
 
 | 函数 | 参数（默认值） |
 | --- | --- |
-| `plane({ size: 1 \| [w,d], segments: 1 \| [sx,sz] })` | XZ 平面，朝 +Y，带 UV。别名 `grid` |
+| `plane({ size: 1 \| [w,d], segments: 1 \| [sx,sz] })` | XZ 平面，朝 +Y，带 UV（u 沿 +X，v=1 在 −Z 一侧，镂空贴图的“叶尖”朝 −Z）。别名 `grid` |
 | `box({ size: 1 \| [x,y,z], segments })` | 居中的立方体，可分段 |
 | `circle({ radius, segments: 16, fill: 'ngon' \| 'fan' })` | XZ 平面圆 |
 | `cylinder({ radius, radiusTop, height, segments, rings, caps: 'ngon'\|'fan'\|'none', origin: 'center'\|'base', smooth })` | 圆柱 / 圆台；任一端半径为 0 即圆锥 |
@@ -111,7 +111,7 @@ mesh.remember('roof')                        // 给当前选择集打标签，�
 | `spline(points, samples, { closed })` | 过点的 Catmull-Rom 曲线采样成点列 |
 | `sweep(points, { radius: n \| t=>n, sides, profile, twist, closed, caps, uv })` | 沿路径扫掠截面（曲线倒角 + 锥化）。端点半径为 0 时收成尖 |
 | `lathe(profile [[r,y]…], { segments, angle, screw, turns, caps })` | 绕 Y 轴车削（Screw / Spin）；`r = 0` 的点成为极点。轮廓要**自下而上** |
-| `loft(rings, { closed, caps })` | 多个截面环放样（Bridge Edge Loops） |
+| `loft(rings, { closed, caps })` | 多个截面环放样（Bridge Edge Loops）。面的朝向取决于环的绕向与排列顺序，若发现朝内用 `.flip()` 翻转 |
 
 ## 散布与实例化（几何节点）
 
@@ -178,5 +178,7 @@ defineAsset('rock.boulder', {
 });
 ```
 
-查看：`node tools/shot.mjs out/x.png "?gallery=rock&n=3"`（`gallery` 是名称前缀，`n` 是每个素材展示的种子数）。
+查看：`node tools/shot.mjs out/x.png "?gallery=rock&n=3"`（`gallery` 是名称前缀，`n` 是每个素材展示的种子数；`seeds=4,9` 指定具体种子，`labels=0` 隐藏标签，`cam=`/`look=` 可拉近特写）。
+
+注意：`seed` 是保留字（用来选择变体），不能作为素材的参数名。
 现成的例子见 `examples/modeler.js`、`src/assets/trees.js` 和 `src/assets/parts.js`（`growPath / limb / blob / leafCards`）。
