@@ -11,6 +11,7 @@ automatically: you (the agent) write a short map script, look at screenshots, an
 3. Open the PNGs with the Read tool, judge the result, adjust, repeat.
    Start with `view=top` for layout, then eye-level shots (camera ~1.7 m above `terrain.heightAt`).
    Re-render to a new file name each time (an image viewer may cache by path).
+   Look at more than noon: `&tod=<hours>` (e.g. 7.5, 17.5, 23), `&weather=overcast|misty|storm`, `&particles=fireflies`.
 
 Typical script order: sculpt terrain -> water (`sea`, `lake`, `river`) -> paths -> biome recipes
 (`map.forest / meadow / shore / rocks`) -> detail with `map.scatter` rules and hand-placed `map.place` landmarks.
@@ -24,7 +25,8 @@ After adding or changing assets, regenerate the catalogue: `node tools/assets.mj
 - `src/modeler/` Blender-style modelling library (PolyMesh, operators, modifiers, curves, scatter). Pure JS, runs in Node.
 - `src/assets/` parametric seeded asset generators + registry (`defineAsset`, `buildAsset`, `listAssets`).
 - `src/world/` Terrain, Water, Grass, Scatter and the `WorldMap` façade.
-- `src/render/` toon materials (wind, cut-out textures), sky / sun / fog.
+- `src/render/` shared stylised lighting + material descriptors, cascaded shadows, time of day / weather presets,
+  sky, particles, post-processing (`docs/render.md`, `docs/render-sky.md`, `docs/render-post.md`).
 - `src/viewer/` browser viewer (`?map=`, `?gallery=`, `?example=`). `tools/shot.mjs` drives it headlessly.
 - `maps/` map scripts. `examples/` modeler showcases. `tests/` node:test suites. `docs/` reference (Chinese).
 

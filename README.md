@@ -34,7 +34,9 @@ node tools/parity.mjs            # 把建模算子与真实 Blender（bpy）逐�
 | 素材库 | `src/assets` | 基于建模库的参数化、带种子的素材生成器（树、灌木、花草、蘑菇、岩石、倒木…） | [docs/assets.md](docs/assets.md) |
 | 世界工具 | `src/world` | 地形雕刻与绘制、湖泊 / 河流 / 海洋、风吹草地、规则化散布、生态配方、环境光照 | [docs/world.md](docs/world.md) |
 
-渲染统一走 `src/render`：两段式卡通光照、顶点色、风动顶点着色、程序化天空与雾。
+渲染统一走 `src/render`：一套共享的风格化光照（分段漫反射、彩色阴影、边缘光、透光、点光源）、三级联阴影、
+昼夜循环与天气预设、画笔感积云与云影、高度雾、带倒影 / 泡沫的水面、环境粒子，以及描边 / AO / 泛光 / 体积光 / 调色等后处理。
+文档：[docs/render.md](docs/render.md)、[docs/render-sky.md](docs/render-sky.md)、[docs/render-post.md](docs/render-post.md)。
 
 ## 写一张地图
 

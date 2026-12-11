@@ -40,6 +40,8 @@ export async function showMap(ctx, name) {
     camera.position.set(size * 0.1, max + size * 0.12, size * 0.5);
     controls.target.set(0, 0, 0);
   }
+  // The world keeps the camera above the ground itself, so the orbit may look up from below the target.
+  if (!top) controls.maxPolarAngle = Math.PI * 0.97;
   camera.far = Math.max(camera.far, size * 8);
   camera.updateProjectionMatrix();
   controls.maxDistance = size * 6;

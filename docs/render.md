@@ -25,7 +25,7 @@
 - **透光**：树叶 / 花瓣 / 草叶在逆光时透亮（看向太阳时最明显）。
 - **点光源**：three 的 `PointLight`（篝火、灯笼），阶梯状卡通衰减；透光材质会被"包裹"照亮。
 - **大气**：`omFog`（指数高度雾 + 太阳方向的暖色散射），在感知空间（gamma 2）混合，近处 `uFogStart`（30 m）内无雾。
-  不再需要 `scene.fog`（只为尚未迁移的水面保留一个近似的 `scene.fog`，`legacyFog: false` 可关闭）。
+  不再需要 `scene.fog`；水面、天空、粒子都读同一套 `omFog`。（`legacyFog: true` 可为没有接入的原生 three 材质保留一个近似的 `scene.fog`。）
 
 每个材质的参数都是 uniform，不是 define：shader 程序只按（基础 shader、风、foliage、three 自身特性）区分，数量很少。
 
@@ -80,7 +80,7 @@ three r187 原生 `SunLight` 的级联阴影（一张图集、每级单独裁剪
 
 ```js
 map.environment({
-  preset: 'day',          // night | morning | day | sunset | overcast
+  preset: 'day',          // 关键帧：night | lateNight | dawn | morning | day | afternoon | goldenHour | sunset | dusk | nightfall；天气：overcast | misty | storm
   time: 9.5,              // 小时 0..24：在带 hour 的预设之间平滑插值，太阳沿弧线运行，夜里月亮为主光
   weather: 'overcast',    // 无 hour 的预设作为天气叠加（只在白天改变颜色，云量总是生效）
   elevation, azimuth,     // 固定主光方向（度；仅在没有 time 时）
@@ -89,6 +89,7 @@ map.environment({
   cloudCover,             // 覆盖预设的云量
   shadowRange, shadowFar, shadowMapSize,
   lights: [{ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12, flicker: 0.15 }],
+  particles: 'motes',     // 环境粒子：motes | fireflies | petals | leaves，可用逗号 / 数组给多个，或 [{ kind, density }]
 });
 ```
 
@@ -102,6 +103,8 @@ env.setWeather('overcast', 0.5);
 env.timeScale = 0.1;                  // 每秒推进的游戏小时
 const fire = env.addLight({ position: [x, y + 1, z], color: '#ff9a3c', intensity: 8, distance: 12, flicker: 0.15 });
 env.removeLight(fire);
+const flies = env.addParticles({ kind: 'fireflies', density: 'high' });   // env.removeParticles(flies)
+post.setGrade(env.grade);             // 当前外观的调色参数（查看器每帧自动同步）
 ```
 
 云影随预设的 `clouds.speed`（m/s）漂移（写入 `uCloudOffset`）。
@@ -114,5 +117,8 @@ env.removeLight(fire);
 
 ## 调试
 
-`maps/` 里的地图可以直接读 `location.search`（例如测试用的 `?tod=`）。查看器支持 `?tod=<小时>` 需要在
-`src/viewer/mapView.js` 加一行：`if (params.has('tod')) map.environment({ time: Number(params.get('tod')) });`
+查看器参数：`?preset=<名字>`、`?tod=<小时>`（时间）、`?weather=overcast|misty|storm`、`?particles=fireflies,motes`、
+`?time=<秒>`（风 / 云的相位）。天空、水面、粒子见 [render-sky.md](render-sky.md)，后处理见 [render-post.md](render-post.md)。
+
+昼夜循环有两套函数：`timeofday.js` 的 `lookAtTime(h)`（`Environment` 用它：太阳沿弧线运行，日月交替时主光先淡出再淡入）
+和 `presets.js` 的 `presetAtHour(h)`（关键帧的直接插值，适合只想要一组颜色的场合）。

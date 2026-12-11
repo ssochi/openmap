@@ -148,7 +148,10 @@ map.grass(false);    // 关闭草叶
 ## 环境与配色
 
 ```js
-map.environment({ preset: 'day' | 'morning' | 'sunset' | 'overcast', elevation: 48, azimuth: 135, fogNear: 30, fogFar: 800, shadowRange: 140, cloudCover: 0.46 });
+map.environment({ preset: 'day', time: 9.5, weather: 'overcast', particles: 'motes', cloudCover: 0.46, shadowRange: 140,
+                  lights: [{ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12 }] });
+// preset: night | dawn | morning | day | afternoon | goldenHour | sunset | dusk …；time 为 0..24 小时（昼夜插值）；
+// 完整参数见 docs/render.md（光照 / 材质 / 阴影）、docs/render-sky.md（天空 / 水 / 粒子）、docs/render-post.md（后处理）
 map.colors({ grassA: '#7fb53c', grassB: '#5d9a35', grassDry: '#a9bd4e', dirt, dirtDark, sand, rockA, rockB, snow }, { shallow, deep, foam });
 map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机位
 ```
@@ -160,7 +163,7 @@ map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机
 | 交互查看 | `npm run dev` → `http://localhost:5173/?map=<name>` |
 | 截图 | `node tools/shot.mjs out/a.png "?map=<name>&cam=x,y,z&look=x,y,z&fov=55"` |
 | 俯视全图 | `"?map=<name>&view=top"`（上北下南，自动关闭雾和草） |
-| 其它参数 | `preset=sunset`、`time=3.5`（风的相位）、`shadow=300`（阴影范围）、`--size 1920x1080` |
+| 其它参数 | `preset=sunset`、`tod=18.5`（一天中的时间）、`weather=misty`、`particles=fireflies`、`time=3.5`（风的相位）、`quality=low\|medium\|high\|ultra`、`post=0`、`shadow=300`（阴影范围）、`--size 1920x1080` |
 | 素材画廊 | `"?gallery=tree&n=3"`（名称前缀 + 每个素材的种子数；`seeds=4,9` 指定种子，`labels=0` 隐藏标签） |
 
 `tools/shot.mjs` 会在每张图后打印 `map.describe()` 的结果（高度范围、水体、各素材数量、构建耗时），可用来自检。
