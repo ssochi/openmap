@@ -256,8 +256,10 @@ function buildPanel() {
     c.addEventListener('change', () => {
       const on = c.checked;
       const def = QUALITY.high[k];
+      if (on && post.level === 'low') setViewerQuality('medium', true);
       post.set({ [k]: typeof def === 'boolean' ? on : on ? (QUALITY[post.level][k] || def) : 0 });
-      if (!post.enabled && on) { post.enabled = true; post.set({}); }
+      post.enabled = post.settings.post !== false;
+      panel?.refresh();
     });
     boxes[k] = c;
     const l = document.createElement('label');
@@ -293,7 +295,6 @@ function cameraQuery() {
 
 let panel = null;
 function setViewerQuality(q, fromUser = false) {
-  if (q === 'low') { post.enabled = false; } else { post.enabled = true; }
   renderer.setPixelRatio(qualityPixelRatio(q));
   renderer.setSize(innerWidth, innerHeight);
   post.setQuality(q);
@@ -356,6 +357,8 @@ async function start() {
   panel = buildPanel();
   panel?.refresh();
 
+  if (params.has('perf')) { await perfRun(Number(params.get('perf')) || 40); return; }
+
   const timer = new Timer();
   timer.connect(document);
   const fixedTime = params.has('time') ? Number(params.get('time')) : null;
@@ -397,6 +400,62 @@ async function start() {
     requestAnimationFrame(tick);
   };
   tick(performance.now());
+}
+
+/**
+ * ?perf=<frames>: fly a deterministic camera path (fixed dt) and time every frame, including the
+ * GPU (a 1-pixel readPixels forces the frame to finish). Results in window.__perf (tools/perf.mjs).
+ */
+async function perfRun(frames) {
+  const world = ctx.world;
+  const map = world?.map;
+  const gl = renderer.getContext();
+  const px = new Uint8Array(4);
+  const size = map ? map.size : 40;
+  const groundAt = (x, z) => (map && map.terrain.inBounds(x, z) ? Math.max(map.terrain.heightAt(x, z), map.waterLevelAt(x, z)) : 0);
+  const pose = (t) => {
+    // Half a lap around the map centre at a few metres above the ground, looking ahead and down.
+    const a = -0.6 + t * Math.PI, r = size * 0.22;
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    const la = a + 0.35, lx = Math.cos(la) * r * 0.8, lz = Math.sin(la) * r * 0.8;
+    camera.position.set(x, groundAt(x, z) + 6 + 10 * Math.sin(t * Math.PI), z);
+    controls.target.set(lx, groundAt(lx, lz) + 2, lz);
+    camera.lookAt(controls.target);
+    camera.updateMatrixWorld();
+  };
+  const dt = 1 / 30;
+  const warm = 5;
+  const times = [];
+  const stats = [];
+  pose(0);
+  world?.settle(camera);
+  for (let i = 0; i < frames + warm; i++) {
+    pose(i / (frames + warm - 1));
+    const t0 = performance.now();
+    renderer.info.reset();
+    sceneUniforms.uTime.value = i * dt;
+    if (world) world.update(camera, dt);
+    else if (ctx.env) ctx.env.update(camera, ctx.focus || controls.target);
+    post.render(dt);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    const ms = performance.now() - t0;
+    if (i >= warm) { times.push(ms); stats.push(collectStats(ms)); }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  const sorted = [...times].sort((a, b) => a - b);
+  const mean = times.reduce((a, b) => a + b, 0) / times.length;
+  const avg = (k) => Math.round(stats.reduce((a, s) => a + s[k], 0) / stats.length);
+  window.__perf = {
+    quality: post.enabled ? post.level : 'low',
+    frames: times.length,
+    meanMs: Number(mean.toFixed(1)),
+    p95Ms: Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))].toFixed(1)),
+    maxMs: Number(sorted[sorted.length - 1].toFixed(1)),
+    calls: avg('calls'), triangles: avg('triangles'), programs: Math.max(...stats.map((s) => s.programs)),
+    postPasses: stats[stats.length - 1].postPasses,
+  };
+  window.__stats = stats[stats.length - 1];
+  window.__ready = true;
 }
 
 addEventListener('resize', () => {

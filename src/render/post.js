@@ -75,14 +75,18 @@ varying vec2 vUv;
 #ifndef SAMPLES
 #define SAMPLES 12
 #endif
+// The depth texture is point-sampled: reconstruct positions at full-res texel centres, or the
+// half-texel mismatch tilts grazing surfaces and paints bands.
+vec2 snapUv(vec2 uv) { return (floor(uv / uTexel) + 0.5) * uTexel; }
 void main() {
-  float raw = rawDepth(vUv);
+  vec2 uv0 = snapUv(vUv);
+  float raw = rawDepth(uv0);
   if (raw >= 1.0) { gl_FragColor = vec4(1.0); return; }
-  vec3 p = viewPos(vUv, raw);
-  vec3 pl = viewPos(vUv - vec2(uTexel.x, 0.0), rawDepth(vUv - vec2(uTexel.x, 0.0)));
-  vec3 pr = viewPos(vUv + vec2(uTexel.x, 0.0), rawDepth(vUv + vec2(uTexel.x, 0.0)));
-  vec3 pd = viewPos(vUv - vec2(0.0, uTexel.y), rawDepth(vUv - vec2(0.0, uTexel.y)));
-  vec3 pu = viewPos(vUv + vec2(0.0, uTexel.y), rawDepth(vUv + vec2(0.0, uTexel.y)));
+  vec3 p = viewPos(uv0, raw);
+  vec3 pl = viewPos(uv0 - vec2(uTexel.x, 0.0), rawDepth(uv0 - vec2(uTexel.x, 0.0)));
+  vec3 pr = viewPos(uv0 + vec2(uTexel.x, 0.0), rawDepth(uv0 + vec2(uTexel.x, 0.0)));
+  vec3 pd = viewPos(uv0 - vec2(0.0, uTexel.y), rawDepth(uv0 - vec2(0.0, uTexel.y)));
+  vec3 pu = viewPos(uv0 + vec2(0.0, uTexel.y), rawDepth(uv0 + vec2(0.0, uTexel.y)));
   // Normal from the smoother side on each axis (keeps silhouettes clean).
   vec3 dx = abs(pr.z - p.z) < abs(p.z - pl.z) ? pr - p : p - pl;
   vec3 dy = abs(pu.z - p.z) < abs(p.z - pd.z) ? pu - p : p - pd;
@@ -106,13 +110,14 @@ void main() {
   for (int i = 0; i < SAMPLES; i++) {
     float t = (float(i) + jit) / float(SAMPLES);
     float a = ang + float(i) * 2.399963;
-    vec2 uv = vUv + vec2(cos(a), sin(a)) * rUv * (0.1 + 0.9 * t);
+    vec2 uv = snapUv(uv0 + vec2(cos(a), sin(a)) * rUv * (0.1 + 0.9 * t));
     float sraw = rawDepth(uv);
     vec3 v = viewPos(uv, sraw) - p;
     float d2 = dot(v, v);
     float fall = max(0.0, 1.0 - d2 / r2);
     float solid = texture2D(tColor, uv).a; // grass blades do not occlude
-    occ += max(dot(n, v) * inversesqrt(d2 + 1e-4) - 0.2, 0.0) * fall * solid;
+    // The z-scaled height bias ignores depth-quantisation terraces on far, flat ground.
+    occ += max((dot(n, v) - 0.001 * z) * inversesqrt(d2 + 1e-4) - 0.2, 0.0) * fall * solid;
   }
   occ = clamp(occ / float(SAMPLES) * 2.4 * conf, 0.0, 1.0) * mix(0.35, 1.0, texture2D(tColor, vUv).a);
   gl_FragColor = vec4(1.0 - occ, 0.0, 0.0, 1.0);
@@ -516,8 +521,7 @@ export function createPost(renderer, scene, camera, options = {}) {
 
   function resolveSettings() {
     const base = QUALITY[level] || QUALITY.high;
-    const next = { post: true, ...base, ...overrides };
-    if (base.post === false && !Object.keys(overrides).length) next.post = false;
+    const next = { ...base, ...overrides, post: base.post !== false };
     for (const k of Object.keys(s)) delete s[k];
     Object.assign(s, next);
     post.level = level;
