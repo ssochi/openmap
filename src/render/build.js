@@ -20,6 +20,7 @@ export function polyToParts(poly) {
     const material = makeMaterial(desc, {
       vertexColors: geometry.hasAttribute('color'),
       wind: geometry.hasAttribute('wind'),
+      category: poly.name ? poly.name.split('.')[0] : null,
     });
     parts.push({ geometry, material, desc });
   });

@@ -1,21 +1,37 @@
 // Stylised toon materials shared by every asset.
 //
-// A material *descriptor* is a plain object stored on PolyMesh.materials:
-//   { color: '#7a5',         base colour, multiplied with vertex colours
-//     wind: 1,               sway strength multiplier (needs wind weights on the mesh)
-//     side: 'double',        render both sides
-//     foliage: true,         do not flip normals on back faces (use with custom normals)
-//     alpha: 'leaf' | 'fern' | 'petal', procedural cut-out texture, uses the UVs
-//     emissive: '#fff', emissiveIntensity: 1,
-//     opacity: 0.8,          transparent
-//     soft: true }           softer light ramp (foliage, grass)
-// makeMaterial(desc) turns it into a cached THREE material.
+// A material *descriptor* is a plain object stored on PolyMesh.materials. Every field is
+// optional; the defaults keep existing assets looking right (docs/render.md has the full table):
+//
+//   color: '#ffffff'        base colour, multiplied with vertex colours (keep white, paint vertices)
+//   wind: 1                 sway multiplier (needs wind weights on the mesh)
+//   side: 'double'          render both sides
+//   foliage: true           keep authored (spherised) normals on back faces; soft light, translucent
+//   alpha: 'leaf' | 'fern' | 'petal' | 'blade'   procedural cut-out texture (uses UVs); alphaTest 0.5
+//   opacity: 0.8            transparent
+//   soft: true              soft terminator (default for foliage / alpha)
+//   bands: 2                key-light bands: 0 smooth, 1 two-tone, 2 two-tone + highlight, 3 ...
+//   softness: 0.04          band edge half-width in N.L (0.22 when soft)
+//   rim: 1                  rim-light multiplier (0 = none)
+//   specular: 0, gloss: 24  toon highlight strength / exponent ('glossy' things: berries, wet rock)
+//   translucency: 0         back-light through the surface (0.6 for foliage / alpha cut-outs)
+//   shadowTint: 0.3         0..1 how far shade drifts to the scene's shadow tint, or a colour override
+//   detail: 'painterly'     'none' | 'painterly' | 'rock' | 'bark' | 'wood' | 'fabric' (procedural albedo
+//                           variation); default picked from the asset category (rock / tree trunk ...)
+//   detailStrength: 1
+//   emissive: '#fff', emissiveIntensity: 1, pulse: 0 | { amount, speed }   glow, optionally pulsing
+//   fade: true              screen-door fade before the draw distance (scattered instances); false
+//                           disables, a number sets the fade band width in metres
+//   unlit: false            flat colour (still fogged)
+//   castShadow: true
+// makeMaterial(desc, features) turns it into a cached THREE material.
 import {
   Color, DataTexture, DoubleSide, FrontSide, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial,
-  MeshToonMaterial, RGBAFormat, RedFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType, Vector2,
+  MeshToonMaterial, RGBAFormat, RedFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType,
 } from 'three';
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
 import { sceneUniforms } from './scene.js';
+import { applyLighting } from './lighting.js';
 
 /** Global wind state: the same uniform objects as sceneUniforms (see scene.js). */
 export const windUniforms = {
@@ -43,13 +59,15 @@ function rampTexture(stops) {
 }
 
 let _ramps = null;
-/** Light ramps: [position, value, softness] steps over dot(N,L)*0.5+0.5. */
+/**
+ * Legacy light ramps for stock MeshToonMaterials (gradientMap). The openmap lighting model
+ * does not use them; stock toon materials found in the scene are adopted (adoptMaterials) and
+ * a material using ramps().soft gets the soft preset.
+ */
 export function ramps() {
   if (!_ramps) {
     _ramps = {
-      // Two crisp bands with a hint of a third - rocks, trunks, props.
       hard: rampTexture([[0, 0.0, 0], [0.52, 0.72, 0.025], [0.8, 1.0, 0.04]]),
-      // Wide soft terminator - foliage, grass, terrain.
       soft: rampTexture([[0, 0.0, 0], [0.5, 0.6, 0.12], [0.78, 1.0, 0.12]]),
     };
   }
@@ -160,45 +178,75 @@ const WIND_VERTEX = /* glsl */ `
 }
 `;
 
+const windPatch = (scale) => ({
+  vertex: [['#include <common>', `#include <common>\n${WIND_PARS}`], ['#include <begin_vertex>', WIND_VERTEX]],
+  uniforms: { ...windUniforms, uWindScale: { value: scale } },
+});
+
+const FOLIAGE_PATCH = [['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);']];
+
+/** Wind for non-lit materials (the depth material used for shadows). */
 function patchWind(material, scale) {
-  material.defines = { ...(material.defines || {}), USE_WIND: '' };
-  const prev = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    if (prev) prev(shader, renderer);
-    Object.assign(shader.uniforms, windUniforms, { uWindScale: { value: scale } });
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\n${WIND_PARS}`)
-      .replace('#include <begin_vertex>', WIND_VERTEX);
+  const p = windPatch(scale);
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, p.uniforms);
+    for (const [a, b] of p.vertex) shader.vertexShader = shader.vertexShader.replace(a, b);
   };
 }
 
-function patchFoliage(material) {
-  const prev = material.onBeforeCompile;
-  material.onBeforeCompile = (shader, renderer) => {
-    if (prev) prev(shader, renderer);
-    // Keep the authored (spherised) normal on back faces too.
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <normal_fragment_begin>',
-      '#include <normal_fragment_begin>\nnormal = normalize(vNormal);',
-    );
+/** Default procedural detail for a part, from the asset category and the descriptor. */
+function defaultDetail(desc, category) {
+  if (desc.foliage || desc.alpha) return 'painterly';
+  if (category === 'rock') return 'rock';
+  if (category === 'tree' || category === 'stump' || category === 'log') return 'bark';
+  return 'painterly';
+}
+
+/** Descriptor (+ context) -> lighting settings (LIT_DEFAULTS keys). Pure; used for the cache key. */
+export function litSettings(desc = {}, features = {}) {
+  const leafy = !!(desc.foliage || desc.alpha);
+  const soft = desc.soft ?? leafy;
+  const pulse = typeof desc.pulse === 'object' ? desc.pulse : { amount: desc.pulse ?? 0 };
+  const tint = desc.shadowTint;
+  const fade = desc.fade ?? true;
+  return {
+    bands: desc.bands ?? 2,
+    softness: desc.softness ?? (soft ? 0.22 : 0.04),
+    mid: desc.mid ?? (soft ? 0.62 : 0.72),
+    noise: desc.noise ?? (leafy ? 0.14 : 0.06),
+    shadowTint: typeof tint === 'number' ? tint : 0.3,
+    tintColor: typeof tint === 'string' ? tint : null,
+    rim: desc.rim ?? (leafy ? 0.8 : 1),
+    specular: desc.specular ?? 0,
+    gloss: desc.gloss ?? 24,
+    translucency: desc.translucency ?? (leafy ? 0.6 : 0),
+    detail: desc.detail ?? defaultDetail(desc, features.category),
+    detailStrength: desc.detailStrength ?? 1,
+    unlit: !!desc.unlit,
+    pulse: pulse.amount ?? 0,
+    pulseSpeed: pulse.speed ?? 2,
+    fadeFar: fade !== false && features.fadeFar ? features.fadeFar : 0,
+    fadeBand: typeof fade === 'number' ? fade : 0,
   };
 }
 
 const _cache = new Map();
+const _depthCache = new Map();
 
 /**
  * Create (or fetch from cache) the THREE material for a descriptor.
- * features: { vertexColors, wind } describe what the geometry provides.
+ * features: { vertexColors, wind } what the geometry provides,
+ *           { category } asset category (picks the default detail),
+ *           { fadeFar } draw distance for the screen-door fade (set by Scatter).
+ * Materials differ only in uniforms; programs are shared by (wind, foliage) + three's flags.
  */
 export function makeMaterial(desc = {}, features = {}) {
-  const key = JSON.stringify([desc, !!features.vertexColors, !!features.wind]);
+  const lit = litSettings(desc, features);
+  const key = JSON.stringify([desc, lit, !!features.vertexColors, !!features.wind]);
   let mat = _cache.get(key);
   if (mat) return mat;
-  const r = ramps();
-  const soft = desc.soft ?? !!(desc.foliage || desc.alpha);
   mat = new MeshToonMaterial({
     color: new Color(desc.color ?? '#ffffff'),
-    gradientMap: soft ? r.soft : r.hard,
     vertexColors: !!features.vertexColors,
     side: desc.side === 'double' ? DoubleSide : FrontSide,
   });
@@ -216,24 +264,62 @@ export function makeMaterial(desc = {}, features = {}) {
     mat.alphaTest = desc.alphaTest ?? 0.5;
   }
   const windScale = features.wind ? (desc.wind ?? 1) : 0;
-  if (windScale) patchWind(mat, windScale);
-  if (desc.foliage) patchFoliage(mat);
-  mat.customProgramCacheKey = () => `om-${windScale ? 'w' : ''}${desc.foliage ? 'f' : ''}`;
+  const wind = windScale ? windPatch(windScale) : null;
+  applyLighting(mat, {
+    key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}`,
+    lit,
+    uniforms: wind ? wind.uniforms : {},
+    vertex: wind ? wind.vertex : [],
+    fragment: desc.foliage ? FOLIAGE_PATCH : [],
+  });
 
   // Matching depth material so shadows follow the wind and the cut-outs.
   if (windScale) {
-    const depth = new MeshDepthMaterial();
-    if (desc.alpha) { depth.map = mat.map; depth.alphaTest = mat.alphaTest; }
-    patchWind(depth, windScale);
-    depth.customProgramCacheKey = () => 'om-depth-w';
+    const dkey = `${windScale}|${desc.alpha || ''}|${mat.alphaTest}`;
+    let depth = _depthCache.get(dkey);
+    if (!depth) {
+      depth = new MeshDepthMaterial();
+      if (desc.alpha) { depth.map = mat.map; depth.alphaTest = mat.alphaTest; }
+      patchWind(depth, windScale);
+      depth.customProgramCacheKey = () => 'om-depth-w';
+      _depthCache.set(dkey, depth);
+    }
     mat.userData.depthMaterial = depth;
   }
   mat.userData.desc = desc;
+  mat.userData.features = { vertexColors: !!features.vertexColors, wind: !!features.wind, category: features.category };
   _cache.set(key, mat);
   return mat;
+}
+
+/** Same material with a screen-door fade at `fadeFar` metres (shares the shader program). */
+export function fadedMaterial(material, fadeFar) {
+  const desc = material.userData.desc;
+  if (!desc || desc.fade === false || !fadeFar) return material;
+  return makeMaterial(desc, { ...material.userData.features, fadeFar });
+}
+
+/**
+ * Give stock MeshToonMaterials found under `root` (e.g. a plain ground disc) the openmap
+ * lighting. Cheap enough to call every frame: materials are flagged once adopted.
+ */
+export function adoptMaterials(root) {
+  const soft = ramps().soft;
+  root.traverse((o) => {
+    const m = o.material;
+    if (!m || Array.isArray(m) || !m.isMeshToonMaterial || m.userData.omLit || m.userData.omSkip) return;
+    const isSoft = m.gradientMap === soft;
+    m.gradientMap = null;
+    applyLighting(m, {
+      key: 'om-adopted',
+      lit: litSettings({ soft: isSoft, detail: 'painterly' }),
+    });
+  });
 }
 
 export function disposeMaterials() {
   for (const m of _cache.values()) m.dispose();
   _cache.clear();
+  for (const m of _depthCache.values()) m.dispose();
+  _depthCache.clear();
 }

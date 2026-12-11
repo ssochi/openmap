@@ -1,0 +1,367 @@
+// The stylised lighting model - the ONE place where lit shaders are patched.
+//
+// Every lit surface (instanced assets, terrain, grass, adopted stock toon materials) is a
+// MeshToonMaterial whose light accumulation, fog and a few hooks are replaced here:
+//
+//   ambient      hemisphere light from uAmbientSky / uAmbientGround (by world normal)
+//   key light    banded diffuse (bands / softness / mid level per material) with a slightly
+//                noisy terminator, times cascaded shadows (olSunShadow) and drifting cloud
+//                shadows (omCloudShadow)
+//   shade        where the key light does not reach, the ambient drifts towards uShadowTint
+//                (hue shift at constant brightness) instead of only getting darker
+//   rim          fresnel rim in uRimColor, stronger on the side facing the sun
+//   specular     optional hard-edged toon highlight (specular amount, gloss exponent)
+//   translucency light through leaves / petals / blades when looking towards the sun
+//   point lights three's PointLights (campfires, lanterns) with a stepped toon falloff
+//   atmosphere   omFog (scene.js) instead of three's fog chunks
+//
+// Per-material state lives in a few vec4 uniforms (no defines), so the number of shader
+// programs stays small: one per (base shader, wind, foliage, three's own feature flags).
+import { Color, ShaderChunk, Vector2, Vector4 } from 'three';
+import { SCENE_GLSL, sceneUniforms } from './scene.js';
+import { CASCADES, shadowUniforms } from './shadows.js';
+
+export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5 };
+
+/** Default per-material lighting settings (see makeMaterial in materials.js for the descriptor). */
+export const LIT_DEFAULTS = {
+  bands: 2, // key-light bands: 0 = smooth, 1 = two-tone, 2 = two-tone + highlight band, 3+ ...
+  softness: 0.04, // half-width of a band edge in N.L units
+  mid: 0.72, // brightness of the lowest lit band (0..1)
+  noise: 0.08, // terminator wobble
+  shadowTint: 0.3, // how far shaded areas drift towards the scene's shadow tint (0..1)
+  tintColor: null, // per-material shadow tint colour override
+  rim: 1, // rim light multiplier
+  specular: 0, // toon highlight strength
+  gloss: 24, // highlight exponent (higher = smaller)
+  translucency: 0, // light through the surface when back-lit
+  detail: 'none',
+  detailStrength: 1,
+  unlit: false,
+  pulse: 0, // emissive pulse amount 0..1
+  pulseSpeed: 2, // radians per second
+  fadeFar: 0, // screen-door fade distance in m (0 = off)
+  fadeBand: 0,
+};
+
+/** Uniform objects for one material. update with setLitUniforms(). */
+export function createLitUniforms(opts = {}) {
+  const u = {
+    uOmShade: { value: new Vector4() }, // bands, softness, mid, noise
+    uOmLight: { value: new Vector4() }, // rim, translucency, specular, gloss
+    uOmSurf: { value: new Vector4() }, // detail mode, detail strength, unlit, shadow tint amount
+    uOmTint: { value: new Vector4(1, 1, 1, 0) }, // rgb tint override, w = use override
+    uOmFade: { value: new Vector2() }, // far, band
+    uOmPulse: { value: new Vector2() }, // amount, speed
+  };
+  setLitUniforms(u, opts);
+  return u;
+}
+
+export function setLitUniforms(u, opts = {}) {
+  const o = { ...LIT_DEFAULTS, ...opts };
+  u.uOmShade.value.set(o.bands, o.softness, o.mid, o.noise);
+  u.uOmLight.value.set(o.rim, o.translucency, o.specular, o.gloss);
+  u.uOmSurf.value.set(DETAIL_MODES[o.detail] ?? 0, o.detailStrength, o.unlit ? 1 : 0, o.shadowTint);
+  if (o.tintColor) {
+    const c = new Color(o.tintColor);
+    u.uOmTint.value.set(c.r, c.g, c.b, 1);
+  } else u.uOmTint.value.set(1, 1, 1, 0);
+  u.uOmFade.value.set(o.fadeFar || 0, o.fadeBand || Math.max(8, (o.fadeFar || 0) * 0.15));
+  u.uOmPulse.value.set(o.pulse, o.pulseSpeed);
+  return u;
+}
+
+// ------------------------------------------------------------------------------------- GLSL
+
+const LIT_VERTEX_PARS = /* glsl */ `
+varying vec3 vOmWorld;
+varying vec3 vOmLocal;
+varying vec3 vOmOrigin;
+`;
+
+// After project_vertex: world position of the (wind-displaced) vertex and of the instance origin.
+const LIT_VERTEX = /* glsl */ `
+#include <project_vertex>
+{
+  vec4 olP = vec4(transformed, 1.0);
+  vec4 olO = vec4(0.0, 0.0, 0.0, 1.0);
+  #ifdef USE_INSTANCING
+    olP = instanceMatrix * olP;
+    olO = instanceMatrix * olO;
+  #endif
+  vOmWorld = (modelMatrix * olP).xyz;
+  vOmOrigin = (modelMatrix * olO).xyz;
+}
+`;
+
+export const LIT_FRAGMENT_PARS = /* glsl */ `
+${SCENE_GLSL}
+uniform vec4 uOmShade, uOmLight, uOmSurf, uOmTint, uOmShadowBias;
+uniform vec2 uOmFade, uOmPulse;
+varying vec3 vOmWorld;
+varying vec3 vOmLocal;
+varying vec3 vOmOrigin;
+
+float olHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+float olNoise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(olHash3(i), olHash3(i + vec3(1, 0, 0)), f.x), mix(olHash3(i + vec3(0, 1, 0)), olHash3(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(olHash3(i + vec3(0, 0, 1)), olHash3(i + vec3(1, 0, 1)), f.x), mix(olHash3(i + vec3(0, 1, 1)), olHash3(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
+}
+float olLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+/** Banded key-light response. ndl in -1..1. */
+float olDiffuse(float ndl, float bands, float soft, float mid) {
+  float lit = smoothstep(-soft, soft, ndl);
+  float y = clamp(ndl, 0.0, 1.0);
+  if (bands < 0.5) return lit * mix(mid, 1.0, y);
+  if (bands < 1.5) return lit;
+  float n = bands - 1.0;
+  float s = clamp(soft * n, 0.01, 0.49);
+  float q = (floor(y * n) + smoothstep(0.5 - s, 0.5 + s, fract(y * n))) / n;
+  return lit * mix(mid, 1.0, q);
+}
+
+/** Toon distance falloff for point lights: three soft steps down to 0 at the light's distance. */
+float olPointFalloff(float d, float range) {
+  float f = range > 0.0 ? clamp(1.0 - d / range, 0.0, 1.0) : 1.0 / (1.0 + 0.2 * d * d);
+  f *= f;
+  return smoothstep(0.0, 0.06, f) * 0.3 + smoothstep(0.18, 0.26, f) * 0.3 + smoothstep(0.45, 0.55, f) * 0.4;
+}
+
+/** Procedural albedo variation so vertex-coloured models look hand-painted. */
+vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
+  if (mode < 0.5 || k <= 0.0) return albedo;
+  float v = 0.0;
+  vec3 hue = vec3(1.0);
+  if (mode < 1.5) {
+    // painterly: soft blotches + directional brush strokes, warm / cool hue drift
+    float b = olNoise3(p * 1.6);
+    float stroke = olNoise3(vec3(p.x * 9.0 + p.z * 3.0, p.y * 2.2, p.z * 9.0 - p.x * 3.0));
+    v = (b - 0.5) * 0.14 + (stroke - 0.5) * 0.08;
+    hue = mix(vec3(1.05, 1.02, 0.9), vec3(0.94, 1.0, 0.97), olNoise3(p * 0.7 + 7.0));
+  } else if (mode < 2.5) {
+    // rock: large tonal patches, fine speckles, a hint of strata
+    float b = olNoise3(p * 1.2);
+    float speck = olHash3(floor(p * 22.0));
+    float strata = sin(p.y * 7.0 + olNoise3(p * 0.8) * 4.0) * 0.5 + 0.5;
+    v = (b - 0.5) * 0.18 + (step(0.93, speck) * 0.12 - step(speck, 0.06) * 0.1) + (strata - 0.5) * 0.06;
+    hue = mix(vec3(1.02, 1.0, 0.97), vec3(0.97, 1.0, 1.03), b);
+  } else if (mode < 3.5) {
+    // bark: vertical fibres and grooves
+    float a = atan(p.z, p.x);
+    float fib = olNoise3(vec3(a * 3.0, p.y * 1.3, 0.0) + olNoise3(p * 2.0) * 0.6);
+    float groove = smoothstep(0.62, 0.8, olNoise3(vec3(a * 5.0, p.y * 0.6, 3.0)));
+    v = (fib - 0.5) * 0.2 - groove * 0.14;
+  } else if (mode < 4.5) {
+    // wood: fine grain lines
+    float g = sin((p.y + p.x * 0.3) * 38.0 + olNoise3(p * 3.0) * 7.0) * 0.5 + 0.5;
+    v = (g - 0.5) * 0.12 + (olNoise3(p * 1.5) - 0.5) * 0.1;
+  } else {
+    // fabric: soft weave
+    vec3 q = p * 140.0;
+    float w = (sin(q.x + q.z) * sin(q.y)) * 0.5 + 0.5;
+    v = (w - 0.5) * 0.08 + (olNoise3(p * 3.0) - 0.5) * 0.08;
+  }
+  return albedo * mix(vec3(1.0), hue * (1.0 + v), k);
+}
+
+#if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
+  #if defined( SHADOWMAP_TYPE_PCF )
+    float olShadowTap(vec3 c) { return texture(sunShadowMap[0], c); }
+  #else
+    float olShadowTap(vec3 c) { return step(c.z, texture2D(sunShadowMap[0], c.xy).r); }
+  #endif
+  /** 5-tap PCF (each tap is a hardware 2x2 compare) with a fixed pattern: soft, noise-free. */
+  float olShadowPcf(vec4 sc, vec2 r) {
+    vec3 c = sc.xyz / sc.w;
+    if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
+    float s = olShadowTap(c) * 2.0;
+    s += olShadowTap(vec3(c.xy + vec2(r.x, 0.35 * r.y), c.z));
+    s += olShadowTap(vec3(c.xy + vec2(-0.35 * r.x, r.y), c.z));
+    s += olShadowTap(vec3(c.xy + vec2(-r.x, -0.35 * r.y), c.z));
+    s += olShadowTap(vec3(c.xy + vec2(0.35 * r.x, -r.y), c.z));
+    return s / 6.0;
+  }
+  /** Cascaded sun shadow: 1 = lit. Bias and softness scale with each cascade's texel size. */
+  float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
+    if (!receiveShadow) return 1.0;
+    vec2 texel = 1.0 / sunLightShadows[0].shadowMapSize;
+    float shadow = 1.0;
+    // Back to front so each cascade's blend band can fade into the one behind it.
+    for (int i = SUN_LIGHT_CASCADES - 1; i >= 0; i--) {
+      vec4 c = sunShadowCascade[i];
+      if (viewDepth >= c.x && viewDepth < c.y) {
+        float ndl = dot(wn, uSunDir);
+        // Normal offset grows at grazing angles (where acne lives), light offset is constant.
+        vec3 p = wp + wn * (c.w * uOmShadowBias.x * (0.4 + 0.6 * (1.0 - abs(ndl)))) + uSunDir * (c.w * uOmShadowBias.y);
+        float rad = clamp(uOmShadowBias.z / c.w, 0.6, 2.5);
+        float s = olShadowPcf(sunShadowMatrix[i] * vec4(p, 1.0), texel * rad);
+        shadow = mix(s, shadow, smoothstep(c.z, c.y, viewDepth));
+      }
+    }
+    // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur.
+    return smoothstep(0.1, 0.9, shadow);
+  }
+#else
+  float olSunShadow(vec3 wp, vec3 wn, float viewDepth) { return 1.0; }
+#endif
+
+// Results of the key light, readable by material hooks after the light block.
+float olSunVis;   // shadow x cloud, 0..1
+float olKey;      // banded diffuse x visibility
+vec3 olN;         // world normal
+vec3 olV;         // world direction to the camera
+`;
+
+// Replaces lights_fragment_begin / maps / end.
+const LIT_LIGHTS = /* glsl */ `
+{
+  vec3 albedo = diffuseColor.rgb;
+  olN = normalize(inverseTransformDirection(normal, viewMatrix));
+  olV = normalize(cameraPosition - vOmWorld);
+  if (uOmSurf.z > 0.5) {
+    // unlit: flat albedo (still fogged)
+    reflectedLight.indirectDiffuse = albedo;
+  } else {
+    vec3 L = uSunDir;
+    float ndl = dot(olN, L);
+    float wobble = (olNoise3(vOmLocal * 2.3 + vOmOrigin * 0.37) - 0.5) * uOmShade.w * 2.0;
+    float band = olDiffuse(ndl + wobble, uOmShade.x, uOmShade.y, uOmShade.z);
+    float shadow = olSunShadow(vOmWorld, olN, vViewPosition.z);
+    float cloud = omCloudShadow(vOmWorld);
+    olSunVis = shadow * cloud;
+    olKey = band * olSunVis;
+
+    // Hemisphere ambient with the shadow tint (constant luminance hue drift).
+    vec3 hemi = mix(uAmbientGround, uAmbientSky, olN.y * 0.5 + 0.5);
+    vec3 tint = mix(uShadowTint, uOmTint.rgb, uOmTint.w);
+    vec3 tintN = min(tint / max(olLuma(tint), 1e-3), vec3(2.2));
+    vec3 shade = mix(vec3(1.0), tintN, uOmSurf.w * (1.0 - olKey));
+    reflectedLight.indirectDiffuse += hemi * shade * BRDF_Lambert(albedo);
+
+    vec3 direct = uSunColor * olKey;
+
+    // Translucency: light through thin surfaces when looking towards the key light,
+    // and some light on the far side of back-lit leaves. Survives inside canopies a bit.
+    if (uOmLight.y > 0.0) {
+      float toward = pow(clamp(dot(-olV, L), 0.0, 1.0), 4.0);
+      float through = toward * 1.1 + clamp(-ndl, 0.0, 1.0) * 0.12;
+      float vis = mix(0.35, 1.0, shadow) * cloud;
+      direct += uSunColor * (uOmLight.y * through * vis) * (0.55 + 0.45 * albedo / max(olLuma(albedo), 0.05));
+    }
+    reflectedLight.directDiffuse += direct * BRDF_Lambert(albedo);
+
+    // Rim: fresnel, biased to the sun side, softened in shadow.
+    float fres = 1.0 - clamp(dot(olN, olV), 0.0, 1.0);
+    float rim = smoothstep(0.55, 0.85, fres) * (0.3 + 0.7 * clamp(ndl * 0.6 + 0.5, 0.0, 1.0)) * mix(0.45, 1.0, olSunVis);
+    reflectedLight.directDiffuse += uRimColor * uOmLight.x * rim * (albedo * 1.2 + 0.02);
+
+    // Toon specular: one crisp highlight.
+    if (uOmLight.z > 0.0) {
+      vec3 H = normalize(L + olV);
+      float sp = pow(clamp(dot(olN, H), 0.0, 1.0), uOmLight.w);
+      reflectedLight.directDiffuse += uSunColor * uOmLight.z * smoothstep(0.42, 0.58, sp) * olKey * 0.25;
+    }
+
+    // Point lights (view space): toon falloff, wrapped for translucent surfaces.
+    #if NUM_POINT_LIGHTS > 0
+    vec3 olGeo = -vViewPosition;
+    vec3 olPoint = vec3(0.0);
+    PointLight olPL;
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      olPL = pointLights[ i ];
+      vec3 lv = olPL.position - olGeo;
+      float d = length(lv);
+      float pn = dot(normal, lv / max(d, 1e-4));
+      float pd = max(smoothstep(-0.1, 0.3, pn), uOmLight.y * 0.6);
+      olPoint += olPL.color * olPointFalloff(d, olPL.distance) * pd;
+    }
+    #pragma unroll_loop_end
+    reflectedLight.directDiffuse += olPoint * BRDF_Lambert(albedo);
+    #endif
+
+    #ifdef OM_LIGHT_HOOK
+    OM_LIGHT_HOOK
+    #endif
+  }
+}
+`;
+
+const LIT_FADE = /* glsl */ `
+#include <clipping_planes_fragment>
+if (uOmFade.x > 0.0) {
+  // Screen-door fade near the draw distance (per instance, so whole plants dissolve together).
+  float olDist = distance(cameraPosition.xz, vOmOrigin.xz);
+  float olA = 1.0 - smoothstep(uOmFade.x - uOmFade.y, uOmFade.x, olDist);
+  float olIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  if (olA < 0.999 && olA <= olIgn) discard;
+}
+`;
+
+const LIT_EMISSIVE = /* glsl */ `
+#include <emissivemap_fragment>
+if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uOmPulse.y + olHash3(floor(vOmOrigin * 4.0)) * 6.2832);
+`;
+
+const LIT_DETAIL = /* glsl */ `
+diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, vec3(0.0), uOmSurf.x, uOmSurf.y);
+#include <lights_toon_fragment>
+`;
+
+const LIT_FOG = /* glsl */ `
+outgoingLight = omFog(outgoingLight, vOmWorld, cameraPosition);
+#include <opaque_fragment>
+`;
+
+// three's shadow declarations, with our cascade count (shadows.js renders CASCADES viewports).
+const SHADOW_PARS = ShaderChunk.shadowmap_pars_fragment.replace('#define SUN_LIGHT_CASCADES 2', `#define SUN_LIGHT_CASCADES ${CASCADES}`);
+
+function replaceOrThrow(src, search, replacement, what) {
+  if (!src.includes(search)) throw new Error(`lighting: cannot find ${search} in ${what} shader`);
+  return src.replace(search, replacement);
+}
+
+/**
+ * Turn a MeshToonMaterial into an openmap lit material.
+ *   key        program cache key (materials with the same key + three features share a program)
+ *   lit        LIT_DEFAULTS overrides (bands, softness, rim, translucency, ...)
+ *   uniforms   extra uniforms for the hooks
+ *   vertex / fragment   [[search, replace], ...] applied BEFORE the lighting patch
+ *   lightHook  GLSL run after the key light (can read olSunVis, olKey, olN, olV, albedo)
+ * Returns the material; its uniforms are material.userData.lit (see setLitUniforms).
+ */
+export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {}, vertex = [], fragment = [], lightHook = '' } = {}) {
+  const u = createLitUniforms(lit);
+  material.fog = false; // omFog replaces three's fog
+  material.userData.lit = u;
+  material.userData.omLit = true;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, sceneUniforms, shadowUniforms, u, uniforms);
+    let vs = shader.vertexShader, fs = shader.fragmentShader;
+    for (const [a, b] of vertex) vs = replaceOrThrow(vs, a, b, 'vertex');
+    for (const [a, b] of fragment) fs = replaceOrThrow(fs, a, b, 'fragment');
+    vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}\nvoid main() {\n  vOmLocal = position;`);
+    vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
+    fs = fs.replace('#include <shadowmap_pars_fragment>', SHADOW_PARS);
+    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\nvoid main() {`);
+    fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
+    fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', LIT_DETAIL, 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', LIT_LIGHTS.replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
+    fs = fs.replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '');
+    fs = replaceOrThrow(fs, '#include <opaque_fragment>', LIT_FOG, 'fragment');
+    fs = fs.replace('#include <fog_fragment>', '');
+    shader.vertexShader = vs;
+    shader.fragmentShader = fs;
+  };
+  material.customProgramCacheKey = () => key;
+  material.needsUpdate = true;
+  return material;
+}
+

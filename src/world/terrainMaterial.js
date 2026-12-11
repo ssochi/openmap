@@ -1,10 +1,10 @@
 // Terrain shading: procedural ground colours blended from painted layers,
-// slope and height, lit with the shared toon ramp.
+// slope and height, lit with the shared lighting model (src/render/lighting.js).
 import {
   ClampToEdgeWrapping, Color, DataTexture, FloatType, LinearFilter, MeshToonMaterial, RGBAFormat, RedFormat,
   UnsignedByteType, Vector2,
 } from 'three';
-import { ramps } from '../render/materials.js';
+import { applyLighting } from '../render/lighting.js';
 
 export const DEFAULT_PALETTE = {
   grassA: '#7fb53c', // sunny meadow green
@@ -61,6 +61,15 @@ vec3 omGrassColor(vec2 xz) {
   c = mix(c, uGrassDry, smoothstep(0.52, 0.72, n2) * 0.65);
   return c;
 }
+/** The lawn as the terrain paints it (grass colour + mottling + painterly strokes). Grass blades
+ *  blend into exactly this colour at distance, so there is no boundary. */
+vec3 omLawnColor(vec2 xz) {
+  vec3 c = omGrassColor(xz);
+  c *= 0.94 + 0.12 * omNoise(xz * 0.35);
+  float stroke = omNoise(vec2(xz.x * 0.9 + xz.y * 0.35, xz.y * 0.9 - xz.x * 0.35) * vec2(1.0, 3.2));
+  c *= 0.965 + 0.07 * stroke;
+  return c;
+}
 `;
 
 const TERRAIN_PARS = /* glsl */ `
@@ -94,9 +103,7 @@ const TERRAIN_COLOR = /* glsl */ `
   float fine = omNoise(wp.xz * 0.9);
   float mid = omFbm(wp.xz * 0.12);
 
-  vec3 col = omGrassColor(wp.xz);
-  // Subtle mottling so large lawns are not flat colour.
-  col *= 0.94 + 0.12 * omNoise(wp.xz * 0.35);
+  vec3 col = omLawnColor(wp.xz);
 
   // Dirt: two tones plus scattered pebbly specks.
   vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid));
@@ -137,20 +144,22 @@ const TERRAIN_COLOR = /* glsl */ `
 }
 `;
 
-/** Toon material for the terrain mesh. `uniforms` come from createGroundUniforms(). */
+/** Lit material for the terrain mesh. `uniforms` come from createGroundUniforms(). */
 export function createTerrainMaterial(uniforms) {
-  const mat = new MeshToonMaterial({ color: 0xffffff, gradientMap: ramps().soft });
-  mat.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vOmPos;\nvarying vec3 vOmNormal;\nvarying vec2 vOmUv;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOmPos = position;\nvOmNormal = normal;\nvOmUv = uv;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\n${TERRAIN_PARS}`)
-      .replace('#include <color_fragment>', TERRAIN_COLOR);
-  };
-  mat.customProgramCacheKey = () => 'om-terrain';
-  return mat;
+  const mat = new MeshToonMaterial({ color: 0xffffff });
+  return applyLighting(mat, {
+    key: 'om-terrain',
+    uniforms,
+    lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.35, detail: 'none', shadowTint: 0.4 },
+    vertex: [
+      ['#include <common>', '#include <common>\nvarying vec3 vOmPos;\nvarying vec3 vOmNormal;\nvarying vec2 vOmUv;'],
+      ['#include <begin_vertex>', '#include <begin_vertex>\nvOmPos = position;\nvOmNormal = normal;\nvOmUv = uv;'],
+    ],
+    fragment: [
+      ['#include <common>', `#include <common>\n${TERRAIN_PARS}`],
+      ['#include <color_fragment>', TERRAIN_COLOR],
+    ],
+  });
 }
 
 /** RGBA8 texture of the painted layers: R dirt, G sand, B rock, A snow. */

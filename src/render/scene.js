@@ -27,6 +27,7 @@ export const sceneUniforms = {
   uFogColor: { value: new Color('#bfe0f2') },
   uFogSunColor: { value: new Color('#fff1d0') }, // fog colour when looking towards the sun
   uFogParams: { value: new Vector4(0.0016, 0.012, 0, 0.92) }, // density /m, height falloff /m, base height, max opacity
+  uFogStart: { value: 30 }, // metres of clear air in front of the camera before the fog starts
 
   // Clouds: one density field drives both the sky layer and the shadows on the ground.
   uCloudParams: { value: new Vector4(520, 0.46, 0.35, 900) }, // feature size (m), coverage 0..1, shadow strength 0..1, altitude (m)
@@ -51,6 +52,7 @@ uniform float uWindStrength;
 uniform vec3 uSunDir, uSunColor, uAmbientSky, uAmbientGround, uShadowTint, uRimColor;
 uniform vec3 uFogColor, uFogSunColor;
 uniform vec4 uFogParams;
+uniform float uFogStart;
 uniform vec4 uCloudParams;
 uniform vec2 uCloudOffset;
 uniform vec3 uCloudColor, uCloudShade;
@@ -86,7 +88,7 @@ float omCloudShadow(vec3 worldPos) {
 /** Fog amount 0..1 between the camera and a world position (exponential height fog). */
 float omFogAmount(vec3 worldPos, vec3 camPos) {
   vec3 d = worldPos - camPos;
-  float dist = length(d);
+  float dist = max(length(d) - uFogStart, 0.0);
   float k = uFogParams.y;
   float h0 = camPos.y - uFogParams.z;
   float dy = d.y;
@@ -103,24 +105,32 @@ vec3 omFogColor(vec3 viewDir) {
   return mix(uFogColor, uFogSunColor, s * s * s * 0.7);
 }
 
-/** Apply the atmosphere to a lit colour. */
+/** Apply the atmosphere to a lit colour (linear in, linear out). The blend happens in a
+ *  perceptual (gamma 2) space, like painted haze: dark saturated colours do not wash out first. */
 vec3 omFog(vec3 color, vec3 worldPos, vec3 camPos) {
   vec3 d = worldPos - camPos;
-  return mix(color, omFogColor(normalize(d)), omFogAmount(worldPos, camPos));
+  vec3 c = mix(sqrt(max(color, vec3(0.0))), sqrt(omFogColor(normalize(d))), omFogAmount(worldPos, camPos));
+  return c * c;
 }
 `;
 
 const _c = new Color();
 const lin = (hex, k = 1) => _c.set(hex).clone().multiplyScalar(k);
 
+/** Unit direction towards a light from elevation above the horizon / azimuth clockwise from north (-Z), degrees. */
+export function directionFromAngles(elevation, azimuth, target = new Vector3()) {
+  const e = (elevation * Math.PI) / 180, a = (azimuth * Math.PI) / 180;
+  return target.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+}
+
 /**
  * Write a preset (see presets.js) into sceneUniforms. Sun direction: elevation above the
- * horizon and azimuth clockwise from north (-Z), both in degrees.
+ * horizon and azimuth clockwise from north (-Z), both in degrees. An optional `p.moon`
+ * ({ elevation, azimuth }, set by timeofday.js) places the moon; otherwise it is opposite the sun.
  */
 export function setSceneFromPreset(p) {
   const u = sceneUniforms;
-  const e = (p.sun.elevation * Math.PI) / 180, a = (p.sun.azimuth * Math.PI) / 180;
-  u.uSunDir.value.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+  directionFromAngles(p.sun.elevation, p.sun.azimuth, u.uSunDir.value);
   u.uSunColor.value.copy(lin(p.sun.color, p.sun.intensity));
   u.uAmbientSky.value.copy(lin(p.ambient.sky, p.ambient.intensity));
   u.uAmbientGround.value.copy(lin(p.ambient.ground, p.ambient.intensity));
@@ -137,6 +147,7 @@ export function setSceneFromPreset(p) {
   u.uSkyGround.value.set(p.sky.ground);
   u.uSunDisc.value.set(p.sky.sunDisc);
   u.uStars.value = p.sky.stars;
-  u.uMoonDir.value.copy(u.uSunDir.value).negate();
+  if (p.moon) directionFromAngles(p.moon.elevation, p.moon.azimuth, u.uMoonDir.value);
+  else u.uMoonDir.value.copy(u.uSunDir.value).negate();
   return u;
 }

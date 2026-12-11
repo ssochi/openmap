@@ -7,10 +7,11 @@
 //   &shot=1                render one still frame, then set window.__ready (used by tools/shot.mjs)
 import {
   ACESFilmicToneMapping, Box3, CanvasTexture, CircleGeometry, Clock, Color, Mesh, MeshToonMaterial, NoToneMapping,
-  PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Vector3, WebGLRenderer,
+  PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/environment.js';
+import { configureRenderer } from '../render/shadows.js';
 import { ramps, windUniforms } from '../render/materials.js';
 import { polyToObject } from '../render/build.js';
 import { buildAsset, listAssets } from '../assets/index.js';
@@ -34,8 +35,7 @@ renderer.setPixelRatio(SHOT ? 1 : Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = NoToneMapping;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = PCFShadowMap;
+configureRenderer(renderer);
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
