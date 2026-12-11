@@ -7,6 +7,7 @@ import { windUniforms } from './materials.js';
 import { Sky } from './sky.js'; // [sky-preview]
 import { resolvePreset } from './presets.js'; // [sky-preview]
 import { sceneUniforms, setSceneFromPreset } from './scene.js'; // [sky-preview]
+import { AmbientParticles } from './particles.js'; // [sky-preview]
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -109,6 +110,7 @@ export class Environment {
     this.sun.color.copy(su.uSunColor.value); this.sun.intensity = 1; this.hemi.color.copy(su.uAmbientSky.value); this.hemi.groundColor.copy(su.uAmbientGround.value); this.hemi.intensity = 1; scene.fog.color.copy(su.uFogColor.value); // [sky-preview]
 
     this.skyObj = new Sky(); this.sky = this.skyObj.mesh; // [sky-preview]
+    this.particles = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('particles') || '' : '').split(',').filter(Boolean).map((kind) => new AmbientParticles({ kind })); this.particles.forEach((p) => scene.add(p.object)); // [sky-preview]
     scene.add(this.sky);
 
     this.setSun(o.elevation, o.azimuth);
@@ -135,7 +137,7 @@ export class Environment {
 
   /** Keep the sky centred on the camera and the shadow frustum around `focus`. */
   update(camera, focus = null) {
-    this.skyObj.update(camera); sceneUniforms.uCloudOffset.value.fromArray(this.look.clouds.speed).multiplyScalar(sceneUniforms.uTime.value); // [sky-preview]
+    this.skyObj.update(camera); this.particles.forEach((p) => p.update(camera)); sceneUniforms.uCloudOffset.value.fromArray(this.look.clouds.speed).multiplyScalar(sceneUniforms.uTime.value); // [sky-preview]
     const f = focus || _focus.copy(camera.position).addScaledVector(camera.getWorldDirection(_dir), this.shadowRange * 0.6);
     // Snap to shadow texels so the shadows do not swim while moving.
     const texel = (this.shadowRange * 2) / this.sun.shadow.mapSize.x * 4;
