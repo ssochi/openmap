@@ -11,12 +11,15 @@ export default function build(map) {
   t.raise(46, { x: 470, z: 200, radius: 190, falloff: 0.8 });           // the rise we stand on
   // Terraced table lands away from the basin (smooth mask, no visible seam).
   t.terrace({ step: 22, sharpness: 0.85, area: (x, z) => Math.min(1, Math.max(0, (Math.hypot(x, z - 60) - 380) / 160)) });
-  t.mountain({ x: -420, z: -520, radius: 400, height: 260, roughness: 0.5, seed: 2 });
-  t.mountain({ x: 240, z: -650, radius: 420, height: 300, roughness: 0.55, seed: 3 });
-  t.mountain({ x: 700, z: -300, radius: 360, height: 220, roughness: 0.5, seed: 4 });
+  // A range closing the far shore, lower wooded hills stepping down to the water in front of it.
+  t.mountain({ x: -330, z: -400, radius: 280, height: 60, peaks: 4, stretch: 2.2, angle: 0.25, roughness: 0.4, seed: 5 });
+  t.mountain({ x: 420, z: -420, radius: 260, height: 50, peaks: 3, stretch: 2.0, angle: -0.2, roughness: 0.4, seed: 6 });
+  t.mountain({ x: -460, z: -660, radius: 460, height: 190, peaks: 4, stretch: 1.8, angle: 0.2, roughness: 0.5, seed: 2 });
+  t.mountain({ x: 220, z: -720, radius: 460, height: 225, peaks: 4, stretch: 1.9, angle: -0.05, roughness: 0.5, seed: 3 });
+  t.mountain({ x: 760, z: -330, radius: 380, height: 160, peaks: 3, stretch: 1.6, angle: -1.0, roughness: 0.5, seed: 4 });
   t.noise({ amplitude: 1.8, scale: 55, octaves: 3, seed: 3 });
-  t.crags({ amplitude: 7, scale: 24, seed: 2 });
-  t.rockSlope = 30;
+  t.crags({ amplitude: 7, scale: 24, seed: 2, area: (x, z) => 1 - Math.min(1, Math.max(0, (t.heightAt(x, z) - 90) / 40)) });
+  t.rockSlope = 39;
   t.rockStyle = { strata: 0.3, blocks: 0.5 };
 
   map.colors({ grassA: '#86b84a', grassB: '#6aa040', grassDry: '#a9b858', rockA: '#bdb6a6', rockB: '#8a8376', sand: '#d2c69a' },

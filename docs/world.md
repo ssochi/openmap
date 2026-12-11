@@ -52,7 +52,7 @@ export default function build(map) {
 | `fill(height, area?)` | 设为固定高度 |
 | `noise({ amplitude, scale, octaves, ridged, billow, seed, area })` | 分形噪声起伏；`scale` 是地貌特征的尺度（米） |
 | `hill({ x, z, radius, height })` | 平滑的小山（`height` 为负即洼地） |
-| `mountain({ x, z, radius, height, roughness, sharpness, seed })` | 带山脊的山峰 |
+| `mountain({ x, z, radius, height, roughness, peaks = 3, stretch = 1.5, angle, blunt = 0.5, sharpness, stack, seed })` | 山体：沿山脊排布 `peaks` 个圆顶主峰，坡面被山脊线和冲沟切割；`stretch` 沿 `angle`（弧度，0 = 东西向）拉长，`blunt` 让峰顶和棱线变钝（`peaks: 1, blunt: 0` 退回单个尖锥）。重叠的山会融合成一条山脉而不是叠高（`stack: true` 则叠加）。远山要好看：`height / radius` 保持 0.3–0.5，前低后高排两三层，`rockSlope` 调到 38–40 让缓坡长草、陡面露岩 |
 | `plateau({ height, ...area })` | 抬升 / 压低到一个平顶（台地、悬崖）；`falloff` 越小崖壁越陡 |
 | `flatten({ height?, strength, ...area })` | 压平（建筑地基、营地） |
 | `raise(amount, area)` | 区域内相对抬升 / 降低 |

@@ -12,16 +12,18 @@ export default function build(map) {
   t.terrace({ step: 30, sharpness: 0.88 });
   t.noise({ amplitude: 5, scale: 140, octaves: 3, seed: 2 });
   // Ranges along the far side.
-  t.mountain({ x: -470, z: -560, radius: 420, height: 300, roughness: 0.5, seed: 5 });
-  t.mountain({ x: -80, z: -700, radius: 380, height: 210, roughness: 0.55, seed: 6 });
-  t.mountain({ x: 380, z: -610, radius: 400, height: 260, roughness: 0.5, seed: 7 });
-  t.mountain({ x: 700, z: -250, radius: 330, height: 200, roughness: 0.5, seed: 8 });
+  // Layered ranges: low wooded front hills, the main snow-capped range behind them, a far shoulder in the east.
+  t.mountain({ x: -300, z: -340, radius: 300, height: 70, peaks: 4, stretch: 2.4, angle: 0.15, roughness: 0.4, seed: 9 });
+  t.mountain({ x: 430, z: -400, radius: 280, height: 60, peaks: 3, stretch: 2.2, angle: -0.3, roughness: 0.4, seed: 10 });
+  t.mountain({ x: -430, z: -660, radius: 460, height: 215, peaks: 4, stretch: 1.8, angle: 0.1, roughness: 0.5, seed: 5 });
+  t.mountain({ x: 80, z: -720, radius: 420, height: 150, peaks: 3, stretch: 1.6, angle: -0.1, roughness: 0.5, seed: 6 });
+  t.mountain({ x: 540, z: -660, radius: 440, height: 185, peaks: 4, stretch: 1.8, angle: -0.35, roughness: 0.5, seed: 7 });
   t.noise({ amplitude: 1.6, scale: 50, octaves: 3, seed: 3 });
-  t.crags({ amplitude: 7, scale: 24, seed: 1 });
+  t.crags({ amplitude: 7, scale: 24, seed: 1, area: (x, z) => 1 - Math.min(1, Math.max(0, (t.heightAt(x, z) - 110) / 40)) });
   t.smooth({ iterations: 1, strength: 0.5 });
-  t.rockSlope = 31;
+  t.rockSlope = 39;
   t.rockStyle = { strata: 0.3, blocks: 0.5 };
-  t.snowLine = 250;
+  t.snowLine = 225;
 
   map.colors({ grassA: '#7fc447', grassB: '#63ad3c', grassDry: '#9fc653', rockA: '#d9d6c6', rockB: '#a09c8c', dirt: '#b39a68' });
   map.lake({ x: 40, z: 60, radius: 80, depth: 5, irregularity: 0.45, seed: 2 });
@@ -40,7 +42,7 @@ export default function build(map) {
     time: 10.5,
     fogScale: 1,
     look: {
-      fog: { color: '#bfdcf0', sunColor: '#eef0e2', density: 0.0019, heightFalloff: 0.0045, max: 0.9 },
+      fog: { color: '#a9cdea', sunColor: '#e6eee6', density: 0.0013, heightFalloff: 0.004, max: 0.8 },
       sky: { zenith: '#4d9ae6', horizon: '#cfe8f6' },
       clouds: { cover: 0.42, soft: 0.8, scale: 800 },
     },
