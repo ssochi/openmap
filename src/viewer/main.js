@@ -10,10 +10,11 @@
 //   &shot=1                render one still frame, then set window.__ready (used by tools/shot.mjs)
 import {
   Box3, CanvasTexture, CircleGeometry, Color, Mesh, MeshToonMaterial, NoToneMapping,
-  PCFShadowMap, PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Timer, Vector3, WebGLRenderer,
+  PerspectiveCamera, SRGBColorSpace, Scene, Sprite, SpriteMaterial, Timer, Vector3, WebGLRenderer,
 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/environment.js';
+import { configureRenderer } from '../render/shadows.js';
 import { ramps } from '../render/materials.js';
 import { sceneUniforms } from '../render/scene.js';
 import { PRESETS as LOOKS } from '../render/presets.js';
@@ -50,10 +51,7 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = SRGBColorSpace;
 renderer.toneMapping = NoToneMapping;
 renderer.info.autoReset = false; // the post pipeline renders several times per frame; reset once per frame
-// --- renderer configuration: shadows (keep this block small and in one place) ---
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = PCFShadowMap;
-// --- end renderer configuration ---
+configureRenderer(renderer);
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
@@ -98,7 +96,7 @@ function label(text) {
 
 /** Lay out labelled PolyMeshes in rows on a flat ground. items: [{ label, mesh }] */
 function showGallery(items, title) {
-  ctx.env = new Environment(scene, { preset: params.get('preset') || 'day', fogNear: 200, fogFar: 2000, shadowRange: 40 });
+  ctx.env = new Environment(scene, { preset: params.get('preset') || 'day', time: params.has('tod') ? Number(params.get('tod')) : null, fogNear: 200, fogFar: 2000, shadowRange: 40 });
   ctx.environment = ctx.env;
   const perRow = Number(params.get('cols')) || Math.ceil(Math.sqrt(items.length * 1.8));
   const box = new Box3();
@@ -351,7 +349,6 @@ async function start() {
 
   // Time of day and colour grade of the active look.
   const env = ctx.environment || ctx.env;
-  if (params.has('tod')) env?.setTime?.(Number(params.get('tod')));
   post.setGrade(env?.grade || LOOKS[ctx.look]?.grade || LOOKS.day.grade);
 
   panel = buildPanel();

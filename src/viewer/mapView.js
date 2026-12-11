@@ -13,6 +13,9 @@ export async function showMap(ctx, name) {
   const map = new WorldMap(mod.config || {});
   await mod.default(map);
   if (params.has('preset')) map.environment({ preset: params.get('preset') });
+  if (params.has('tod')) map.environment({ time: Number(params.get('tod')) });
+  if (params.has('weather')) map.environment({ weather: params.get('weather') });
+  if (params.has('particles')) map.environment({ particles: params.get('particles') });
   const top = params.get('view') === 'top';
   if (top) map.grass(false).environment({ fogNear: 1e5, fogFar: 2e5, shadowRange: map.size * 0.75 });
   if (params.has('shadow')) map.environment({ shadowRange: Number(params.get('shadow')) });

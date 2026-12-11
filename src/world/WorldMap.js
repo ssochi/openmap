@@ -291,7 +291,12 @@ export class WorldMap {
     return this;
   }
 
-  /** Sky / light / fog: environment({ preset: 'day', elevation, azimuth, fogNear, fogFar, shadowRange }). */
+  /**
+   * Sky / light / fog: environment({ preset: 'day', time, weather, elevation, azimuth, fogNear, fogFar,
+   * fogDensity, cloudCover, shadowRange, shadowFar, lights: [{ position, color, intensity, distance }],
+   * particles: 'motes' | 'fireflies' | 'petals' | 'leaves' (or a list) }).
+   * See docs/render.md.
+   */
   environment(options = {}) {
     this.envOptions = { ...this.envOptions, ...options };
     return this;
@@ -334,7 +339,8 @@ export class WorldMap {
     const group = new Group();
     group.name = 'world';
 
-    const env = environment ? new Environment(scene, { fogNear: 30, fogFar: terrain.size * 1.6, ...this.envOptions }) : null;
+    // Fog density of the presets is tuned for a 512 m map; larger maps get thinner fog (as before).
+    const env = environment ? new Environment(scene, { fogScale: 849 / (30 + terrain.size * 1.6), terrain, ...this.envOptions }) : null;
 
     const ground = createGroundUniforms(this.palette);
     ground.uSplat.value = createSplatTexture(terrain);

@@ -1,153 +1,305 @@
-// Sky dome, sun, ambient light and fog - the "look" of the world.
-import {
-  BackSide, Color, DirectionalLight, Fog, HemisphereLight, Mesh, ShaderMaterial, SphereGeometry, Vector3,
-} from 'three';
-import { DEG } from '../modeler/math.js';
-import { windUniforms } from './materials.js';
-import { Sky } from './sky.js'; // [sky-preview]
-import { resolvePreset } from './presets.js'; // [sky-preview]
-import { sceneUniforms, setSceneFromPreset } from './scene.js'; // [sky-preview]
-import { AmbientParticles } from './particles.js'; // [sky-preview]
+// The "look" of the world: time of day, weather, key light with cascaded shadows, point
+// lights, sky. The Environment owns sceneUniforms (scene.js) and writes them every frame;
+// every material reads lighting / fog / clouds from there.
+//
+//   const env = new Environment(scene, { preset: 'day', time: 9.5, shadowRange: 140 });
+//   env.setTime(18.5);  env.setPreset('overcast');  env.addLight({ position: [x, y, z], color: '#ffa040', intensity: 8, distance: 12 });
+//   env.update(camera)  // every frame
+import { Color, Fog, PointLight, Vector2, Vector3 } from 'three';
+import { PRESETS } from './presets.js';
+import { directionFromAngles, sceneUniforms, setSceneFromPreset } from './scene.js';
+import { Sky } from './sky.js';
+import { AmbientParticles } from './particles.js';
+import { applyWeather, clonePreset, fogDensityScale, lerpLook, lookAtTime } from './timeofday.js';
+import { createSun } from './shadows.js';
+import { adoptMaterials } from './materials.js';
 
-const SKY_VERT = /* glsl */ `
-varying vec3 vDir;
-void main() {
-  vDir = position;
-  vec4 p = modelViewMatrix * vec4(position, 0.0);
-  gl_Position = (projectionMatrix * vec4(p.xyz, 1.0)).xyww;
-}`;
+export { PRESETS };
 
-const SKY_FRAG = /* glsl */ `
-uniform vec3 uZenith, uHorizon, uGround, uSunColor, uCloudColor, uCloudShade;
-uniform vec3 uSunDir;
-uniform float uTime, uCloudCover;
-varying vec3 vDir;
+const _dir = new Vector3();
 
-float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float vnoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
-}
-float fbm(vec2 p) {
-  float a = 0.5, s = 0.0;
-  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 17.0; a *= 0.5; }
-  return s;
-}
+// ------------------------------------------------------------------------------ environment
 
-void main() {
-  vec3 d = normalize(vDir);
-  float h = d.y;
-  vec3 col = mix(uHorizon, uZenith, pow(clamp(h, 0.0, 1.0), 0.55));
-  col = mix(col, uGround, smoothstep(0.0, -0.25, h));
-
-  float sd = max(dot(d, uSunDir), 0.0);
-  col += uSunColor * (pow(sd, 350.0) * 2.0 + pow(sd, 24.0) * 0.22 + pow(sd, 4.0) * 0.1);
-
-  if (h > 0.0) {
-    // Flat cloud layer, stylised: soft-stepped fbm with a lit top edge.
-    vec2 uv = d.xz / (h + 0.12) * 1.3 + uTime * 0.006;
-    float n = fbm(uv);
-    float n2 = fbm(uv + uSunDir.xz * 0.12);
-    float cover = smoothstep(1.0 - uCloudCover, 1.0 - uCloudCover + 0.11, n);
-    float lit = smoothstep(0.02, -0.08, n2 - n);
-    vec3 cloud = mix(uCloudShade, uCloudColor, lit * 0.75 + 0.25);
-    float fade = smoothstep(0.0, 0.22, h);
-    col = mix(col, cloud, cover * fade * 0.95);
-  }
-  gl_FragColor = vec4(col, 1.0);
-  #include <colorspace_fragment>
-}`;
-
-export const PRESETS = {
-  day: {
-    zenith: '#2a7fdc', horizon: '#bfe3f6', ground: '#9fc7d8', fog: '#bfe0f2',
-    sun: '#fff3d6', sunIntensity: 2.5, hemiSky: '#cfe8ff', hemiGround: '#8fa36b', hemiIntensity: 1.55,
-    elevation: 48, azimuth: 135, cloudCover: 0.46,
-  },
-  morning: {
-    zenith: '#4f93d8', horizon: '#ffe3c2', ground: '#c9c0b2', fog: '#f3dcc6',
-    sun: '#ffd9a8', sunIntensity: 2.3, hemiSky: '#d5e4ff', hemiGround: '#9a9a70', hemiIntensity: 1.35,
-    elevation: 18, azimuth: 100, cloudCover: 0.42,
-  },
-  sunset: {
-    zenith: '#3d5fa8', horizon: '#ffb37a', ground: '#c08d7a', fog: '#f0b58e',
-    sun: '#ff9d5c', sunIntensity: 2.4, hemiSky: '#c9c6ee', hemiGround: '#8a7a5c', hemiIntensity: 1.2,
-    elevation: 9, azimuth: 250, cloudCover: 0.5,
-  },
-  overcast: {
-    zenith: '#8fa5b8', horizon: '#d5dde2', ground: '#b5bcc0', fog: '#cfd8dd',
-    sun: '#ffffff', sunIntensity: 1.2, hemiSky: '#e6eef5', hemiGround: '#8f987f', hemiIntensity: 2.0,
-    elevation: 55, azimuth: 135, cloudCover: 0.8,
-  },
+const DEFAULTS = {
+  preset: 'day',
+  time: null, // hours; null = use the preset as is
+  weather: null, // a preset without `hour` blended over the time of day
+  weatherAmount: 1,
+  shadowRange: 140, // legacy: shadow distance = shadowRange * 4.3 (140 -> 600 m)
+  shadowFar: null,
+  shadowMapSize: 2048,
+  fogScale: 1, // multiplies the preset fog density
+  legacyFog: false, // also set scene.fog, for stock three materials that are not on omFog
+  particles: null, // ambient particles: 'motes' | 'fireflies' | 'petals' | 'leaves', a list, or [{ kind, density, ... }]
+  timeScale: 0, // in-game hours per real second
 };
 
 /**
- * Sets up sky, sun (with shadows), hemisphere light and fog on a scene.
- *   const env = new Environment(scene, { preset: 'day', fogNear: 120, fogFar: 900, shadowRange: 140 });
- *   env.update(camera)   // every frame: keeps sky + shadow frustum around the camera
+ * Sets up the key light (sun / moon with cascaded shadows), sky and atmosphere on a scene.
+ * Options: { preset, time, weather, elevation, azimuth, fogNear, fogFar, fogDensity, fogScale,
+ *            cloudCover, shadowRange, shadowFar, shadowMapSize, shadows, lights: [...], particles, timeScale }
  */
 export class Environment {
   constructor(scene, opts = {}) {
     this.scene = scene;
-    const o = { ...PRESETS[opts.preset || 'day'], fogNear: 150, fogFar: 1100, shadowRange: 140, shadowMapSize: 4096, ...opts };
-    this.options = o;
-    this.look = resolvePreset(opts.preset || 'day'); setSceneFromPreset(this.look); // [sky-preview]
-    const su = sceneUniforms; o.elevation = opts.elevation ?? this.look.sun.elevation; o.azimuth = opts.azimuth ?? this.look.sun.azimuth; // [sky-preview]
+    const o = { ...DEFAULTS, ...opts };
+    this.opts = o;
+    this.time = o.time ?? null;
+    this.presetName = o.preset;
+    this.weather = o.weather ?? null;
+    this.weatherAmount = o.weatherAmount;
+    this.timeScale = o.timeScale;
+    if (this.time !== null && PRESETS[o.preset] && PRESETS[o.preset].hour === undefined && !o.weather) this.weather = o.preset;
+    this.sunOverride = o.elevation !== undefined || o.azimuth !== undefined ? { elevation: o.elevation, azimuth: o.azimuth } : null;
+    this.fogScale = o.fogScale * (o.fogNear !== undefined || o.fogFar !== undefined ? fogDensityScale(o.fogNear, o.fogFar) : 1);
+    this.fogDensity = o.fogDensity ?? null;
+    this.cloudCover = o.cloudCover ?? null;
 
-    this.sunDir = new Vector3();
-    this.sun = new DirectionalLight(o.sun, o.sunIntensity);
-    this.sun.castShadow = opts.shadows !== false;
-    this.sun.shadow.mapSize.set(o.shadowMapSize, o.shadowMapSize);
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.06;
-    scene.add(this.sun, this.sun.target);
+    this.sunDir = sceneUniforms.uSunDir.value; // live reference (water reads it)
+    this.sun = createSun({ far: o.shadowFar ?? o.shadowRange * 4.3, mapSize: o.shadowMapSize, castShadow: o.shadows !== false });
+    scene.add(this.sun);
 
-    this.hemi = new HemisphereLight(o.hemiSky, o.hemiGround, o.hemiIntensity);
-    scene.add(this.hemi);
+    this.sky = new Sky();
+    scene.add(this.sky.mesh);
+    this.skyMaterial = this.sky.material;
 
-    scene.fog = new Fog(new Color(o.fog), o.fogNear, o.fogFar);
-    this.sun.color.copy(su.uSunColor.value); this.sun.intensity = 1; this.hemi.color.copy(su.uAmbientSky.value); this.hemi.groundColor.copy(su.uAmbientGround.value); this.hemi.intensity = 1; scene.fog.color.copy(su.uFogColor.value); // [sky-preview]
+    this.particles = [];
+    const kinds = typeof o.particles === 'string' ? o.particles.split(',') : o.particles || [];
+    for (const k of kinds) if (k) this.addParticles(typeof k === 'string' ? { kind: k.trim() } : k);
 
-    this.skyObj = new Sky(); this.sky = this.skyObj.mesh; // [sky-preview]
-    this.particles = (typeof location !== 'undefined' ? new URLSearchParams(location.search).get('particles') || '' : '').split(',').filter(Boolean).map((kind) => new AmbientParticles({ kind })); this.particles.forEach((p) => scene.add(p.object)); // [sky-preview]
-    scene.add(this.sky);
+    this.shadowInterval = o.shadowInterval ?? 4; // frames between shadow refreshes for a still camera
 
-    this.setSun(o.elevation, o.azimuth);
-    this.setShadowRange(o.shadowRange);
+    this.lights = [];
+    for (const l of o.lights || []) this.addLight(l);
+
+    this._cloudSpeed = new Vector2();
+    this._lastTime = null;
+    this._transition = null;
+    this.look = null;
+    this.options = {};
+    this._apply();
+    this.setShadowRange(o.shadowRange, o.shadowFar);
   }
 
-  /** Sun position in degrees: elevation above the horizon, azimuth clockwise from north (-Z). */
+  // ------------------------------------------------------------------ look
+
+  /** Colour grade of the current look (feed it to the post pipeline: post.setGrade(env.grade)). */
+  get grade() {
+    return this.look?.grade;
+  }
+
+  /** The look the current settings ask for (before any transition). */
+  targetLook() {
+    let look;
+    if (this.time !== null) look = lookAtTime(this.time);
+    else {
+      const p = PRESETS[this.presetName] || PRESETS.day;
+      look = clonePreset(p);
+      look.daylight = (p.sky?.stars ?? 0) >= 0.5 ? 0 : 1;
+    }
+    if (this.weather && PRESETS[this.weather]) look = applyWeather(look, PRESETS[this.weather], this.weatherAmount);
+    if (this.sunOverride && this.time === null) {
+      if (this.sunOverride.elevation !== undefined) look.sun.elevation = this.sunOverride.elevation;
+      if (this.sunOverride.azimuth !== undefined) look.sun.azimuth = this.sunOverride.azimuth;
+    }
+    if (this.cloudCover !== null) look.clouds.cover = this.cloudCover;
+    look.fog.density = (this.fogDensity ?? look.fog.density) * this.fogScale;
+    return look;
+  }
+
+  _apply() {
+    let look = this.targetLook();
+    const tr = this._transition;
+    if (tr) {
+      const k = Math.min(1, (sceneUniforms.uTime.value - tr.start) / tr.duration);
+      const s = k * k * (3 - 2 * k);
+      look = lerpLook(tr.from, look, s);
+      if (k >= 1) this._transition = null;
+    }
+    this.look = look;
+    setSceneFromPreset(look);
+    const u = sceneUniforms;
+    this._cloudSpeed.set(...(look.clouds.speed || [0, 0]));
+    // Stock three objects (and stock materials before adoption) still see a matching light.
+    this.sun.color.copy(u.uSunColor.value).multiplyScalar(1 / Math.max(look.sun.intensity, 1e-3));
+    this.sun.intensity = look.sun.intensity;
+    // Legacy fields some materials read (water).
+    this.options.horizon = look.sky.horizon;
+    this.options.sun = look.sun.color;
+    this.options.fog = look.fog.color;
+    if (this.opts.legacyFog) this._legacyFog();
+    else this.scene.fog = null;
+  }
+
+  /** Approximate the height fog with three's linear fog for materials that do not use omFog. */
+  _legacyFog(cameraY = 10) {
+    const [density, falloff, base] = sceneUniforms.uFogParams.value.toArray();
+    const eff = density * Math.exp(-falloff * Math.max(0, cameraY - base));
+    const far = 1.8 / Math.max(eff, 1e-7);
+    if (!this.scene.fog || !this.scene.fog.isFog) this.scene.fog = new Fog(new Color(), 0, far);
+    this.scene.fog.color.copy(sceneUniforms.uFogColor.value);
+    this.scene.fog.near = 0;
+    this.scene.fog.far = far;
+  }
+
+  _startTransition(duration) {
+    if (duration > 0 && this.look) this._transition = { from: clonePreset(this.look), start: sceneUniforms.uTime.value, duration };
+    else this._transition = null;
+  }
+
+  /**
+   * Switch look preset. Presets with an `hour` (night, morning, day, sunset) set the base look
+   * (and the time, if a time of day is active); weather presets (overcast) blend over it.
+   */
+  setPreset(name, { duration = 0 } = {}) {
+    const p = PRESETS[name];
+    if (!p) throw new Error(`Unknown preset "${name}". Known: ${Object.keys(PRESETS).join(', ')}`);
+    this._startTransition(duration);
+    if (p.hour === undefined) {
+      if (this.time !== null) this.weather = name, this.weatherAmount = 1;
+      else this.presetName = name, this.weather = null;
+    } else {
+      this.presetName = name;
+      this.weather = null;
+      if (this.time !== null) this.time = p.hour;
+    }
+    this._apply();
+    return this;
+  }
+
+  /** Time of day in hours (0..24): blends the keyframe presets, moves the sun / moon. null = preset only. */
+  setTime(hours, { duration = 0 } = {}) {
+    this._startTransition(duration);
+    this.time = hours === null ? null : ((hours % 24) + 24) % 24;
+    this._apply();
+    return this;
+  }
+
+  /** Blend a weather preset (e.g. 'overcast') over the current look; null clears it. */
+  setWeather(name, amount = 1, { duration = 0 } = {}) {
+    this._startTransition(duration);
+    this.weather = name;
+    this.weatherAmount = amount;
+    this._apply();
+    return this;
+  }
+
+  /** Fixed key-light position in degrees (elevation above the horizon, azimuth clockwise from north). */
   setSun(elevation, azimuth) {
-    const e = elevation * DEG, a = azimuth * DEG;
-    this.sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
-    sceneUniforms.uSunDir.value.copy(this.sunDir); // [sky-preview]
+    this.sunOverride = { elevation, azimuth };
+    if (this.time === null) this._apply();
+    else directionFromAngles(elevation, azimuth, sceneUniforms.uSunDir.value);
     return this;
   }
 
-  /** Half-size in metres of the square area around the focus point that receives shadows. */
-  setShadowRange(range) {
+  /** Shadow distance. `range` is the legacy half-size of the old shadow box (far = range * 4.3). */
+  setShadowRange(range, far = null) {
     this.shadowRange = range;
-    const c = this.sun.shadow.camera;
-    c.left = -range; c.right = range; c.top = range; c.bottom = -range;
-    c.near = 1; c.far = range * 6;
-    c.updateProjectionMatrix();
+    this.shadowFar = far ?? range * 4.3;
+    this.sun.shadow.camera.far = this.shadowFar;
     return this;
   }
 
-  /** Keep the sky centred on the camera and the shadow frustum around `focus`. */
+  // ---------------------------------------------------------------- lights
+
+  /**
+   * Point light with a toon falloff (campfire, lantern):
+   *   addLight({ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12, flicker: 0.15 })
+   * Returns the THREE.PointLight (remove with removeLight). Lights do not cast shadows.
+   */
+  addLight({ position = [0, 2, 0], color = '#ffb060', intensity = 6, distance = 12, decay = 1, flicker = 0 } = {}) {
+    const light = new PointLight(new Color(color), intensity, distance, decay);
+    if (Array.isArray(position)) light.position.set(...position);
+    else light.position.copy(position);
+    light.castShadow = false;
+    light.userData.om = { intensity, flicker, seed: this.lights.length * 7.31 + 1.7 };
+    this.scene.add(light);
+    this.lights.push(light);
+    return light;
+  }
+
+  removeLight(light) {
+    this.scene.remove(light);
+    this.lights = this.lights.filter((l) => l !== light);
+    light.dispose?.();
+  }
+
+  /**
+   * Ambient particles that follow the camera: addParticles({ kind: 'motes' | 'fireflies' | 'petals' | 'leaves',
+   * density: 'low' | 'medium' | 'high', terrain }). Returns the AmbientParticles (remove with removeParticles).
+   */
+  addParticles(opts = {}) {
+    const p = new AmbientParticles({ terrain: this.opts.terrain, ...opts });
+    this.scene.add(p.object);
+    this.particles.push(p);
+    return p;
+  }
+
+  removeParticles(p) {
+    this.scene.remove(p.object);
+    this.particles = this.particles.filter((q) => q !== p);
+    p.dispose?.();
+  }
+
+  // ---------------------------------------------------------------- frame
+
+  /**
+   * Re-render the shadow cascades only when they can change: the camera or the light moved,
+   * or every `shadowInterval` frames for wind-swayed casters. Shadow passes are the dominant
+   * cost in software rendering (3 cascades), so a still frame renders them once.
+   */
+  _scheduleShadows(camera) {
+    const sh = this.sun.shadow;
+    sh.autoUpdate = false;
+    camera.updateMatrixWorld();
+    const key = this._shadowKey || (this._shadowKey = { m: camera.matrixWorld.clone(), p: camera.projectionMatrix.clone(), l: new Vector3(), far: 0, frame: 0 });
+    const moved = !key.m.equals(camera.matrixWorld) || !key.p.equals(camera.projectionMatrix)
+      || key.l.distanceToSquared(this.sun.position) > 1e-8 || key.far !== sh.camera.far || key.start !== sh.depthStart;
+    key.frame++;
+    if (moved || key.frame >= this.shadowInterval || !this._shadowInit) {
+      sh.needsUpdate = true;
+      key.frame = 0;
+      key.m.copy(camera.matrixWorld);
+      key.p.copy(camera.projectionMatrix);
+      key.l.copy(this.sun.position);
+      key.far = sh.camera.far;
+      key.start = sh.depthStart;
+      this._shadowInit = true;
+    }
+  }
+
+  /** Every frame: time of day, cloud drift, lights, sky, adoption of stock materials. */
   update(camera, focus = null) {
-    this.skyObj.update(camera); this.particles.forEach((p) => p.update(camera)); sceneUniforms.uCloudOffset.value.fromArray(this.look.clouds.speed).multiplyScalar(sceneUniforms.uTime.value); // [sky-preview]
-    const f = focus || _focus.copy(camera.position).addScaledVector(camera.getWorldDirection(_dir), this.shadowRange * 0.6);
-    // Snap to shadow texels so the shadows do not swim while moving.
-    const texel = (this.shadowRange * 2) / this.sun.shadow.mapSize.x * 4;
-    _snap.set(Math.round(f.x / texel) * texel, Math.round(f.y / texel) * texel, Math.round(f.z / texel) * texel);
-    this.sun.target.position.copy(_snap);
-    this.sun.position.copy(_snap).addScaledVector(this.sunDir, this.shadowRange * 3);
-    this.sun.target.updateMatrixWorld();
+    const u = sceneUniforms;
+    // Cascades follow the camera; a camera high above the ground (top view) needs them to reach further.
+    camera.getWorldDirection(_dir);
+    const groundY = focus ? focus.y : 0;
+    const groundDist = Math.max(0, camera.position.y - groundY) / Math.max(-_dir.y, 0.15);
+    const high = groundDist > this.shadowFar * 0.6;
+    const far = high ? Math.min(groundDist * 1.3, camera.far) : this.shadowFar;
+    // Nothing but air in front of a high camera: start the cascades near the ground.
+    this.sun.shadow.depthStart = high ? groundDist * 0.8 : 0;
+    if (this.sun.shadow.camera.far !== far) this.sun.shadow.camera.far = far;
+    const now = u.uTime.value;
+    const dt = this._lastTime === null ? 0 : now - this._lastTime;
+    if (this._lastTime === null) u.uCloudOffset.value.copy(this._cloudSpeed).multiplyScalar(now);
+    this._lastTime = now;
+    if (this.timeScale && this.time !== null && dt > 0) this.time = (this.time + dt * this.timeScale) % 24;
+    if (this.timeScale || this._transition) this._apply();
+    u.uCloudOffset.value.addScaledVector(this._cloudSpeed, dt);
+    if (this.opts.legacyFog) this._legacyFog(camera.position.y);
+
+    // Key light direction (SunLight shines from its position towards the origin).
+    this.sun.position.copy(u.uSunDir.value).multiplyScalar(100);
+    this.sun.updateMatrixWorld();
+    this._scheduleShadows(camera);
+
+    for (const l of this.lights) {
+      const { intensity, flicker, seed } = l.userData.om;
+      l.intensity = flicker ? intensity * (1 - flicker * (0.5 + 0.3 * Math.sin(now * 13.0 + seed) + 0.2 * Math.sin(now * 23.7 + seed * 3.1))) : intensity;
+    }
+    this.sky.update(camera, dt);
+    for (const p of this.particles) p.update(camera, dt);
+    adoptMaterials(this.scene);
   }
 }
-
-const _focus = new Vector3();
-const _dir = new Vector3();
-const _snap = new Vector3();

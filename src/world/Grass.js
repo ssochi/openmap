@@ -2,7 +2,8 @@
 import {
   BufferAttribute, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere, Vector3,
 } from 'three';
-import { ramps, windUniforms } from '../render/materials.js';
+import { windUniforms } from '../render/materials.js';
+import { applyLighting } from '../render/lighting.js';
 import { Noise, rng } from '../modeler/math.js';
 import { GROUND_GLSL } from './terrainMaterial.js';
 
@@ -16,16 +17,28 @@ export const GRASS_DEFAULTS = {
   tipBlend: 0.6,
   rootDarken: 0.74,
   bend: 0.4,
+  translucency: 0.55, // light through the blades when looking towards the sun
+  sheen: 1, // strength of the bright sheen that rolls over the field with the wind gusts
 };
 
 const GRASS_PARS_VERT = /* glsl */ `
 attribute vec3 iPos;
 attribute vec4 iData; // yaw, height, width, random
-uniform float uTime, uWindStrength, uGrassFar, uGrassBend;
-uniform vec2 uWindDir;
+attribute vec2 iNrm; // terrain normal xz at the root
+uniform float uGrassFar, uGrassBend; // uTime / uWind* come from SCENE_GLSL
 varying float vBladeT;
 varying vec2 vRootXZ;
 varying float vGust;
+varying float vGrassFar;
+`;
+
+// Normal: mostly up near the camera (blades light like a lawn, not like cards), the terrain's
+// normal at distance so the field lights exactly like the ground it fades into.
+const GRASS_NORMAL_VERT = /* glsl */ `
+float gDist = distance(iPos.xz, cameraPosition.xz);
+float gFar = smoothstep(uGrassFar * 0.3, uGrassFar * 0.8, gDist);
+vec3 gTerrainN = vec3(iNrm.x, sqrt(max(0.0, 1.0 - dot(iNrm, iNrm))), iNrm.y);
+vec3 objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), gTerrainN, 0.35 + 0.65 * gFar));
 `;
 
 const GRASS_BEGIN_VERT = /* glsl */ `
@@ -33,7 +46,7 @@ vec3 transformed;
 {
   float t = position.y;
   float rnd = iData.w;
-  float dist = distance(iPos.xz, cameraPosition.xz);
+  float dist = gDist;
   float fade = 1.0 - smoothstep(uGrassFar * 0.72, uGrassFar, dist);
   float h = iData.y * fade;
   // Blades widen with distance so thinning them out is not noticeable.
@@ -58,26 +71,39 @@ vec3 transformed;
   vBladeT = t;
   vRootXZ = iPos.xz;
   vGust = gust;
+  vGrassFar = gFar;
 }
 `;
 
 const GRASS_PARS_FRAG = /* glsl */ `
 ${GROUND_GLSL}
 uniform vec3 uGrassTip;
-uniform float uTipBlend, uRootDarken;
+uniform float uTipBlend, uRootDarken, uGrassSheen;
 varying float vBladeT;
 varying vec2 vRootXZ;
 varying float vGust;
+varying float vGrassFar;
 `;
 
 const GRASS_COLOR_FRAG = /* glsl */ `
 {
-  vec3 base = omGrassColor(vRootXZ);
+  vec3 lawn = omLawnColor(vRootXZ);
+  vec3 base = omGrassColor(vRootXZ) * (0.97 + 0.06 * fract(vRootXZ.x * 7.13 + vRootXZ.y * 3.71));
   vec3 tip = mix(base, uGrassTip, uTipBlend);
   vec3 c = mix(base * uRootDarken, tip, smoothstep(0.0, 1.0, vBladeT));
-  // Gust fronts catch the light.
-  c += vGust * vBladeT * 0.07;
-  diffuseColor.rgb = c;
+  // At distance the blades take the terrain's own colour: no visible grass boundary.
+  diffuseColor.rgb = mix(c, lawn, vGrassFar);
+}
+`;
+
+// After the key light: translucency fades out with distance (the ground has none), plus a sheen
+// that rolls over the field with the gusts, brightest when looking along the light.
+const GRASS_LIGHT_HOOK = /* glsl */ `
+{
+  float near = 1.0 - vGrassFar;
+  float along = 0.45 + 0.55 * pow(clamp(dot(reflect(-uSunDir, olN), olV) * 0.5 + 0.5, 0.0, 1.0), 3.0);
+  float sheen = vGust * vBladeT * vBladeT * along * uGrassSheen * near;
+  reflectedLight.directDiffuse += uSunColor * olSunVis * sheen * 0.11 * (albedo * 0.6 + 0.25);
 }
 `;
 
@@ -112,30 +138,34 @@ export class Grass {
       uGrassTip: { value: new Color(this.o.tip) },
       uTipBlend: { value: this.o.tipBlend },
       uRootDarken: { value: this.o.rootDarken },
+      uGrassSheen: { value: this.o.sheen },
     };
     this.material = this._material();
     this.pending = 0;
     this._cam = new Vector3();
+    this._n = new Vector3();
   }
 
   _material() {
-    const mat = new MeshToonMaterial({ color: 0xffffff, gradientMap: ramps().soft, side: DoubleSide });
+    const mat = new MeshToonMaterial({ color: 0xffffff, side: DoubleSide });
     const g = this.hooks.groundUniforms;
-    mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, windUniforms, this.uniforms, {
-        uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry,
-      });
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\n${GRASS_PARS_VERT}`)
-        .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0);')
-        .replace('#include <begin_vertex>', GRASS_BEGIN_VERT);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', `#include <common>\n${GRASS_PARS_FRAG}`)
-        .replace('#include <color_fragment>', GRASS_COLOR_FRAG)
-        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
-    };
-    mat.customProgramCacheKey = () => 'om-grass';
-    return mat;
+    return applyLighting(mat, {
+      key: 'om-grass',
+      uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry },
+      // Same band / tint settings as the terrain so the far field matches the ground.
+      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.25, translucency: this.o.translucency },
+      vertex: [
+        ['#include <common>', `#include <common>\n${GRASS_PARS_VERT}`],
+        ['#include <beginnormal_vertex>', GRASS_NORMAL_VERT],
+        ['#include <begin_vertex>', GRASS_BEGIN_VERT],
+      ],
+      fragment: [
+        ['#include <common>', `#include <common>\n${GRASS_PARS_FRAG}`],
+        ['#include <color_fragment>', GRASS_COLOR_FRAG],
+        ['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'],
+      ],
+      lightHook: GRASS_LIGHT_HOOK,
+    });
   }
 
   _buildTile(tx, tz) {
@@ -145,7 +175,7 @@ export class Grass {
     const perSide = Math.ceil(size * Math.sqrt(o.density));
     const step = size / perSide;
     const r = rng(`grass:${terrain.seed}:${tx}:${tz}`);
-    const pos = [], data = [];
+    const pos = [], data = [], nrm = [];
     let minY = Infinity, maxY = -Infinity;
     for (let j = 0; j < perSide; j++) {
       for (let i = 0; i < perSide; i++) {
@@ -161,6 +191,8 @@ export class Grass {
         const h = o.height * patch * (0.65 + rh * 0.7) * Math.min(1, 0.4 + g);
         pos.push(x, y - 0.02, z);
         data.push(yaw, h, o.width * (0.75 + rw * 0.6), rr);
+        const n = terrain.normalAt(x, z, this._n);
+        nrm.push(n.x, n.z);
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
       }
@@ -172,12 +204,14 @@ export class Grass {
       const j = Math.floor(r() * (i + 1));
       for (let c = 0; c < 3; c++) { const t = pos[i * 3 + c]; pos[i * 3 + c] = pos[j * 3 + c]; pos[j * 3 + c] = t; }
       for (let c = 0; c < 4; c++) { const t = data[i * 4 + c]; data[i * 4 + c] = data[j * 4 + c]; data[j * 4 + c] = t; }
+      for (let c = 0; c < 2; c++) { const t = nrm[i * 2 + c]; nrm[i * 2 + c] = nrm[j * 2 + c]; nrm[j * 2 + c] = t; }
     }
     const geo = new InstancedBufferGeometry();
     geo.setAttribute('position', new BufferAttribute(this.blade.position, 3));
     geo.setIndex(this.blade.index);
     geo.setAttribute('iPos', new InstancedBufferAttribute(new Float32Array(pos), 3));
     geo.setAttribute('iData', new InstancedBufferAttribute(new Float32Array(data), 4));
+    geo.setAttribute('iNrm', new InstancedBufferAttribute(new Float32Array(nrm), 2));
     geo.instanceCount = count;
     const center = new Vector3(x0 + size / 2, (minY + maxY) / 2, z0 + size / 2);
     geo.boundingSphere = new Sphere(center, Math.hypot(size * 0.71, (maxY - minY) / 2 + 1.5));

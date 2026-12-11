@@ -2,6 +2,7 @@
 import { Color, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { Noise, clamp, rng } from '../modeler/math.js';
 import { assetInfo, assetParts } from '../assets/index.js';
+import { fadedMaterial } from '../render/materials.js';
 import { makeBrush } from './Terrain.js';
 
 const UP = new Vector3(0, 1, 0);
@@ -195,7 +196,9 @@ export class Scatter {
       const drawDistance = defaultDrawDistance(g.name);
       const center = new Vector3((g.cx + 0.5) * CHUNK, 0, (g.cz + 0.5) * CHUNK);
       for (const part of parts) {
-        const im = new InstancedMesh(part.geometry, part.material, g.list.length);
+        // Small things dissolve (screen-door) before their draw distance instead of popping.
+        const material = drawDistance < 1000 ? fadedMaterial(part.material, drawDistance) : part.material;
+        const im = new InstancedMesh(part.geometry, material, g.list.length);
         g.list.forEach((inst, i) => {
           im.setMatrixAt(i, m.compose(p.set(inst.x, inst.y, inst.z), inst.quaternion, s.setScalar(inst.scale)));
           if (inst.tint !== null) im.setColorAt(i, c.setScalar(inst.tint));
@@ -203,7 +206,8 @@ export class Scatter {
         im.instanceMatrix.needsUpdate = true;
         if (im.instanceColor) im.instanceColor.needsUpdate = true;
         im.computeBoundingSphere();
-        im.castShadow = part.desc.castShadow !== false && drawDistance > 200;
+        // Everything casts: small plants only exist near the camera, where cascade 0 gives crisp contact shadows.
+        im.castShadow = part.desc.castShadow !== false;
         im.receiveShadow = true;
         if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
         root.add(im);
