@@ -159,6 +159,7 @@ map.environment({ preset: 'day', time: 9.5, weather: 'overcast', particles: 'mot
 // 完整参数见 docs/render.md（光照 / 材质 / 阴影）、docs/render-sky.md（天空 / 水 / 粒子）、docs/render-post.md（后处理）
 map.colors({ grassA: '#7fb53c', grassB: '#5d9a35', grassDry: '#a9bd4e', dirt, dirtDark, sand, rockA, rockB, snow }, { shallow, deep, foam });
 map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机位
+map.post({ shafts: 1, bloom: 1.3, outline: 0.4 });       // 这张地图想要的后处理强度（URL 参数优先）
 ```
 
 ## 查看与截图

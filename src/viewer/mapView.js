@@ -80,6 +80,11 @@ export async function showMap(ctx, name) {
   const big = new Set(chunks.filter((c) => c.drawDistance > 170).map((c) => c.mesh.material));
   const small = chunks.filter((c) => c.drawDistance <= 170 && !big.has(c.mesh.material)).map((c) => c.mesh.material);
   ctx.post?.setMask([world.grass?.material, ...small]);
+  // The map's own post wishes; anything given in the URL wins.
+  if (map.postOptions && ctx.post) {
+    const wishes = Object.fromEntries(Object.entries(map.postOptions).filter(([k]) => !params.has(k)));
+    ctx.post.set(wishes);
+  }
   ctx.look = params.get('preset') || map.envOptions.preset || 'day';
   ctx.ready = () => !world.grass || world.grass.pending === 0;
   window.__world = world;

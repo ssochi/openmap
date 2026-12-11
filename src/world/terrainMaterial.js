@@ -116,7 +116,9 @@ const TERRAIN_COLOR = /* glsl */ `
   vec2 peb = omCells(wp.xz * 2.3);
   dirt *= 1.0 - 0.14 * step(0.82, peb.y) * smoothstep(0.0, 0.12, peb.x);
   dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
-  col = mix(col, dirt, omEdge(splat.r, fine, 0.12));
+  // Patchy boundary: blotches a few metres across, a little fine breakup on their rims.
+  float patchN = omFbm(wp.xz * 0.23 + 17.0) * 0.8 + fine * 0.2;
+  col = mix(col, dirt, omEdge(splat.r, patchN, 0.1));
   col = mix(col, uSand * (0.95 + 0.1 * mid), omEdge(splat.g, fine, 0.15));
 
   // Rock: painted, or wherever the ground is steep.

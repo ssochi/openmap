@@ -309,6 +309,15 @@ export class WorldMap {
     return this;
   }
 
+  /**
+   * Post-processing wishes of this map, applied by the viewer unless the URL overrides them:
+   *   post({ shafts: 1, bloom: 1.3, outline: 0.4, ao: 1, dof: 40, vignette: 0.2 })   (see docs/render-post.md)
+   */
+  post(options = {}) {
+    this.postOptions = { ...this.postOptions, ...options };
+    return this;
+  }
+
   /** Default camera for the viewer: view({ position: [x,y,z], target: [x,y,z] }). */
   view(options) {
     this.viewOptions = options;

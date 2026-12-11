@@ -35,6 +35,7 @@ uniform sampler2D uHeightMap;
 uniform float uHasGround, uTerrainSize, uTerrainRes, uBox, uSize, uFlutter, uPixelScale;
 uniform vec2 uBand;
 uniform vec3 uDrift, uCamPos;
+uniform float uShow;
 attribute vec4 aSeed; // xyz = position in the unit box, w = random
 varying float vSeed;
 varying float vFade;
@@ -59,7 +60,12 @@ void main() {
   vSeed = w;
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = clamp(uSize * uPixelScale / max(-mv.z, 0.1), 1.0, 28.0);
+  float px = uSize * uPixelScale / max(-mv.z, 0.1);
+  gl_PointSize = clamp(px, 1.0, 28.0);
+  // Sub-pixel particles fade instead of staying one bright pixel.
+  vFade *= min(1.0, px * px);
+  // Dust motes catch the light: bright when looking towards the sun, faint otherwise.
+  if (uShow < 0.5) vFade *= 0.2 + 1.6 * pow(max(dot(normalize(p - uCamPos), uSunDir), 0.0), 3.0);
 }`;
 
 const FRAG = /* glsl */ `
