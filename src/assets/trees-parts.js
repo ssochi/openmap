@@ -13,8 +13,12 @@ const luma = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 export const BARK = { color: '#ffffff', detail: 'bark', detailStrength: 1.8, softness: 0.1, noise: 0.1, rim: 0.6, shadowTint: 0.15 };
 /** Dark inner volume of a clump: thick, so hardly any light comes through. */
 export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'none' };
-/** Leaf cards: thin cut-outs that glow when back-lit. */
-export const LEAF_CARD = { foliage: true, alpha: 'leaf', side: 'double', wind: 1, translucency: 0.7, rim: 0.7, shadowTint: 0.35 };
+/**
+ * Leaf cards: thin cut-outs that glow when back-lit. The cut-out threshold sits below the mean
+ * alpha of the 'leaf' texture (~0.36): far away, where the mip-mapped alpha flattens out, the
+ * cards turn solid and keep the crown full instead of dissolving.
+ */
+export const LEAF_CARD = { foliage: true, alpha: 'leaf', alphaTest: 0.3, side: 'double', wind: 1, translucency: 0.7, rim: 0.7, shadowTint: 0.35 };
 
 // ------------------------------------------------------------------ wood
 
@@ -146,8 +150,9 @@ export function growLimbs(s, fork, below, clumps, rng, { R, count = 3, radius, t
  *   center: [x, z], base / top: crown extent in y, radius: crown radius
  *   size: clump radius range as a fraction of `radius`, squash / flat: see clump()
  *   low: sine of the lowest clump elevation (negative = hanging below the widest level)
+ *   rim: low clumps stay out at the crown's rim (false = they tuck in towards the trunk)
  */
-export function domeClumps(rng, { center = [0, 0], base, top, radius, count = 11, size = [0.3, 0.47], squash = [0.7, 0.92], flat = 0.45, low = -0.25, wide = 0.4, jitter = 1, lopsided = 0.14 } = {}) {
+export function domeClumps(rng, { center = [0, 0], base, top, radius, count = 11, size = [0.3, 0.47], squash = [0.7, 0.92], flat = 0.45, low = -0.25, wide = 0.4, jitter = 1, lopsided = 0.14, rim = true } = {}) {
   const out = [];
   const cy = lerp(base, top, wide);
   const a0 = rng() * TAU;
@@ -157,7 +162,7 @@ export function domeClumps(rng, { center = [0, 0], base, top, radius, count = 11
     const u = (i + 0.5) / count;
     const sinE = clamp(lerp(low, 1, u ** 1.15) + rng.range(-0.08, 0.08) * jitter, -1, 1);
     // Below the widest level the clumps stay out at the rim: the fork and limbs remain visible.
-    const cosE = sinE < 0 ? Math.sqrt(1 - sinE * sinE * 0.3) : Math.sqrt(1 - sinE * sinE);
+    const cosE = Math.sqrt(1 - sinE * sinE * (sinE < 0 && rim ? 0.3 : 1));
     const a = a0 + i * 2.39996 + rng.range(-0.3, 0.3) * jitter;
     const r = radius * rng.range(size[0], size[1]) * (1 - 0.1 * u) * 0.96;
     const sq = rng.range(squash[0], squash[1]);
@@ -194,7 +199,7 @@ export function finishWood(mesh, { bark, h, radius, sway = 0.12, seed = 1, block
     }
     return c;
   });
-  if (ao > 0) mesh.vertexColorFromAO({ samples: 14, distance: Math.max(radius * 3.2, 0.5), strength: ao, ground: 0, blockers, seed, tint: '#241d2b' });
+  if (ao > 0) mesh.vertexColorFromAO({ samples: 10, distance: Math.max(radius * 3.2, 0.5), strength: ao, ground: 0, blockers, seed, tint: '#241d2b' });
   mesh.wind((p) => bendWeight(p.y, h, sway));
   return mesh.material(material);
 }

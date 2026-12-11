@@ -14,7 +14,7 @@ import { Noise, TAU, clamp, colorRamp, lerp, smoothstep } from '../modeler/math.
 import { defineAsset } from './registry.js';
 import { growPath, ringDirections } from './parts.js';
 import {
-  BARK, LEAF_CARD, addRoots, bendWeight, branchTo, buildCrown, clump, domeClumps, finishWood, growLimbs,
+  BARK, addRoots, bendWeight, branchTo, buildCrown, clump, domeClumps, finishWood, growLimbs,
   nodePos, skinWood, sweepTrunk, twig, twigTo,
 } from './trees-parts.js';
 
@@ -183,7 +183,7 @@ defineAsset('tree.birch', {
     const mid = atHeight(path, lerp(base, h, 0.5));
     const clumps = domeClumps(rng, {
       center: [mid.x, mid.z], base, top: h, radius: S, count: rng.int(13, 15), size: [0.34, 0.48], squash: [0.85, 1.1], flat: 0.6,
-      wide: 0.45, low: -1, lopsided: 0.22,
+      wide: 0.45, low: -1, lopsided: 0.22, rim: false,
     });
     // Keep every clump on the (curved) trunk axis side it was laid out on.
     for (const cl of clumps) { const ax = atHeight(path, cl.c.y); cl.c.x += ax.x - mid.x; cl.c.z += ax.z - mid.z; }
@@ -202,17 +202,17 @@ defineAsset('tree.birch', {
     const marksC = new Color(p.marks);
     for (const v of wood.verts()) {
       const q = v.p;
-      const foot = smoothstep(R * 6, R * 1.5, q.y + nz.noise3(Math.atan2(q.z, q.x) * 2, q.y, 7) * R * 3);
-      if (foot > 0) v.col.lerp(marksC, foot * 0.8);
+      const foot = smoothstep(R * 7, R * 2, q.y + nz.noise3(Math.atan2(q.z, q.x) * 2, q.y, 7) * R * 3);
+      if (foot > 0) v.col.lerp(marksC, foot * 0.85);
     }
     const marks = new PolyMesh();
     const topY = path[path.length - 1].y;
     const count = Math.round(h * 3);
     for (let i = 0; i < count; i++) {
-      const y = lerp(R * 4, topY * 0.82, (i + rng()) / count);
+      const y = lerp(R * 4, topY * 0.8, ((i + rng()) / count) ** 1.5);
       const ax = atHeight(path, y);
       const r = lerp(R, R * 0.16, clamp(y / topY) ** 0.9) * 1.04;
-      const a = rng() * TAU, span = rng.range(0.7, 1.9), th = r * rng.range(0.25, 0.55) + 0.015;
+      const a = rng() * TAU, span = rng.range(0.8, 2.1), th = r * rng.range(0.3, 0.65) + 0.015;
       const at = (ang, rr, dy) => {
         const v = new Vert(v3(ax.x + Math.cos(ang) * rr, y + dy, ax.z + Math.sin(ang) * rr));
         v.col = marksC.clone();
@@ -377,7 +377,7 @@ defineAsset('tree.pine', {
     spread: 2.6, // radius of the lowest tier
     trunk: 0.3,
     tiers: 7,
-    leaves: ['#143c33', '#27604a', '#5e9c5e'], // needles: inside / underside, mid, tips
+    leaves: ['#143c33', '#27604a', '#70ab60'], // needles: inside / underside, mid, tips
     bark: ['#4d3024', '#93603f'],
   },
   build(p, rng) {
@@ -434,7 +434,8 @@ defineAsset('tree.pine', {
     for (let i = 0; i < tiers; i++) {
       const t = i / (tiers - 1);
       const y = lerp(start, end, ys[i] / acc);
-      const gap = i + 1 < tiers ? ((ys[i + 1] - ys[i]) / acc) * (end - start) : radii[i] * 0.7;
+      // Vertical room below the tier (capped, so a tree with very few tiers keeps sane boughs).
+      const gap = Math.min(i + 1 < tiers ? ((ys[i + 1] - ys[i]) / acc) * (end - start) : radii[i] * 0.7, radii[i] * 0.95);
       const r = radii[i];
       // Two interleaved rings per tier: long outer boughs, shorter ones above them to fill in.
       for (const ring of [0, 1]) {
@@ -501,6 +502,8 @@ defineAsset('tree.dead', {
     const spray = (from, dir, len, r, depth) => {
       const mid = from.clone().addScaledVector(dir, len * 0.5).add(v3(rng.range(-0.15, 0.15) * len, rng.range(-0.05, 0.15) * len, rng.range(-0.15, 0.15) * len));
       const end = mid.clone().addScaledVector(dir, len * 0.5).add(v3(rng.range(-0.2, 0.2) * len, rng.range(0, 0.25) * len, rng.range(-0.2, 0.2) * len));
+      // Keep the twigs near the stated height.
+      for (const q of [mid, end]) if (q.y > h * 1.04) q.y = h * 1.04 + (q.y - h * 1.04) * 0.3;
       twigs.push(twig([from, mid, end], r, depth ? r * 0.5 : 0.012));
       if (depth > 0) {
         for (let k = 0; k < 2; k++) {
