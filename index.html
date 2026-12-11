@@ -11,11 +11,26 @@
       #hud b { font-size: 14px; }
       #hud a { color: #0a5; margin-right: 8px; }
       #err { position: fixed; left: 12px; bottom: 10px; color: #b00; background: rgba(255,255,255,.85); padding: 6px 10px; border-radius: 8px; white-space: pre-wrap; display: none; }
-      .shot #hud { display: none; }
+      #panel { position: fixed; right: 10px; top: 10px; color: #123; background: rgba(255,255,255,.72); border-radius: 8px; padding: 5px 8px; font-size: 12px; user-select: none; }
+      #panel:empty { display: none; }
+      #panel .head { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+      #panel .stats { font-variant-numeric: tabular-nums; opacity: .8; white-space: nowrap; }
+      #panel button { font: inherit; border: 1px solid rgba(0,0,0,.18); background: rgba(255,255,255,.7); border-radius: 5px; padding: 1px 7px; cursor: pointer; }
+      #panel .body { display: none; margin-top: 6px; width: 250px; }
+      #panel.open .body { display: block; }
+      #panel .row { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+      #panel .row > span { width: 52px; opacity: .75; }
+      #panel .row select, #panel .row input[type=range] { flex: 1; min-width: 0; }
+      #panel .row em { width: 34px; font-style: normal; font-variant-numeric: tabular-nums; }
+      #panel .fx { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 5px 0; }
+      #panel .fx label { display: flex; align-items: center; gap: 3px; }
+      #panel input:disabled { opacity: .4; }
+      .shot #hud, .shot #panel { display: none; }
     </style>
   </head>
   <body>
     <div id="hud"></div>
+    <div id="panel"></div>
     <div id="err"></div>
     <script type="module" src="/src/viewer/main.js"></script>
   </body>
