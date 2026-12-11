@@ -172,6 +172,36 @@ export class Terrain {
     });
   }
 
+  /**
+   * Break steep faces into buttresses, gullies and ledges; flat ground stays untouched.
+   *   crags({ amplitude: 5, scale: 16, slope: [22, 50], ledges: 0.4, seed, area })
+   * Run it after the big landforms (plateau / mountain) and before water and scattering.
+   */
+  crags({ amplitude = 5, scale = 16, slope = [22, 50], ledges = 0.4, seed = 0, area } = {}) {
+    const nz = this._noise(`c${seed}`);
+    const { res, cell, size } = this;
+    // Slopes are read from a snapshot so the result does not depend on the visiting order.
+    const steep = new Float32Array(res * res);
+    for (let j = 0; j < res; j++) {
+      for (let i = 0; i < res; i++) steep[j * res + i] = smoothstep(slope[0], slope[1], this.slopeAt(-size / 2 + i * cell, -size / 2 + j * cell));
+    }
+    return this._each(area, (k, x, z, w) => {
+      const s = steep[k];
+      if (s <= 0) return;
+      const wx = x + nz.fbm(x / (scale * 2.5), z / (scale * 2.5), 7, { octaves: 2 }) * scale * 0.8;
+      const wz = z + nz.fbm(x / (scale * 2.5), z / (scale * 2.5), 13, { octaves: 2 }) * scale * 0.8;
+      let d = (nz.ridged(wx / scale, wz / scale, 0, { octaves: 3 }) - 0.55) * amplitude;
+      if (ledges > 0) {
+        // Snap part of the face to irregular shelves.
+        const step = scale * 0.45;
+        const h = (this.heights[k] + d) / step + nz.fbm(x / (scale * 3), z / (scale * 3), 21, { octaves: 2 }) * 0.8;
+        const f = h - Math.floor(h);
+        d += (smoothstep(0.3, 0.7, f) - f) * step * ledges;
+      }
+      this.heights[k] += d * s * w;
+    });
+  }
+
   /** Smooth bump (or pit when height < 0): hill({ x, z, radius, height, falloff = 1 }). */
   hill({ x = 0, z = 0, radius = 40, height = 10, falloff = 1 } = {}) {
     return this._each({ x, z, radius, falloff }, (k, px, pz, w) => { this.heights[k] += height * w; });

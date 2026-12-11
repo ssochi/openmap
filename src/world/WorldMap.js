@@ -15,7 +15,7 @@ import {
 } from './terrainMaterial.js';
 import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeometry, waterGeometry } from './Water.js';
 import { spline } from '../modeler/curves.js';
-import { Grass } from './Grass.js';
+import { GRASS_DEFAULTS, Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
 import * as features from './features.js';
 
@@ -349,6 +349,8 @@ export class WorldMap {
     ground.uTerrainRes.value = terrain.res;
     ground.uRockSlope.value = 1 - Math.cos((terrain.rockSlope * Math.PI) / 180);
     ground.uSnowLine.value = terrain.snowLine ?? 1e6;
+    ground.uGrassTip.value.set(this.grassOptions.tip ?? GRASS_DEFAULTS.tip);
+    ground.uTipBlend.value = this.grassOptions.tipBlend ?? GRASS_DEFAULTS.tipBlend;
     ground.uRockStyle.value.set(terrain.rockStyle?.strata ?? 0.6, terrain.rockStyle?.blocks ?? 0.6);
 
     const terrainMesh = new Mesh(terrain.toGeometry(), createTerrainMaterial(ground));

@@ -19,6 +19,18 @@ function defaultDrawDistance(name) {
   return 170; // flowers, ferns, mushrooms ...
 }
 
+/** Distance beyond which a chunk of instances switches to the low-detail mesh (0 = never). */
+function defaultLodDistance(name) {
+  const info = assetInfo(name);
+  if (info.lod === false) return 0;
+  if (info.lodDistance !== undefined) return info.lodDistance;
+  const cat = info.category;
+  if (cat === 'tree') return 150;
+  if (cat === 'rock') return info.radius > 0.8 ? 130 : 0;
+  if (cat === 'bush') return 70;
+  return 0;
+}
+
 export class Scatter {
   constructor(map) {
     this.map = map;
@@ -192,10 +204,22 @@ export class Scatter {
     const m = new Matrix4(), p = new Vector3(), s = new Vector3(), c = new Color();
     this.chunks = [];
     for (const g of groups.values()) {
-      const parts = assetParts(g.name, { seed: g.variant, ...(g.params || {}) });
+      const opts = { seed: g.variant, ...(g.params || {}) };
       const drawDistance = defaultDrawDistance(g.name);
+      const lodDistance = this.lod === false ? 0 : defaultLodDistance(g.name);
       const center = new Vector3((g.cx + 0.5) * CHUNK, 0, (g.cz + 0.5) * CHUNK);
-      for (const part of parts) {
+      // Full detail up to lodDistance, the decimated version beyond it (per chunk).
+      const levels = [{ parts: assetParts(g.name, opts), near: 0, far: drawDistance }];
+      if (lodDistance > 0 && lodDistance < drawDistance) {
+        levels[0].far = lodDistance;
+        levels.push({ parts: assetParts(g.name, opts, 1), near: lodDistance, far: drawDistance });
+        // Trees are visible for kilometres: a third, very light level far away.
+        if (lodDistance * 2.8 < drawDistance) {
+          levels[1].far = lodDistance * 2.8;
+          levels.push({ parts: assetParts(g.name, opts, 2), near: lodDistance * 2.8, far: drawDistance });
+        }
+      }
+      for (const level of levels) for (const part of level.parts) {
         // Small things dissolve (screen-door) before their draw distance instead of popping.
         const material = drawDistance < 1000 ? fadedMaterial(part.material, drawDistance) : part.material;
         const im = new InstancedMesh(part.geometry, material, g.list.length);
@@ -211,7 +235,8 @@ export class Scatter {
         im.receiveShadow = true;
         if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
         root.add(im);
-        this.chunks.push({ mesh: im, center, drawDistance });
+        // The outermost level reaches a chunk further so nothing disappears inside its draw distance.
+        this.chunks.push({ mesh: im, center, near: level.near, far: level === levels[levels.length - 1] ? level.far + CHUNK : level.far });
       }
     }
     this.object = root;
@@ -222,7 +247,7 @@ export class Scatter {
     if (!this.chunks) return;
     for (const ch of this.chunks) {
       const d = Math.hypot(ch.center.x - camera.position.x, ch.center.z - camera.position.z);
-      ch.mesh.visible = d < ch.drawDistance + CHUNK;
+      ch.mesh.visible = d >= ch.near && d < ch.far;
     }
   }
 

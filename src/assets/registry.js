@@ -9,6 +9,7 @@
 //   buildAsset('tree.oak', { seed: 3, height: 12 })  -> PolyMesh (cached)
 import { rng } from '../modeler/math.js';
 import { polyToParts } from '../render/build.js';
+import { lodMesh } from './lod.js';
 
 const registry = new Map();
 const polyCache = new Map();
@@ -52,10 +53,24 @@ export function buildAsset(name, opts = {}) {
   return poly;
 }
 
-/** Renderable parts ([{ geometry, material }]) for an asset, cached and shared. */
-export function assetParts(name, opts = {}) {
-  const key = keyOf(name, opts);
+/**
+ * Renderable parts ([{ geometry, material }]) for an asset, cached and shared.
+ * lod = 1, 2 give the low-detail versions for distant instances (see lod.js; an asset can tune them
+ * with `lod: { ratio, cards }` in its definition, or opt out with `lod: false`).
+ */
+export function assetParts(name, opts = {}, lod = 0) {
+  const def = assetInfo(name);
+  if (lod && def.lod === false) lod = 0;
+  const key = `${keyOf(name, opts)}|${lod}`;
   let parts = partsCache.get(key);
-  if (!parts) partsCache.set(key, (parts = polyToParts(buildAsset(name, opts))));
+  if (!parts) {
+    let poly = buildAsset(name, opts);
+    if (lod) {
+      const { ratio = 0.4, cards = 0.5 } = def.lod || {};
+      poly = lodMesh(poly, { ratio: ratio ** lod, cards: cards ** lod });
+      poly.name = name;
+    }
+    partsCache.set(key, (parts = polyToParts(poly)));
+  }
   return parts;
 }

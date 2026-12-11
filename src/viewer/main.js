@@ -21,6 +21,7 @@ import { PRESETS as LOOKS } from '../render/presets.js';
 import { createPost, postParamsFromURL, QUALITY } from '../render/post.js';
 import { polyToObject } from '../render/build.js';
 import { buildAsset, listAssets } from '../assets/index.js';
+import { lodMesh } from '../assets/lod.js';
 
 const params = new URLSearchParams(location.search);
 const num3 = (key) => (params.has(key) ? params.get(key).split(',').map(Number) : null);
@@ -337,7 +338,12 @@ async function start() {
       : Array.from({ length: Number(params.get('n') || 3) }, (_, i) => i + 1);
     const items = [];
     for (const a of listAssets(prefix)) {
-      for (const s of seeds) items.push({ label: `${a.name} #${s}`, mesh: buildAsset(a.name, { seed: s }) });
+      for (const s of seeds) {
+        const mesh = buildAsset(a.name, { seed: s });
+        items.push({ label: `${a.name} #${s}`, mesh });
+        // &lod=1: show the automatic low-detail versions next to each model.
+        if (params.has('lod')) for (const l of [1, 2]) { const m = lodMesh(mesh, { ratio: 0.4 ** l, cards: 0.5 ** l }); m.name = a.name; items.push({ label: `lod ${l}`, mesh: m }); }
+      }
     }
     showGallery(items, `assets: ${prefix || 'all'}`);
     hud.innerHTML += '<br/>' + [...new Set(listAssets().map((a) => a.category))].map((c) => `<a href="?gallery=${c}">${c}</a>`).join('');

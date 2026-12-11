@@ -1,6 +1,6 @@
 // Wind-swept grass: instanced blades streamed in tiles around the camera.
 import {
-  BufferAttribute, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere, Vector3,
+  BufferAttribute, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere, Vector3,
 } from 'three';
 import { windUniforms } from '../render/materials.js';
 import { applyLighting } from '../render/lighting.js';
@@ -13,8 +13,8 @@ export const GRASS_DEFAULTS = {
   width: 0.062, // blade base width (m)
   distance: 110, // draw distance (m)
   tile: 22, // tile size (m)
-  tip: '#d3e37a', // tip colour (blended over the ground colour)
-  tipBlend: 0.5,
+  tip: '#c9e27c', // tip colour (blended over the ground colour; the terrain's lawn picks it up too)
+  tipBlend: 0.42,
   rootDarken: 0.82,
   bend: 0.26,
   translucency: 0.55, // light through the blades when looking towards the sun
@@ -82,8 +82,7 @@ vec3 transformed;
 
 const GRASS_PARS_FRAG = /* glsl */ `
 ${GROUND_GLSL}
-uniform vec3 uGrassTip;
-uniform float uTipBlend, uRootDarken, uGrassSheen;
+uniform float uRootDarken, uGrassSheen; // uGrassTip / uTipBlend come from GROUND_GLSL
 varying float vBladeT;
 varying vec2 vRootXZ;
 varying float vGust;
@@ -147,8 +146,6 @@ export class Grass {
       uGrassBend: { value: this.o.bend },
       uGrassColorFar: { value: this.o.colorFar ?? this.o.distance },
       uGrassWiden: { value: this.o.widen },
-      uGrassTip: { value: new Color(this.o.tip) },
-      uTipBlend: { value: this.o.tipBlend },
       uRootDarken: { value: this.o.rootDarken },
       uGrassSheen: { value: this.o.sheen },
     };
@@ -173,7 +170,7 @@ export class Grass {
     const g = this.hooks.groundUniforms;
     return applyLighting(mat, {
       key: 'om-grass',
-      uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry },
+      uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry, uGrassTip: g.uGrassTip, uTipBlend: g.uTipBlend },
       // Same band / tint settings as the terrain so the far field matches the ground.
       lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.25, translucency: this.o.translucency },
       vertex: [

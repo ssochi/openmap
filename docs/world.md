@@ -60,6 +60,7 @@ export default function build(map) {
 | `path({ points, width, paint: 'dirt' })` | 沿折线修路：去掉横向倾斜并涂上泥土 |
 | `smooth({ iterations, strength, area })` | 平滑 |
 | `terrace({ step, sharpness, area })` | 梯田 / 阶地 |
+| `crags({ amplitude, scale, slope: [22, 50], ledges, seed, area })` | 只在陡坡上加岩脊 / 冲沟 / 岩架，把光滑的崖壁打碎；平地不受影响 |
 | `erode({ droplets, strength, seed, area })` | 水滴侵蚀，刻出冲沟 |
 | `island({ margin, depth })` | 让地图边缘沉入海中 |
 | `apply((x, z, h) => newH, area)` | 自定义 |
@@ -119,6 +120,8 @@ map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
 ```
 
 `scatter` 返回实际放置的数量。所有实例通过 GPU instancing 绘制，并按素材类别设定可见距离（树很远，花草较近）。
+树、灌木和大石头会自动生成两级精简模型（`src/assets/lod.js`：实体部分减面，叶片卡片抽稀并放大），
+按 64 m 区块在约 150 m / 420 m（树）处切换；素材定义里可写 `lod: { ratio, cards }` 调整或 `lod: false` 关闭，`?gallery=tree&lod=1` 可并排查看。
 可用素材见 [`docs/assets.md`](./assets.md)，或在浏览器里打开 `?gallery=` 浏览。
 
 ## 生态配方
@@ -140,7 +143,8 @@ map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
 草是围绕相机按区块流式生成的实例化草叶，带风浪动画，根部颜色与地面一致。
 
 ```js
-map.grass({ density: 16, height: 0.46, width: 0.085, distance: 110, tip: '#d3e37a', bend: 0.4 });
+map.grass({ density: 20, height: 0.52, width: 0.062, distance: 110, tip: '#d3e37a', bend: 0.26,
+            detail: { density: 46, width: 0.034, distance: 26 } });   // detail：相机附近的第二层细草（false 关闭）
 map.grass(false);    // 关闭草叶
 ```
 

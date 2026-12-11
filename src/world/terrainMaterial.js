@@ -25,6 +25,8 @@ export function createGroundUniforms(palette = {}) {
     uGrassA: { value: new Color(p.grassA) },
     uGrassB: { value: new Color(p.grassB) },
     uGrassDry: { value: new Color(p.grassDry) },
+    uGrassTip: { value: new Color('#c5e07a') }, // set from the grass options (WorldMap)
+    uTipBlend: { value: 0.4 },
     uDirt: { value: new Color(p.dirt) },
     uDirtDark: { value: new Color(p.dirtDark) },
     uSand: { value: new Color(p.sand) },
@@ -43,7 +45,8 @@ export function createGroundUniforms(palette = {}) {
 
 /** GLSL shared with the grass shader so blades match the ground they grow from. */
 export const GROUND_GLSL = /* glsl */ `
-uniform vec3 uGrassA, uGrassB, uGrassDry;
+uniform vec3 uGrassA, uGrassB, uGrassDry, uGrassTip;
+uniform float uTipBlend;
 float omHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float omNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
@@ -66,6 +69,7 @@ vec3 omGrassColor(vec2 xz) {
  *  blend into exactly this colour at distance, so there is no boundary. */
 vec3 omLawnColor(vec2 xz) {
   vec3 c = omGrassColor(xz);
+  c = mix(c, uGrassTip, uTipBlend * 0.42);  // the average colour of the blades growing on it
   c *= 0.94 + 0.12 * omNoise(xz * 0.35);
   float stroke = omNoise(vec2(xz.x * 0.9 + xz.y * 0.35, xz.y * 0.9 - xz.x * 0.35) * vec2(1.0, 3.2));
   c *= 0.965 + 0.07 * stroke;
