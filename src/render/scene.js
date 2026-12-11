@@ -42,6 +42,7 @@ export const sceneUniforms = {
   uSunDisc: { value: new Color('#fff6dc') },
   uMoonDir: { value: new Vector3(-0.5, -0.74, 0.45).normalize() },
   uStars: { value: 0 }, // 0 = day, 1 = full night sky
+  uCloudSoft: { value: 0 }, // 0 = crisp toon cumulus, 1 = soft painterly edges
 };
 
 /** Uniform declarations + shared functions. Include once per shader stage that needs them. */
@@ -57,7 +58,7 @@ uniform vec4 uCloudParams;
 uniform vec2 uCloudOffset;
 uniform vec3 uCloudColor, uCloudShade;
 uniform vec3 uSkyZenith, uSkyHorizon, uSkyGround, uSunDisc, uMoonDir;
-uniform float uStars;
+uniform float uStars, uCloudSoft;
 
 float scHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float scNoise(vec2 p) {
@@ -147,6 +148,7 @@ export function setSceneFromPreset(p) {
   u.uSkyGround.value.set(p.sky.ground);
   u.uSunDisc.value.set(p.sky.sunDisc);
   u.uStars.value = p.sky.stars;
+  u.uCloudSoft.value = p.clouds.soft ?? 0;
   if (p.moon) directionFromAngles(p.moon.elevation, p.moon.azimuth, u.uMoonDir.value);
   else u.uMoonDir.value.copy(u.uSunDir.value).negate();
   return u;

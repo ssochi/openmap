@@ -87,6 +87,7 @@ map.environment({
   fogNear, fogFar,        // 旧参数：换算成雾密度倍率（30..849 m ≈ 预设密度）
   fogDensity,             // 直接指定雾密度（/m）
   cloudCover,             // 覆盖预设的云量
+  look: { fog: { color: '#cfe8f2', density: 0.004 }, sky: { zenith: '#2b7fe0' } },  // 局部覆盖预设里的任何字段（美术定向）
   shadowRange, shadowFar, shadowMapSize,
   lights: [{ position: [x, y, z], color: '#ffa040', intensity: 6, distance: 12, flicker: 0.15 }],
   particles: 'motes',     // 环境粒子：motes | fireflies | petals | leaves，可用逗号 / 数组给多个，或 [{ kind, density }]

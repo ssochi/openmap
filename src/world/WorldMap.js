@@ -349,6 +349,7 @@ export class WorldMap {
     ground.uTerrainRes.value = terrain.res;
     ground.uRockSlope.value = 1 - Math.cos((terrain.rockSlope * Math.PI) / 180);
     ground.uSnowLine.value = terrain.snowLine ?? 1e6;
+    ground.uRockStyle.value.set(terrain.rockStyle?.strata ?? 0.6, terrain.rockStyle?.blocks ?? 0.6);
 
     const terrainMesh = new Mesh(terrain.toGeometry(), createTerrainMaterial(ground));
     terrainMesh.name = 'terrain';

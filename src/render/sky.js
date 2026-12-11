@@ -87,7 +87,7 @@ vec4 omCumulus(vec3 d, vec3 origin, float detail) {
   vec3 B = omCumulusBody(xz, 0.0, far, detail);
   float T = B.x;
   float fw = fwidth(T); // taken before any branch (derivatives need uniform flow)
-  float soft = max(fw * 1.2, 0.02) + 0.06 * far + 0.12 * (1.0 - detail) + 0.3 * smoothstep(0.7, 0.95, uCloudParams.y);
+  float soft = max(fw * 1.2, 0.02) + 0.06 * far + 0.12 * (1.0 - detail) + 0.3 * smoothstep(0.7, 0.95, uCloudParams.y) + 0.3 * uCloudSoft;
   float low = 1.0 - smoothstep(0.02, 0.4, d.y); // near the horizon we see the sunlit sides
   float sd = max(dot(d, uSunDir), 0.0);
   float sunUp = smoothstep(-0.05, 0.25, uSunDir.y);
@@ -124,7 +124,7 @@ vec4 omCumulus(vec3 d, vec3 origin, float detail) {
     // Shaded base: a rounded region inset from the outline, pushed away from the sun.
     float inset = T - 0.34 + sideTerm * 0.3 * (1.0 - far) + macro * 0.45 - low * 0.22;
     float blanket = smoothstep(0.7, 0.95, uCloudParams.y);
-    float ss = max(fw * 1.8, 0.03) + 0.15 * far + 0.1 * (1.0 - detail) + 0.25 * blanket;
+    float ss = max(fw * 1.8, 0.03) + 0.15 * far + 0.1 * (1.0 - detail) + 0.25 * blanket + 0.3 * uCloudSoft;
     float shadeMask = smoothstep(-ss, ss, inset);
     float deep = smoothstep(0.25, 0.9, T);
     float light = 1.0 - 0.5 * shadeMask - 0.22 * deep * shadeMask + 0.12 * sideTerm * (1.0 - shadeMask);

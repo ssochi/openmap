@@ -117,6 +117,7 @@ export class Terrain {
     this.version = 0;
     /** Slope (degrees) above which bare rock shows through. Used by shader and queries. */
     this.rockSlope = 38;
+    this.rockStyle = { strata: 0.6, blocks: 0.6 }; // look of exposed rock: bedding lines / chiselled blocks (0..1)
     /** Height above which snow appears (null = never). */
     this.snowLine = null;
   }

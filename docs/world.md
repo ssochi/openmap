@@ -69,6 +69,7 @@ export default function build(map) {
 - `paint(layer, area, strength = 1)`：手绘。`grass` 层控制草叶生长（默认处处为 1，涂 `-1` 可清出空地）。
 - `paintWhere(layer, { height: [min, max], slope: [min, max], blend, area })`：按高度 / 坡度规则绘制。
 - `terrain.rockSlope = 38`：超过该坡度（度）自动露出岩石；`terrain.snowLine = 78`：高于该高度自动积雪。
+- `terrain.rockStyle = { strata: 0.6, blocks: 0.6 }`：裸露岩石的层理线 / 块状裂纹强度（0 = 只有柔和的色块和竖向裂隙）。
 
 查询：`heightAt(x, z)`、`slopeAt(x, z)`（度）、`normalAt(x, z)`、`layerAt(layer, x, z)`、`grassAt(x, z)`、`minMax()`、`inBounds(x, z, margin)`。
 

@@ -8,7 +8,8 @@
 //   fog      colour, colour towards the sun, density per metre, height falloff per metre,
 //            base height (m), max opacity
 //   clouds   coverage 0..1, lit / shaded colours, feature size (m), altitude (m), drift speed
-//            (m/s along x and z), strength of the shadows they cast on the ground
+//            (m/s along x and z), strength of the shadows they cast on the ground, optional
+//            soft 0..1 (0 = crisp toon cumulus, 1 = soft painterly edges)
 //   grade    post-processing: exposure, contrast, saturation, colour tint, bloom strength
 //
 // Art direction: saturated, luminous BotW palette. Clear cobalt days with milky horizons,

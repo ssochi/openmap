@@ -8,24 +8,29 @@ import { Noise, rng } from '../modeler/math.js';
 import { GROUND_GLSL } from './terrainMaterial.js';
 
 export const GRASS_DEFAULTS = {
-  density: 16, // blades per square metre at full coverage
-  height: 0.46, // average blade height (m)
-  width: 0.085, // blade base width (m)
+  density: 20, // blades per square metre at full coverage
+  height: 0.52, // average blade height (m)
+  width: 0.062, // blade base width (m)
   distance: 110, // draw distance (m)
   tile: 22, // tile size (m)
   tip: '#d3e37a', // tip colour (blended over the ground colour)
-  tipBlend: 0.6,
-  rootDarken: 0.74,
-  bend: 0.4,
+  tipBlend: 0.5,
+  rootDarken: 0.82,
+  bend: 0.26,
   translucency: 0.55, // light through the blades when looking towards the sun
   sheen: 1, // strength of the bright sheen that rolls over the field with the wind gusts
+  // A second layer of fine blades right around the camera (false = off). Its density adds to `density`.
+  detail: { density: 46, width: 0.034, height: 1.05, distance: 26, tile: 13 },
+  colorFar: null, // distance over which blades take the terrain colour (default: distance)
+  widen: 2.2, // how much blades widen towards the draw distance (hides the thinning)
+  segments: 3, // quads along a blade (the detail layer uses 5 for a smooth arc)
 };
 
 const GRASS_PARS_VERT = /* glsl */ `
 attribute vec3 iPos;
 attribute vec4 iData; // yaw, height, width, random
 attribute vec2 iNrm; // terrain normal xz at the root
-uniform float uGrassFar, uGrassBend; // uTime / uWind* come from SCENE_GLSL
+uniform float uGrassFar, uGrassBend, uGrassColorFar, uGrassWiden; // uTime / uWind* come from SCENE_GLSL
 varying float vBladeT;
 varying vec2 vRootXZ;
 varying float vGust;
@@ -36,7 +41,7 @@ varying float vGrassFar;
 // normal at distance so the field lights exactly like the ground it fades into.
 const GRASS_NORMAL_VERT = /* glsl */ `
 float gDist = distance(iPos.xz, cameraPosition.xz);
-float gFar = smoothstep(uGrassFar * 0.3, uGrassFar * 0.8, gDist);
+float gFar = smoothstep(uGrassColorFar * 0.3, uGrassColorFar * 0.8, gDist);
 vec3 gTerrainN = vec3(iNrm.x, sqrt(max(0.0, 1.0 - dot(iNrm, iNrm))), iNrm.y);
 vec3 objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), gTerrainN, 0.35 + 0.65 * gFar));
 `;
@@ -50,7 +55,7 @@ vec3 transformed;
   float fade = 1.0 - smoothstep(uGrassFar * 0.72, uGrassFar, dist);
   float h = iData.y * fade;
   // Blades widen with distance so thinning them out is not noticeable.
-  float w = iData.z * (1.0 + dist / uGrassFar * 2.2);
+  float w = iData.z * (1.0 + dist / uGrassFar * uGrassWiden);
   vec2 side = vec2(cos(iData.x), sin(iData.x));
   vec2 fwd = vec2(-side.y, side.x);
 
@@ -60,7 +65,7 @@ vec3 transformed;
   float gust = sin(uTime * 1.5 - ph + sin(cross_ + uTime * 0.3) * 1.7) * 0.5 + 0.5;
   gust = gust * gust;
   float flutter = sin(uTime * 5.3 + rnd * 40.0 + iPos.x * 0.9) * 0.12;
-  vec2 lean = fwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.18 + gust * 0.75 + flutter) * uWindStrength;
+  vec2 lean = fwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.1 + gust * 0.55 + flutter) * uWindStrength;
   float bend = t * t;
   vec2 off = lean * bend * h;
   float drop = dot(off, off) / max(h, 0.001) * 0.45;
@@ -107,13 +112,18 @@ const GRASS_LIGHT_HOOK = /* glsl */ `
 }
 `;
 
-function bladeGeometry() {
-  // Tapered strip: 3 quads-ish, pointed tip. x = half-width factor, y = 0..1 along the blade.
-  const rows = [[0, 1], [0.34, 0.86], [0.68, 0.55]];
-  const pos = [];
-  for (const [y, w] of rows) pos.push(-0.5 * w, y, 0, 0.5 * w, y, 0);
+function bladeGeometry(segments = 3) {
+  // Tapered strip with a pointed tip. x = half-width factor, y = 0..1 along the blade.
+  const pos = [], index = [];
+  for (let i = 0; i < segments; i++) {
+    const y = i / segments;
+    const w = 1 - 0.55 * y ** 1.6; // slender taper, widest at the root
+    pos.push(-0.5 * w, y, 0, 0.5 * w, y, 0);
+    if (i > 0) { const a = (i - 1) * 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2); }
+  }
   pos.push(0, 1, 0);
-  const index = [0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 6];
+  const a = (segments - 1) * 2;
+  index.push(a, a + 1, a + 2);
   return { position: new Float32Array(pos), index };
 }
 
@@ -131,10 +141,12 @@ export class Grass {
     this.object = new Group();
     this.object.name = 'grass';
     this.noise = new Noise(`grass:${terrain.seed}`);
-    this.blade = bladeGeometry();
+    this.blade = bladeGeometry(this.o.segments);
     this.uniforms = {
       uGrassFar: { value: this.o.distance },
       uGrassBend: { value: this.o.bend },
+      uGrassColorFar: { value: this.o.colorFar ?? this.o.distance },
+      uGrassWiden: { value: this.o.widen },
       uGrassTip: { value: new Color(this.o.tip) },
       uTipBlend: { value: this.o.tipBlend },
       uRootDarken: { value: this.o.rootDarken },
@@ -144,6 +156,16 @@ export class Grass {
     this.pending = 0;
     this._cam = new Vector3();
     this._n = new Vector3();
+    // Fine blades close to the camera: same look, denser and thinner, fading out early.
+    this.near = null;
+    const d = this.o.detail;
+    if (d && d.density > 0) {
+      this.near = new Grass(terrain, {
+        ...this.o, detail: false, density: d.density, width: d.width, height: this.o.height * (d.height ?? 1),
+        distance: Math.min(d.distance, this.o.distance), tile: d.tile, colorFar: this.o.distance, widen: 0.5, layer: 'detail', segments: d.segments ?? 5,
+      }, hooks);
+      this.object.add(this.near.object);
+    }
   }
 
   _material() {
@@ -174,7 +196,7 @@ export class Grass {
     const x0 = tx * size, z0 = tz * size;
     const perSide = Math.ceil(size * Math.sqrt(o.density));
     const step = size / perSide;
-    const r = rng(`grass:${terrain.seed}:${tx}:${tz}`);
+    const r = rng(`grass:${o.layer || 'base'}:${terrain.seed}:${tx}:${tz}`);
     const pos = [], data = [], nrm = [];
     let minY = Infinity, maxY = -Infinity;
     for (let j = 0; j < perSide; j++) {
@@ -272,12 +294,13 @@ export class Grass {
       this.tiles.delete(key);
     }
     this.pending = missing.length - built;
+    if (this.near) this.pending += this.near.update(camera, budget);
     return this.pending;
   }
 
   bladeCount() {
     let n = 0;
     for (const t of this.tiles.values()) if (t.mesh) n += t.mesh.geometry.instanceCount;
-    return n;
+    return n + (this.near ? this.near.bladeCount() : 0);
   }
 }

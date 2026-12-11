@@ -37,6 +37,7 @@ export function createGroundUniforms(palette = {}) {
     uTerrainRes: { value: 513 },
     uRockSlope: { value: 0.21 }, // 1 - cos(slope)
     uSnowLine: { value: 1e6 },
+    uRockStyle: { value: new Vector2(0.6, 0.6) }, // strata, blocks (0..1)
   };
 }
 
@@ -77,6 +78,7 @@ ${GROUND_GLSL}
 uniform vec3 uDirt, uDirtDark, uSand, uRockA, uRockB, uSnow;
 uniform sampler2D uSplat;
 uniform float uRockSlope, uSnowLine;
+uniform vec2 uRockStyle;
 varying vec3 vOmPos;
 varying vec3 vOmNormal;
 varying vec2 vOmUv;
@@ -117,21 +119,28 @@ const TERRAIN_COLOR = /* glsl */ `
   float slope = 1.0 - wn.y;
   float rockW = smoothstep(uRockSlope - 0.035, uRockSlope + 0.035, slope + (mid - 0.5) * 0.1 + (fine - 0.5) * 0.04);
   rockW = max(rockW, omEdge(splat.b, fine, 0.1));
-  // Layered strata with crisp ledges, broken into chiselled blocks.
+  // Painterly rock: soft blotches in three tones, fracture streaks running down the face,
+  // faint strata with ledge lines, chiselled blocks. uRockStyle = (strata, blocks) strengths.
   float warp = omNoise(wp.xz * 0.045) * 5.0 + omNoise(wp.xz * 0.3) * 0.5;
-  float band = fract(wp.y * 0.16 + warp * 0.22);
-  float strata = smoothstep(0.42, 0.5, band) - smoothstep(0.9, 0.98, band);
-  // Blocks are projected along the cliff face; blend the two projections to hide the seam.
-  float layer = floor(wp.y * 0.16 + warp * 0.22) * 3.1;
+  float bandPos = wp.y * 0.16 + warp * 0.22 + omNoise(wp.xz * 0.02 + 9.0) * 1.5;
+  float band = fract(bandPos);
+  float layer = floor(bandPos) * 3.1;
+  float thick = 0.3 + 0.4 * omHash(vec2(layer, 3.3));  // every bed has its own thickness
+  float strata = smoothstep(thick - 0.04, thick + 0.04, band) - smoothstep(0.9, 0.98, band);
+  // Projected along the cliff face; blend the two projections to hide the seam.
+  float wz = smoothstep(0.3, 0.7, abs(wn.z) / (abs(wn.x) + abs(wn.z) + 1e-4));
   vec2 bx = omCells(wp.zy * vec2(0.24, 0.5) + layer);
   vec2 bz = omCells(wp.xy * vec2(0.24, 0.5) + layer + 40.0);
-  float wz = smoothstep(0.3, 0.7, abs(wn.z) / (abs(wn.x) + abs(wn.z) + 1e-4));
   float tone = mix(bx.y, bz.y, wz);
   float crack = mix(1.0 - smoothstep(0.0, 0.06, bx.x), 1.0 - smoothstep(0.0, 0.06, bz.x), wz);
-  vec3 rock = mix(uRockB, uRockA, 0.35 + 0.65 * strata);
-  rock *= 0.93 + 0.14 * tone;
-  rock *= 1.0 - 0.2 * crack * smoothstep(0.12, 0.3, slope);
-  rock *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.05, abs(band - 0.46)));  // ledge shadow lines
+  float steep = smoothstep(0.12, 0.3, slope);
+  float blot = mix(omFbm(wp.zy * vec2(0.05, 0.035) + 3.0), omFbm(wp.xy * vec2(0.05, 0.035) + 17.0), wz);
+  float streak = mix(omNoise(wp.zy * vec2(0.55, 0.07) + 5.0), omNoise(wp.xy * vec2(0.55, 0.07) + 23.0), wz);
+  float tone3 = 0.5 * smoothstep(0.36, 0.44, blot) + 0.5 * smoothstep(0.54, 0.62, blot);
+  vec3 rock = mix(uRockB, uRockA, 0.3 + 0.7 * mix(tone3, strata, 0.45 * uRockStyle.x));
+  rock *= 1.0 - 0.13 * steep * smoothstep(0.55, 0.3, streak);                       // darker fracture streaks
+  rock *= 1.0 + uRockStyle.y * (0.14 * (tone - 0.5) - 0.2 * crack * steep);         // blocks
+  rock *= 1.0 - 0.2 * uRockStyle.x * steep * (1.0 - smoothstep(0.0, 0.05, abs(band - thick)));  // ledge shadow lines
   rock = mix(rock, uRockA * 1.1, smoothstep(0.4, 0.08, slope) * 0.55);  // sun-bleached tops
   col = mix(col, rock, rockW);
 

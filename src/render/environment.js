@@ -18,6 +18,15 @@ export { PRESETS };
 
 const _dir = new Vector3();
 
+/** Deep-assign a partial look (same shape as a preset) onto a look. */
+function mergeLook(target, patch) {
+  for (const [k, v] of Object.entries(patch)) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') mergeLook(target[k], v);
+    else target[k] = v;
+  }
+  return target;
+}
+
 // ------------------------------------------------------------------------------ environment
 
 const DEFAULTS = {
@@ -37,7 +46,8 @@ const DEFAULTS = {
 /**
  * Sets up the key light (sun / moon with cascaded shadows), sky and atmosphere on a scene.
  * Options: { preset, time, weather, elevation, azimuth, fogNear, fogFar, fogDensity, fogScale,
- *            cloudCover, shadowRange, shadowFar, shadowMapSize, shadows, lights: [...], particles, timeScale }
+ *            cloudCover, look: { fog: {...}, sky: {...}, ... }, shadowRange, shadowFar, shadowMapSize, shadows,
+ *            lights: [...], particles, timeScale }
  */
 export class Environment {
   constructor(scene, opts = {}) {
@@ -54,6 +64,7 @@ export class Environment {
     this.fogScale = o.fogScale * (o.fogNear !== undefined || o.fogFar !== undefined ? fogDensityScale(o.fogNear, o.fogFar) : 1);
     this.fogDensity = o.fogDensity ?? null;
     this.cloudCover = o.cloudCover ?? null;
+    this.lookOverride = o.look ?? null; // partial preset laid over whatever the time of day gives
 
     this.sunDir = sceneUniforms.uSunDir.value; // live reference (water reads it)
     this.sun = createSun({ far: o.shadowFar ?? o.shadowRange * 4.3, mapSize: o.shadowMapSize, castShadow: o.shadows !== false });
@@ -103,6 +114,7 @@ export class Environment {
       if (this.sunOverride.azimuth !== undefined) look.sun.azimuth = this.sunOverride.azimuth;
     }
     if (this.cloudCover !== null) look.clouds.cover = this.cloudCover;
+    if (this.lookOverride) mergeLook(look, this.lookOverride);
     look.fog.density = (this.fogDensity ?? look.fog.density) * this.fogScale;
     return look;
   }
@@ -180,6 +192,16 @@ export class Environment {
     this._startTransition(duration);
     this.weather = name;
     this.weatherAmount = amount;
+    this._apply();
+    return this;
+  }
+
+  /**
+   * Art-direct the look: a partial preset laid over the time of day / preset / weather, e.g.
+   * setLook({ fog: { color: '#cfe8f2', density: 0.004 }, clouds: { cover: 0.3 } }). null clears it.
+   */
+  setLook(patch) {
+    this.lookOverride = patch;
     this._apply();
     return this;
   }
