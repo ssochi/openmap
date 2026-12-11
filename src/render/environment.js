@@ -4,6 +4,9 @@ import {
 } from 'three';
 import { DEG } from '../modeler/math.js';
 import { windUniforms } from './materials.js';
+import { Sky } from './sky.js'; // [sky-preview]
+import { resolvePreset } from './presets.js'; // [sky-preview]
+import { sceneUniforms, setSceneFromPreset } from './scene.js'; // [sky-preview]
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -88,6 +91,8 @@ export class Environment {
     this.scene = scene;
     const o = { ...PRESETS[opts.preset || 'day'], fogNear: 150, fogFar: 1100, shadowRange: 140, shadowMapSize: 4096, ...opts };
     this.options = o;
+    this.look = resolvePreset(opts.preset || 'day'); setSceneFromPreset(this.look); // [sky-preview]
+    const su = sceneUniforms; o.elevation = opts.elevation ?? this.look.sun.elevation; o.azimuth = opts.azimuth ?? this.look.sun.azimuth; // [sky-preview]
 
     this.sunDir = new Vector3();
     this.sun = new DirectionalLight(o.sun, o.sunIntensity);
@@ -101,28 +106,9 @@ export class Environment {
     scene.add(this.hemi);
 
     scene.fog = new Fog(new Color(o.fog), o.fogNear, o.fogFar);
+    this.sun.color.copy(su.uSunColor.value); this.sun.intensity = 1; this.hemi.color.copy(su.uAmbientSky.value); this.hemi.groundColor.copy(su.uAmbientGround.value); this.hemi.intensity = 1; scene.fog.color.copy(su.uFogColor.value); // [sky-preview]
 
-    this.skyMaterial = new ShaderMaterial({
-      vertexShader: SKY_VERT,
-      fragmentShader: SKY_FRAG,
-      side: BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uZenith: { value: new Color(o.zenith) },
-        uHorizon: { value: new Color(o.horizon) },
-        uGround: { value: new Color(o.ground) },
-        uSunColor: { value: new Color(o.sun) },
-        uCloudColor: { value: new Color('#ffffff') },
-        uCloudShade: { value: new Color(o.horizon).lerp(new Color(o.zenith), 0.35) },
-        uSunDir: { value: this.sunDir },
-        uCloudCover: { value: o.cloudCover },
-        uTime: windUniforms.uTime,
-      },
-    });
-    this.sky = new Mesh(new SphereGeometry(1, 32, 16), this.skyMaterial);
-    this.sky.frustumCulled = false;
-    this.sky.renderOrder = -1000;
+    this.skyObj = new Sky(); this.sky = this.skyObj.mesh; // [sky-preview]
     scene.add(this.sky);
 
     this.setSun(o.elevation, o.azimuth);
@@ -133,6 +119,7 @@ export class Environment {
   setSun(elevation, azimuth) {
     const e = elevation * DEG, a = azimuth * DEG;
     this.sunDir.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize();
+    sceneUniforms.uSunDir.value.copy(this.sunDir); // [sky-preview]
     return this;
   }
 
@@ -148,8 +135,7 @@ export class Environment {
 
   /** Keep the sky centred on the camera and the shadow frustum around `focus`. */
   update(camera, focus = null) {
-    this.sky.position.copy(camera.position);
-    this.sky.scale.setScalar(camera.far * 0.95);
+    this.skyObj.update(camera); sceneUniforms.uCloudOffset.value.fromArray(this.look.clouds.speed).multiplyScalar(sceneUniforms.uTime.value); // [sky-preview]
     const f = focus || _focus.copy(camera.position).addScaledVector(camera.getWorldDirection(_dir), this.shadowRange * 0.6);
     // Snap to shadow texels so the shadows do not swim while moving.
     const texel = (this.shadowRange * 2) / this.sun.shadow.mapSize.x * 4;
