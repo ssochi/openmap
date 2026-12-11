@@ -31,7 +31,7 @@ vec2 omSkyHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.09
 /** Gradient dome; near the horizon it becomes the fog colour so far terrain meets it seamlessly. */
 vec3 omSkyGradient(vec3 d) {
   float h = d.y;
-  vec3 col = mix(uSkyHorizon, uSkyZenith, pow(clamp(h, 0.0, 1.0), 0.55));
+  vec3 col = mix(uSkyHorizon, uSkyZenith, 1.0 - pow(1.0 - clamp(h, 0.0, 1.0), 2.5));
   vec3 fogc = omFogColor(d);
   col = mix(col, fogc, exp(-max(h, 0.0) * 9.0));
   // Below the horizon: fogged far ground first, the dome's ground colour further down.
@@ -57,55 +57,95 @@ vec3 omPuffs(vec2 p) {
   return vec3(best, n / wsum);
 }
 
+// Cumulus body height at a point of the layer, z = height inside the layer 0 (base) .. 1 (top):
+// the shared field decides where clouds are, round puffs scallop the outline, and denser parts
+// tower higher. x = body height minus threshold (> 0 inside), yz = bulge normal in xz.
+vec3 omCumulusBody(vec2 xz, float z, float far, float detail) {
+  float f = omCloudField(xz);
+  vec2 q = (xz + uCloudOffset) / (uCloudParams.x * 0.2);
+  vec3 pa = omPuffs(q + z * 3.7);
+  vec3 pb = detail > 0.5 ? omPuffs(q * 2.3 + 7.1 + z * 5.1) : vec3(0.55, 0.0, 0.0);
+  float bulge = mix(pa.x * 0.7 + pb.x * 0.3, 0.55, far);
+  float H = f * 1.1 + (bulge - 0.55) * 0.62 * (1.0 - far) - z * 0.36;
+  return vec3(H - 0.42, mix(pa.yz, pb.yz, 0.35));
+}
+
 /**
  * Cumulus layer seen along d from origin: rgb = colour, a = coverage.
- * detail 1 = full (bulges, sun-side lighting), 0 = cheap (reflections).
+ * detail 1 = full (bulges, sun-side lighting, towering sides near the horizon),
+ * 0 = cheap (reflections).
  */
 vec4 omCumulus(vec3 d, vec3 origin, float detail) {
   if (d.y < -0.01 || origin.y > uCloudParams.w) return vec4(0.0);
-  float t = omShellDist(d, origin, uCloudParams.w);
+  float alt = uCloudParams.w;
+  float t = omShellDist(d, origin, alt);
   vec2 xz = origin.xz + d.xz * t;
-  float f = omCloudField(xz);
-  float far = smoothstep(1800.0, 6500.0, t);
+  // Level of detail from the screen footprint of a puff: fade bulges before they alias.
+  vec2 fq = fwidth(xz / (uCloudParams.x * 0.2));
+  float far = smoothstep(0.1, 0.45, max(fq.x, fq.y));
   vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-4, 0.0));
-  // Bulges: two octaves of round puffs in the cloud's drifting frame (they travel with it).
-  vec2 q = (xz + uCloudOffset) / (uCloudParams.x * 0.2);
-  vec3 pa = omPuffs(q), pb = detail > 0.5 ? omPuffs(q * 2.3 + 7.1) : vec3(0.5, 0.0, 0.0);
-  float bulge = mix(pa.x * 0.7 + pb.x * 0.3, 0.55, far);
-  // Body height: the shared field decides where clouds are, the puffs scallop the outline.
-  float H = f * 1.1 + (bulge - 0.55) * 0.62 * (1.0 - far);
-  float T = H - 0.42;
-  float fw = fwidth(H); // taken before any early return (derivatives need uniform flow)
-  float soft = max(fw * 1.2, 0.02) + 0.2 * far + 0.12 * (1.0 - detail);
-  float a = smoothstep(-soft, soft, T);
-  if (a <= 0.001) return vec4(0.0);
-  float sideTerm = dot(mix(pa.yz, pb.yz, 0.35), sunXZ) * 0.5;
-  float macro = 0.0;
-  if (detail > 0.5) {
-    float fs = omCloudField(xz + sunXZ * uCloudParams.x * 0.12);
-    macro = clamp((f - fs) * 2.5, -0.5, 0.5);
-  }
-  float low = 1.0 - smoothstep(0.02, 0.4, d.y); // near the horizon we see the sunlit tops
-  float sunUp = smoothstep(-0.05, 0.25, uSunDir.y);
-  // Shaded base: a rounded region inset from the outline, pushed away from the sun.
-  float inset = T - 0.34 + (bulge - 0.55) * 0.5 * (1.0 - far) + sideTerm * 0.3 * (1.0 - far) + macro * 0.45 - low * 0.22;
-  float ss = max(fw * 1.8, 0.03) + 0.15 * far + 0.1 * (1.0 - detail);
-  float shadeMask = smoothstep(-ss, ss, inset);
-  float deep = smoothstep(0.25, 0.9, T);
-  float light = 1.0 - 0.5 * shadeMask - 0.22 * deep * shadeMask + 0.12 * sideTerm * (1.0 - shadeMask);
-  light = mix(light, 0.7, far * 0.4);
-  light = clamp(light, 0.0, 1.0);
-  float thick = smoothstep(0.0, 0.5, T);
-  vec3 col = mix(uCloudShade, uCloudColor, light);
-  // Silver lining towards the sun and a warm glow through thin edges.
+  vec3 B = omCumulusBody(xz, 0.0, far, detail);
+  float T = B.x;
+  float fw = fwidth(T); // taken before any branch (derivatives need uniform flow)
+  float soft = max(fw * 1.2, 0.02) + 0.06 * far + 0.12 * (1.0 - detail) + 0.3 * smoothstep(0.7, 0.95, uCloudParams.y);
+  float low = 1.0 - smoothstep(0.02, 0.4, d.y); // near the horizon we see the sunlit sides
   float sd = max(dot(d, uSunDir), 0.0);
-  float rim = (1.0 - smoothstep(0.0, 0.5, thick)) * (pow(sd, 6.0) * 0.9 + pow(sd, 40.0) * 1.2) * sunUp;
-  col += uSunDisc * rim * (1.0 - 0.6 * uStars);
-  // Distance haze: clouds melt into the horizon colour.
+  float sunUp = smoothstep(-0.05, 0.25, uSunDir.y);
   float hz = 1.0 - exp(-pow(t / 6800.0, 2.0) * 2.6);
-  col = mix(col, omFogColor(d), hz);
-  a *= smoothstep(-0.01, 0.06, d.y) * (1.0 - hz * 0.35);
-  return vec4(col, a);
+  float fade = smoothstep(-0.01, 0.06, d.y);
+
+  // Towering sides: near the horizon the ray crosses the layer's thickness over a long
+  // stretch, so two more slices (mid, top) show cloud walls with sunlit tops behind the bases.
+  vec4 side = vec4(0.0);
+  if (detail > 0.5 && d.y < 0.5) {
+    float thick = 320.0;
+    for (int k = 2; k >= 1; k--) {
+      float z = float(k) * 0.5;
+      float tk = omShellDist(d, origin, alt + thick * z);
+      vec2 xk = origin.xz + d.xz * tk;
+      vec3 Bk = omCumulusBody(xk, z, far, 0.0);
+      float ak = smoothstep(-soft, soft, Bk.x) * low;
+      float lk = 0.72 + 0.28 * z + 0.25 * dot(Bk.yz, sunXZ) - 0.3 * smoothstep(0.1, 0.5, Bk.x) * (1.0 - z);
+      vec3 ck = mix(uCloudShade, uCloudColor, clamp(lk, 0.0, 1.0));
+      ck += uSunDisc * pow(sd, 6.0) * 0.5 * sunUp * (1.0 - 0.6 * uStars);
+      side = vec4(ck * ak + side.rgb * (1.0 - ak), ak + side.a * (1.0 - ak)); // premultiplied, back to front
+    }
+  }
+
+  float a = smoothstep(-soft, soft, T);
+  vec3 col = vec3(1.0);
+  if (a > 0.001) {
+    float sideTerm = dot(B.yz, sunXZ) * 0.5;
+    float macro = 0.0;
+    if (detail > 0.5) {
+      float f0 = omCloudField(xz), fs = omCloudField(xz + sunXZ * uCloudParams.x * 0.12);
+      macro = clamp((f0 - fs) * 2.5, -0.5, 0.5);
+    }
+    // Shaded base: a rounded region inset from the outline, pushed away from the sun.
+    float inset = T - 0.34 + sideTerm * 0.3 * (1.0 - far) + macro * 0.45 - low * 0.22;
+    float blanket = smoothstep(0.7, 0.95, uCloudParams.y);
+    float ss = max(fw * 1.8, 0.03) + 0.15 * far + 0.1 * (1.0 - detail) + 0.25 * blanket;
+    float shadeMask = smoothstep(-ss, ss, inset);
+    float deep = smoothstep(0.25, 0.9, T);
+    float light = 1.0 - 0.5 * shadeMask - 0.22 * deep * shadeMask + 0.12 * sideTerm * (1.0 - shadeMask);
+    // Overcast: a continuous blanket, lighter where it thins, darker billows underneath.
+    vec2 bq = (xz + uCloudOffset) / (uCloudParams.x * 0.45);
+    float billow = scFbm(bq) * 0.7 + scNoise(bq * 3.1) * 0.3;
+    float blanketLight = 0.2 + 0.6 * smoothstep(0.32, 0.7, billow) + 0.25 * low;
+    light = mix(light, blanketLight, blanket);
+    light = clamp(mix(light, 0.7, far * 0.4), 0.0, 1.0);
+    col = mix(uCloudShade, uCloudColor, light);
+    // Silver lining towards the sun through the thin edges.
+    float rim = (1.0 - smoothstep(0.0, 0.25 + blanket, T)) * (1.0 - 0.7 * blanket) * (pow(sd, 6.0) * 0.9 + pow(sd, 40.0) * 1.2) * sunUp;
+    col += uSunDisc * rim * (1.0 - 0.6 * uStars);
+  }
+  // Bases in front of the walls behind them.
+  float outa = a + side.a * (1.0 - a);
+  if (outa <= 0.001) return vec4(0.0);
+  vec3 outc = (col * a + side.rgb * (1.0 - a)) / outa;
+  // Distance haze: clouds melt into the horizon colour.
+  outc = mix(outc, omFogColor(d), hz);
+  return vec4(outc, outa * fade * (1.0 - hz * 0.35));
 }
 
 /** High thin cirrus streaks, stretched along the wind, drifting faster than the cumulus. */
@@ -122,7 +162,7 @@ vec4 omCirrus(vec3 d, vec3 origin) {
   float c = smoothstep(0.5, 0.78, n) * band;
   float amount = 0.55 * (1.0 - smoothstep(0.75, 0.95, uCloudParams.y));
   float hz = 1.0 - exp(-pow(t / 14000.0, 2.0) * 2.0);
-  vec3 col = mix(uCloudColor, uSkyHorizon, 0.25) + uSunDisc * pow(max(dot(d, uSunDir), 0.0), 8.0) * 0.4;
+  vec3 col = mix(mix(uCloudShade, uCloudColor, 0.75), uSkyHorizon, 0.2) + uSunDisc * pow(max(dot(d, uSunDir), 0.0), 8.0) * 0.4;
   col = mix(col, omFogColor(d), hz);
   return vec4(col, c * amount * smoothstep(0.0, 0.12, d.y) * (1.0 - hz * 0.6));
 }
@@ -137,17 +177,17 @@ vec3 omStarField(vec3 d, float px) {
     vec3 p = d * sc;
     vec3 id = floor(p);
     float h = omSkyHash3(id + float(k) * 17.0);
-    float dens = (k == 0 ? 0.14 : 0.1) + band * (k == 0 ? 0.2 : 0.55);
+    float dens = (k == 0 ? 0.035 : 0.025) + band * (k == 0 ? 0.08 : 0.3);
     if (h > dens) continue;
     vec3 o = vec3(omSkyHash3(id + 1.7), omSkyHash3(id + 3.1), omSkyHash3(id + 5.3)) * 0.6 + 0.2;
     vec3 v = (id + o) / sc - d;
     v -= d * dot(v, d);
     float r = length(v) / max(px, 1e-5);
     float mag = h / dens; // 0 = brightest
-    float size = mix(1.4, 0.7, mag);
+    float size = mix(1.25, 0.6, mag);
     float tw = 0.75 + 0.25 * sin(uTime * (1.3 + 2.0 * fract(h * 91.0)) + h * 400.0);
     vec3 tint = mix(vec3(1.0, 0.86, 0.72), vec3(0.75, 0.85, 1.0), fract(h * 37.0));
-    acc += tint * exp(-r * r / (size * size)) * mix(1.6, 0.35, mag) * tw * (k == 0 ? 1.0 : 0.6);
+    acc += tint * exp(-r * r / (size * size)) * mix(1.5, 0.3, mag) * tw * (k == 0 ? 1.0 : 0.55);
   }
   // Faint nebulous glow of the band.
   float neb = scFbm(d.xz / (abs(d.y) + 0.6) * 4.0 + 3.0);
@@ -190,18 +230,19 @@ vec3 omSkyLights(vec3 d, float px) {
 vec3 omSky(vec3 d, vec3 origin, float detail) {
   vec3 col = omSkyGradient(d);
   float px = 0.002;
-  col += omSkyLights(d, px);
+  vec4 cu = omCumulus(d, origin, detail);
+  vec4 ci = detail > 0.5 ? omCirrus(d, origin) : vec4(0.0);
+  // Clouds hide the discs and stars completely, even where they are hazed / translucent.
+  float occ = 1.0 - min(cu.a * 1.6, 1.0);
+  col += omSkyLights(d, px) * mix(1.0, occ, 0.85);
   if (detail > 0.5 && uStars > 0.003) {
     px = length(fwidth(d));
-    col += omStarField(d, px) * uStars * smoothstep(-0.02, 0.18, d.y);
+    float vis = uStars * sqrt(uStars) * smoothstep(-0.02, 0.18, d.y) * (1.0 - min(ci.a * 1.6, 1.0)) * occ;
+    col += omStarField(d, px) * vis;
   } else {
     col += vec3(0.04, 0.05, 0.09) * uStars;
   }
-  if (detail > 0.5) {
-    vec4 ci = omCirrus(d, origin);
-    col = mix(col, ci.rgb, ci.a);
-  }
-  vec4 cu = omCumulus(d, origin, detail);
+  col = mix(col, ci.rgb, ci.a);
   col = mix(col, cu.rgb, cu.a);
   return col;
 }

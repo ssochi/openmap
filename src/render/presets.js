@@ -119,8 +119,8 @@ export const PRESETS = {
     grade: { exposure: 1, contrast: 0.95, saturation: 0.92, tint: '#f8f8f4', bloom: 0.3 },
   },
   storm: {
-    sun: { color: '#c8d2e6', intensity: 0.8, elevation: 40, azimuth: 200 },
-    ambient: { sky: '#8c9ab0', ground: '#4f5a4c', intensity: 1.6 },
+    sun: { color: '#b8c4dc', intensity: 0.55, elevation: 40, azimuth: 200 },
+    ambient: { sky: '#7d8ba4', ground: '#434c40', intensity: 1.35 },
     shade: { tint: '#7684a4', rim: '#c8d4ec', rimStrength: 0.15 },
     sky: { zenith: '#3c4656', horizon: '#76808c', ground: '#4f5660', sunDisc: '#9aa2ae', stars: 0 },
     fog: { color: '#6c7682', sunColor: '#7a8592', density: 0.0035, heightFalloff: 0.01, base: 0, max: 0.96 },
