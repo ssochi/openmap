@@ -35,4 +35,7 @@ After adding or changing assets, regenerate the catalogue: `node tools/assets.mj
 - Colour models with vertex/face colours and keep material `color` white; expose colours and sizes as asset `params`.
 - Budget: small plants <= ~150 tris, bushes <= ~1500, trees <= ~3500, rocks <= ~700 (everything is GPU-instanced).
 - Run `npm test` before committing. `out/` is scratch (git-ignored).
+- Modeler operators are checked against real Blender: `node tools/parity.mjs [word...]` (needs
+  `python3 -m venv .venv-bpy && .venv-bpy/bin/pip install bpy`). When you add or change an operator that has a
+  Blender equivalent, add a case under `tools/parity/cases/` and keep the suite matching.
 - Docs are written in Chinese; code, comments and identifiers in English.

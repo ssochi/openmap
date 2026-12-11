@@ -21,6 +21,7 @@ node tools/shot.mjs out/demo.png "?map=demo"                 # 无头截图（ag
 node tools/shot.mjs out/top.png "?map=demo&view=top"         # 俯视全图
 node tools/shot.mjs out/trees.png "?gallery=tree&n=3"        # 素材画廊
 node tools/assets.mjs            # 列出全部素材、参数、面数
+node tools/parity.mjs            # 把建模算子与真实 Blender（bpy）逐顶点对照，需先 pip install bpy
 ```
 
 查看器里：拖拽旋转、滚轮缩放、WASD 行走（Shift 加速）。
