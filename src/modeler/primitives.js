@@ -1,5 +1,6 @@
 // Mesh primitives (Blender: Add > Mesh). Everything is Y-up.
 import { Vector3 } from 'three';
+import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 import { PolyMesh, Vert } from './PolyMesh.js';
 import { TAU, vec3 } from './math.js';
 
@@ -251,6 +252,29 @@ export function torus({ radius = 1, tube = 0.25, segments = 24, tubeSegments = 1
       const j1 = (j + 1) % tubeSegments;
       m.addFace([A[j], B[j], B[j1], A[j1]], { smooth });
     }
+  }
+  return m;
+}
+
+/**
+ * Convex hull of a point cloud (Blender: Convex Hull). Classic base for rocks:
+ *   convexHull(Array.from({ length: 14 }, () => [r.range(-1, 1), r.range(-0.6, 0.6), r.range(-1, 1)]))
+ */
+export function convexHull(points, { smooth = false } = {}) {
+  const hull = new ConvexHull().setFromPoints(points.map((p) => vec3(p).clone()));
+  const verts = new Map();
+  const m = new PolyMesh();
+  for (const face of hull.faces) {
+    const loop = [];
+    let edge = face.edge;
+    do {
+      const p = edge.head().point;
+      let v = verts.get(p);
+      if (!v) verts.set(p, (v = new Vert(p.clone())));
+      loop.push(v);
+      edge = edge.next;
+    } while (edge !== face.edge);
+    m.addFace(loop, { smooth });
   }
   return m;
 }

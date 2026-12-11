@@ -446,6 +446,95 @@ P.bevel = function bevel(opts = {}) {
 };
 
 /**
+ * Bisect: cut the mesh with a plane (Blender: Mesh > Bisect).
+ *   bisect({ point: [0, 1, 0], normal: [0, 1, 0], clear: 'above', fill: true })
+ * clear: 'above' removes the side the normal points to, 'below' the other side,
+ *        null only cuts new edges.  fill caps the opening with an n-gon.
+ * Great for chiselled rock facets and broken ruins.
+ */
+P.bisect = function bisect({ point = [0, 0, 0], normal = [0, 1, 0], clear = 'above', fill = true, eps = 1e-6 } = {}) {
+  const n = vec3(normal).clone().normalize();
+  const w = n.dot(vec3(point));
+  const verts = this.verts();
+  const dist = new Map();
+  for (const v of verts) {
+    const d = n.dot(v.p) - w;
+    dist.set(v, Math.abs(d) < eps ? 0 : d);
+  }
+  const cuts = new Map(); // Vert -> Map<Vert, Vert>
+  const cutVert = (a, b) => {
+    const [lo, hi] = a.i < b.i ? [a, b] : [b, a];
+    let m = cuts.get(lo);
+    if (!m) cuts.set(lo, (m = new Map()));
+    let c = m.get(hi);
+    if (!c) {
+      const da = dist.get(lo), db = dist.get(hi);
+      const t = da / (da - db);
+      c = mixVerts([lo, hi], [1 - t, t]);
+      dist.set(c, 0);
+      m.set(hi, c);
+    }
+    return c;
+  };
+  const out = [];
+  for (const f of this.faces) {
+    const ds = f.v.map((v) => dist.get(v));
+    const hasPos = ds.some((d) => d > 0), hasNeg = ds.some((d) => d < 0);
+    if (!(hasPos && hasNeg)) {
+      const side = hasPos ? 'above' : hasNeg ? 'below' : null;
+      if (side === null || side !== clear) out.push(f);
+      continue;
+    }
+    const front = [], back = [], fuv = f.uv ? [] : null, buv = f.uv ? [] : null;
+    const m = f.v.length;
+    for (let i = 0; i < m; i++) {
+      const j = (i + 1) % m;
+      const a = f.v[i], b = f.v[j], da = ds[i], db = ds[j];
+      if (da >= 0) { front.push(a); if (fuv) fuv.push(f.uv[i]); }
+      if (da <= 0) { back.push(a); if (buv) buv.push(f.uv[i]); }
+      if ((da > 0 && db < 0) || (da < 0 && db > 0)) {
+        const c = cutVert(a, b);
+        const t = da / (da - db);
+        const uv = f.uv ? [f.uv[i][0] + (f.uv[j][0] - f.uv[i][0]) * t, f.uv[i][1] + (f.uv[j][1] - f.uv[i][1]) * t] : null;
+        front.push(c); back.push(c);
+        if (fuv) { fuv.push(uv); buv.push(uv); }
+      }
+    }
+    if (clear !== 'above' && front.length >= 3) out.push(f.like(front, fuv));
+    if (clear !== 'below' && back.length >= 3) out.push(f.like(back, buv));
+  }
+  this.faces = out;
+  if (fill && clear) {
+    // Chain the open edges lying on the plane into loops and cap them.
+    this.verts();
+    const next = new Map();
+    let template = null;
+    for (const e of this.edges().values()) {
+      if (e.faces.length !== 1) continue;
+      const { f, i } = e.faces[0];
+      const a = f.v[i], b = f.v[(i + 1) % f.v.length];
+      if (dist.get(a) !== 0 || dist.get(b) !== 0) continue;
+      next.set(b, a); // the cap runs against the neighbouring face
+      template = template || f;
+    }
+    const used = new Set();
+    for (const start of next.keys()) {
+      if (used.has(start)) continue;
+      const loop = [];
+      let cur = start;
+      while (cur && !used.has(cur)) { used.add(cur); loop.push(cur); cur = next.get(cur); }
+      if (cur === start && loop.length >= 3) {
+        const cap = template.like(loop);
+        cap.sel = true;
+        tagFaces([cap], 'cap');
+        out.push(cap);
+      }
+    }
+  }
+  return this;
+};
+
+/**
  * Assign a material to the whole mesh, or to the selection with { sel: true }.
  * `desc` is a material descriptor (see render/materials.js), e.g. { color: '#7a5', wind: 1 }.
  */

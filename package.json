@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "test": "node --test tests/*.test.js",
-    "shot": "node tools/shot.mjs"
+    "shot": "node tools/shot.mjs",
+    "assets": "node tools/assets.mjs",
+    "export": "node tools/export.mjs"
   },
   "repository": {
     "type": "git",

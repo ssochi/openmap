@@ -1,4 +1,5 @@
 // Map mode of the viewer: runs a map script from maps/ and shows the world.
+import { Vector3 } from 'three';
 import { WorldMap } from '../world/WorldMap.js';
 
 const maps = import.meta.glob('../../maps/*.js');
@@ -40,13 +41,35 @@ export async function showMap(ctx, name) {
   camera.updateProjectionMatrix();
   controls.maxDistance = size * 6;
 
+  // WASD / arrow keys walk the orbit target over the ground (Shift = run).
+  const keys = new Set();
+  addEventListener('keydown', (e) => keys.add(e.code));
+  addEventListener('keyup', (e) => keys.delete(e.code));
+  const fwd = new Vector3(), right = new Vector3(), move = new Vector3();
+  const walk = (dt) => {
+    const f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
+    const r = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+    if (!f && !r) return;
+    fwd.subVectors(controls.target, camera.position).setY(0).normalize();
+    right.set(-fwd.z, 0, fwd.x);
+    const speed = (keys.has('ShiftLeft') || keys.has('ShiftRight') ? 30 : 8) * Math.min(dt, 0.1);
+    move.set(0, 0, 0).addScaledVector(fwd, f * speed).addScaledVector(right, r * speed);
+    const tx = controls.target.x + move.x, tz = controls.target.z + move.z;
+    if (!map.terrain.inBounds(tx, tz, 2)) return;
+    const ground = Math.max(map.terrain.heightAt(tx, tz), map.waterLevelAt(tx, tz)) + 1.6;
+    move.y = ground - controls.target.y;
+    controls.target.add(move);
+    camera.position.add(move);
+  };
+
   let settled = false;
   ctx.update = (dt) => {
+    walk(dt);
     if (params.has('shot') && !settled) { world.settle(camera); settled = true; } else world.update(camera, dt);
   };
   ctx.env = null; // the world drives the environment itself
   ctx.ready = () => !world.grass || world.grass.pending === 0;
   window.__world = world;
   window.__info = { ...world.info, buildMs: { script: Math.round(t1 - t0), scene: Math.round(t2 - t1) } };
-  hud.innerHTML = `<b>map: ${name}</b> &middot; ${size} m &middot; ${world.info.instances} objects<br/>drag to orbit &middot; wheel to zoom &middot; right-drag to pan`;
+  hud.innerHTML = `<b>map: ${name}</b> &middot; ${size} m &middot; ${world.info.instances} objects<br/>drag to orbit &middot; wheel to zoom &middot; WASD to walk (Shift = run)`;
 }

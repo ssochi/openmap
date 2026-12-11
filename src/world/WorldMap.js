@@ -13,7 +13,8 @@ import { Terrain } from './Terrain.js';
 import {
   createGroundUniforms, createHeightTexture, createSplatTexture, createTerrainMaterial,
 } from './terrainMaterial.js';
-import { createWaterMaterial, createWaterMesh, floodFill, seaGeometry, waterGeometry } from './Water.js';
+import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeometry, waterGeometry } from './Water.js';
+import { spline } from '../modeler/curves.js';
 import { Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
 
@@ -113,6 +114,81 @@ export class WorldMap {
     return body;
   }
 
+  /**
+   * Carve a river bed along a path and fill it with flowing water.
+   *   river({ points: [[x, z], ...], width: 8, depth: 1.5, banks: 5 })
+   * points run from the source to the mouth; route them downhill - the water
+   * surface never rises, so uphill stretches become cuttings. The river stops
+   * where it meets existing water (a lake or the sea), so end it inside one.
+   */
+  river({ points, width = 8, depth = 1.5, banks = 5, sand = 0.6, speed = 1 } = {}) {
+    const t = this.terrain;
+    const step = t.cell;
+    const curve = spline(points.map(([px, pz]) => [px, 0, pz]), Math.max(8, points.length * 8));
+    // Resample the smooth curve at roughly one-cell spacing.
+    const line = [];
+    for (let i = 0; i < curve.length - 1; i++) {
+      const a = curve[i], b = curve[i + 1];
+      const n = Math.max(1, Math.ceil(a.distanceTo(b) / step));
+      for (let k = 0; k < n; k++) line.push([a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n]);
+    }
+    // A river may start inside a lake (an outflow); it ends a little after it reaches water again.
+    const wetAt = (i) => !t.inBounds(line[i][0], line[i][1]) || this.waterLevelAt(line[i][0], line[i][1]) > -Infinity;
+    let first = 0;
+    while (first < line.length && wetAt(first)) first++;
+    let end = line.length;
+    for (let i = first; i < line.length; i++) if (wetAt(i)) { end = Math.min(line.length, i + 2); break; }
+    const path = line.slice(Math.max(0, first - 2), end);
+    if (path.length < 3) return null;
+    // Water surface profile: follows the ground but never rises downstream.
+    const surf = new Float32Array(path.length);
+    for (let i = 0; i < path.length; i++) {
+      const water = this.waterLevelAt(path[i][0], path[i][1]);
+      const ground = water > -Infinity ? water - 0.06 : t.heightAt(path[i][0], path[i][1]) - 0.35;
+      surf[i] = Math.min(i ? surf[i - 1] : Infinity, ground);
+    }
+    for (let pass = 0; pass < 8; pass++) for (let i = 1; i < path.length - 1; i++) surf[i] = (surf[i - 1] + surf[i] * 2 + surf[i + 1]) / 4;
+    const half = width / 2;
+    const mask = new Uint8Array(t.res * t.res);
+    const levels = new Float32Array(t.res * t.res);
+    const nz = new Noise(`river:${this.seed}:${points[0][0]}:${points[0][1]}`);
+    t._each({ points: path, width: width + banks * 2, falloff: 0 }, (k, px, pz, w, b) => {
+      if (this.waterLevelAt(px, pz) > -Infinity) return;
+      const { d, t: along } = b.along(px, pz);
+      const f = along * (path.length - 1);
+      const i = Math.min(path.length - 2, Math.floor(f));
+      const level = lerp(surf[i], surf[i + 1], f - i);
+      const wob = 1 + nz.noise3(px * 0.05, pz * 0.05, 0) * 0.25; // uneven banks
+      const hw = half * wob;
+      const h = t.heights[k];
+      if (d < hw) {
+        const bed = level - 0.2 - depth * Math.pow(1 - (d / hw) ** 2, 0.7);
+        t.heights[k] = Math.min(h, bed);
+        if (sand) t.layers.sand[k] = Math.max(t.layers.sand[k], sand);
+      } else {
+        const s = (d - hw) / banks;
+        if (s < 1) {
+          const bank = level - 0.2 + 1.5 * Math.pow(s, 1.2);
+          t.heights[k] = lerp(bank, Math.max(h, bank), smoothstep(0, 1, s));
+          if (sand) t.layers.sand[k] = Math.max(t.layers.sand[k], sand * (1 - smoothstep(0.1, 0.45, s)));
+        }
+      }
+      if (t.heights[k] < level) { mask[k] = 1; levels[k] = level; }
+    });
+    const samples = path.map(([px, pz], i) => {
+      const a = path[Math.max(i - 1, 0)], b = path[Math.min(i + 1, path.length - 1)];
+      const dx = b[0] - a[0], dz = b[1] - a[1];
+      const l = Math.hypot(dx, dz) || 1;
+      return { x: px, z: pz, y: surf[i], dx: dx / l, dz: dz / l, nx: -dz / l, nz: dx / l, half: half * 1.3 + 1.5 };
+    });
+    let cells = 0;
+    for (let k = 0; k < mask.length; k++) cells += mask[k];
+    const body = { kind: 'river', level: surf[0], levelEnd: surf[surf.length - 1], mask, levels, samples, speed, area: cells * t.cell * t.cell };
+    this.waters.push(body);
+    this._waterDist = null;
+    return body;
+  }
+
   /** A sea at `level`: everything lower is under water, out to the horizon. */
   sea(level = 0) {
     const t = this.terrain;
@@ -132,7 +208,11 @@ export class WorldMap {
     if (i < 0 || j < 0 || i >= t.res || j >= t.res) return -Infinity;
     const k = j * t.res + i;
     let level = -Infinity;
-    for (const w of this.waters) if (w.mask[k] && w.level > level) level = w.level;
+    for (const w of this.waters) {
+      if (!w.mask[k]) continue;
+      const l = w.levels ? w.levels[k] : w.level;
+      if (l > level) level = l;
+    }
     return level > t.heightAt(x, z) ? level : -Infinity;
   }
 
@@ -224,7 +304,7 @@ export class WorldMap {
       size: this.size,
       resolution: this.terrain.res,
       heightRange: [Number(min.toFixed(1)), Number(max.toFixed(1))],
-      waters: this.waters.map((w) => ({ kind: w.kind, level: Number(w.level.toFixed(2)), area: Math.round(w.area), ...(w.kind === 'lake' ? { x: w.x, z: w.z, touchesEdge: w.touchesEdge } : {}) })),
+      waters: this.waters.map((w) => ({ kind: w.kind, level: Number(w.level.toFixed(2)), area: Math.round(w.area), ...(w.kind === 'lake' ? { x: w.x, z: w.z, touchesEdge: w.touchesEdge } : {}), ...(w.kind === 'river' ? { levelEnd: Number(w.levelEnd.toFixed(2)) } : {}) })),
       instances: this.scatterer.instances.length,
       assets: this.scatterer.counts(),
     };
@@ -258,7 +338,7 @@ export class WorldMap {
     if (this.waters.length) {
       const material = createWaterMaterial(ground, env, this.waterPalette);
       for (const w of this.waters) {
-        const geo = w.kind === 'sea' ? seaGeometry(terrain, w.level) : waterGeometry(terrain, w.mask, w.level);
+        const geo = w.kind === 'sea' ? seaGeometry(terrain, w.level) : w.kind === 'river' ? riverGeometry(w.samples, w.speed) : waterGeometry(terrain, w.mask, w.level);
         const mesh = createWaterMesh(geo, material);
         mesh.name = w.kind;
         group.add(mesh);

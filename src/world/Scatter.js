@@ -90,7 +90,7 @@ export class Scatter {
       area = null, count = null, density = null, spacing = null, seed = ++this._calls,
       scale = [0.85, 1.2], variants = 4, params = null,
       slope = [0, 32], height = null, avoidWater = true, nearWater = null, underwater = false,
-      layer = null, grass = null, cluster = null, mask = null,
+      layer = null, grass = null, cluster = null, mask = null, depth = null, float = false,
       align = 0, sink = 0, collide = null, tint = 0.08, edgeMargin = 2,
     } = opts;
     const brush = makeBrush(area, terrain.size);
@@ -101,7 +101,7 @@ export class Scatter {
     const boxArea = Math.max(0, maxX - minX) * Math.max(0, maxZ - minZ);
     if (boxArea <= 0) return 0;
     const want = count ?? Math.round((density ?? 0.01) * boxArea);
-    const attempts = count ? count * 30 : want;
+    const attempts = count ? Math.min(Math.max(count * 200, 20000), 400000) : want;
     const clusterNoise = cluster ? new Noise(`cluster:${seed}:${cluster.seed ?? 0}`) : null;
     const local = new Map(); // spacing grid for this call
     const cellSize = Math.max(spacing || 1, 1);
@@ -128,6 +128,7 @@ export class Scatter {
       const waterLevel = map.waterLevelAt(x, z);
       const wet = waterLevel > h;
       if (underwater ? !wet : avoidWater && wet) continue;
+      if (depth && wet && (waterLevel - h < depth[0] || waterLevel - h > depth[1])) continue;
       if (nearWater) {
         const d = map.waterDistanceAt(x, z);
         if (d < nearWater[0] || d > nearWater[1]) continue;
@@ -165,7 +166,7 @@ export class Scatter {
         const cellList = local.get(key);
         if (cellList) cellList.push([x, z]); else local.set(key, [[x, z]]);
       }
-      const y = underwater && opts.float ? waterLevel : null;
+      const y = wet && float ? waterLevel : null;
       this.place(chosen.name, {
         x, z, y, rotation: rot, scale: sc, seed: vSeed, sink, align, params: chosen.params ?? params,
         collide: doCollide, tint: tint ? 1 + (tr - 0.5) * 2 * tint : null,

@@ -3,6 +3,7 @@ import './ops/edit.js';
 import './ops/modifiers.js';
 import './ops/shading.js';
 import './boolean.js';
+import './export.js';
 
 export { PolyMesh, Vert, Face, mixVerts } from './PolyMesh.js';
 export * from './primitives.js';

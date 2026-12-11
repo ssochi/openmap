@@ -12,16 +12,35 @@ const comp = (p, i) => (i === 0 ? p.x : i === 1 ? p.y : p.z);
 const setComp = (p, i, v) => { if (i === 0) p.x = v; else if (i === 1) p.y = v; else p.z = v; };
 
 /**
- * Subdivision Surface (Catmull-Clark). subsurf(2) | subsurf(levels, { simple })
+ * Subdivision Surface (Catmull-Clark). subsurf(2) | subsurf(levels, { simple, crease })
  * simple: true subdivides without smoothing (Blender's "Simple" mode).
+ * crease: angle in degrees - edges sharper than this stay hard (like fully
+ *         creased edges), so boxes keep their corners while curved parts smooth.
  * Vertex colours, wind weights, UVs, selection and tags are interpolated.
  */
-P.subsurf = function subsurf(levels = 1, { simple = false } = {}) {
-  for (let l = 0; l < levels; l++) subdivideOnce(this, simple);
+P.subsurf = function subsurf(levels = 1, { simple = false, crease = null } = {}) {
+  let sharp = null;
+  if (crease !== null && !simple) {
+    sharp = new Map();
+    const cosLimit = Math.cos((crease * Math.PI) / 180);
+    this.verts();
+    for (const e of this.edges().values()) {
+      if (e.faces.length !== 2) continue;
+      if (e.faces[0].f.normal(_a).dot(e.faces[1].f.normal(_b)) < cosLimit) markSharp(sharp, e.a, e.b);
+    }
+  }
+  for (let l = 0; l < levels; l++) subdivideOnce(this, simple, sharp);
   return this;
 };
 
-function subdivideOnce(mesh, simple) {
+function markSharp(sharp, a, b) {
+  if (!sharp.has(a)) sharp.set(a, new Set());
+  if (!sharp.has(b)) sharp.set(b, new Set());
+  sharp.get(a).add(b);
+  sharp.get(b).add(a);
+}
+
+function subdivideOnce(mesh, simple, sharp) {
   const verts = mesh.verts();
   const count = verts.length;
   const edges = mesh.edges();
@@ -30,13 +49,14 @@ function subdivideOnce(mesh, simple) {
   for (const e of edges.values()) {
     e.point = mixVerts([e.a, e.b]);
     e.mid = e.point.p.clone();
-    if (!simple && e.faces.length === 2) {
+    e.hard = e.faces.length !== 2 || (sharp !== null && sharp.has(e.a) && sharp.get(e.a).has(e.b));
+    if (!simple && !e.hard) {
       e.point.p.add(e.mid).add(facePoint.get(e.faces[0].f).p).add(facePoint.get(e.faces[1].f).p).multiplyScalar(0.25);
       // (mid*2 + f1 + f2) / 4 == (a + b + f1 + f2) / 4
     }
   }
   if (!simple) {
-    const acc = verts.map(() => ({ F: new Vector3(), nf: 0, R: new Vector3(), ne: 0, B: new Vector3(), nb: 0 }));
+    const acc = verts.map(() => ({ F: new Vector3(), nf: 0, R: new Vector3(), ne: 0, B: new Vector3(), nb: 0, open: false }));
     for (const f of mesh.faces) {
       const fp = facePoint.get(f).p;
       for (const v of f.v) { acc[v.i].F.add(fp); acc[v.i].nf++; }
@@ -45,21 +65,25 @@ function subdivideOnce(mesh, simple) {
       for (const v of [e.a, e.b]) {
         const a = acc[v.i];
         a.R.add(e.mid); a.ne++;
-        if (e.faces.length !== 2) { a.B.add(e.mid); a.nb++; }
+        if (e.hard) { a.B.add(e.mid); a.nb++; }
+        if (e.faces.length !== 2) a.open = true;
       }
     }
     const next = verts.map((v) => {
       const a = acc[v.i];
-      if (a.nb > 0) {
-        // Boundary rule: 3/4 P + 1/8 (B1 + B2) == 1/2 P + 1/4 (mid1 + mid2)
-        if (a.nb !== 2) return v.p.clone();
-        return v.p.clone().multiplyScalar(0.5).addScaledVector(a.B, 0.25);
-      }
+      // Crease / boundary rule: 3/4 P + 1/8 (B1 + B2) == 1/2 P + 1/4 (mid1 + mid2)
+      if (a.nb === 2) return v.p.clone().multiplyScalar(0.5).addScaledVector(a.B, 0.25);
+      if (a.nb > 2 || a.open) return v.p.clone(); // corner
       const n = a.ne;
       if (n < 3 || a.nf !== n) return v.p.clone();
       return a.F.multiplyScalar(1 / (n * n)).addScaledVector(a.R, 2 / (n * n)).addScaledVector(v.p, (n - 3) / n);
     });
     verts.forEach((v, i) => v.p.copy(next[i]));
+  }
+  if (sharp !== null) {
+    for (const e of edges.values()) {
+      if (e.faces.length === 2 && e.hard) { markSharp(sharp, e.a, e.point); markSharp(sharp, e.point, e.b); }
+    }
   }
   const edgeOf = (a, b) => edges.get(a.i < b.i ? a.i * count + b.i : b.i * count + a.i);
   const out = [];

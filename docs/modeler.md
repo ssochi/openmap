@@ -53,6 +53,7 @@ const pillar = M.cylinder({ radius: 0.5, height: 3, segments: 12, origin: 'base'
 | `quadSphere({ radius, segments })` | 全四边形球，适合再细分 |
 | `torus({ radius, tube, segments, tubeSegments })` | 圆环 |
 | `ngon(points)` | 由点序列生成单个 n 边形 |
+| `convexHull(points)` | 点云的凸包（Convex Hull）—— 做石头的经典起手式 |
 | `PolyMesh.fromData(positions, faces)` | 由原始数组构造 |
 
 ## 选择
@@ -78,12 +79,13 @@ mesh.remember('roof')                        // 给当前选择集打标签，�
 | `deleteSel()` `duplicateSel()` `separate()` | X / Shift+D / P | 删除 / 复制 / 分离成新网格 |
 | `poke(offset)` | Poke Faces | 面中心扇形三角化，可沿法线顶起（尖刺、水晶） |
 | `flip()` | Flip Normals | 翻转选中面；`flip(true)` 翻转全部 |
+| `bisect({ point, normal, clear: 'above' \| 'below' \| null, fill })` | Bisect | 用平面切开整个网格；`clear` 删掉一侧，`fill` 用 n 边形封口（封口面带 `'cap'` 标签）。适合凿出石头的切面、断柱 |
 
 ## 修改器（作用于整个网格）
 
 | 方法 | Blender 对应 | 说明 |
 | --- | --- | --- |
-| `subsurf(levels, { simple })` | Subdivision Surface | Catmull-Clark；顶点色 / UV / 选择集都会插值 |
+| `subsurf(levels, { simple, crease })` | Subdivision Surface | Catmull-Clark；顶点色 / UV / 选择集都会插值。`crease: 角度` 让夹角大于该角度的边保持硬边（相当于折痕 = 1） |
 | `bevel(w)` / `bevel({ width, angle: 30, edges })` | Bevel（1 段） | 倒角所有夹角大于 `angle`° 的边；想要圆角就接 `subsurf()` |
 | `mirror('x' \| 'xz' …)` | Mirror | 过原点镜像并焊接接缝 |
 | `array({ count, offset \| relative \| matrix, merge })` | Array | 线性 / 相对 / 矩阵累乘阵列 |
@@ -150,6 +152,12 @@ const leaves = M.instanceOnPoints(pts, leafMesh, { scale: [0.8, 1.2], align: 'no
   emissive: '#fff', emissiveIntensity: 1,
   opacity: 0.8 }
 ```
+
+## 导出
+
+- `mesh.toGeometry()` → three.js `BufferGeometry`（带 `position / normal / uv / color / wind` 属性和材质分组）。
+- `mesh.toOBJ(name)` → `{ obj, mtl }` 字符串。四边形 / n 边形原样保留、带顶点色，可直接导入 Blender。
+  命令行：`node tools/export.mjs tree.oak --seed 2 --out exports/`。
 
 ## 数学工具（`math.js`）
 

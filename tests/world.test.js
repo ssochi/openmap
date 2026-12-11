@@ -1,0 +1,133 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { WorldMap } from '../src/world/WorldMap.js';
+import { Terrain, makeBrush } from '../src/world/Terrain.js';
+import { defineAsset } from '../src/assets/index.js';
+import { box } from '../src/modeler/index.js';
+
+defineAsset('test.box', { radius: 1, build: () => box({ size: 1 }).toGround() });
+defineAsset('tree.testbox', { radius: 1.5, build: () => box({ size: [1, 4, 1] }).toGround() });
+
+const near = (a, b, eps, msg = '') => assert.ok(Math.abs(a - b) <= eps, `${msg} expected ~${b}, got ${a}`);
+
+test('brushes', () => {
+  const circle = makeBrush({ x: 10, z: 0, radius: 20, falloff: 0.5 }, 200);
+  assert.equal(circle.weight(10, 0), 1);
+  assert.equal(circle.weight(10, 9), 1);
+  near(circle.weight(10, 15), 0.5, 0.01);
+  assert.equal(circle.weight(10, 21), 0);
+  const rect = makeBrush({ rect: [0, 0, 10, 10] }, 200);
+  assert.equal(rect.weight(5, 5), 1);
+  assert.equal(rect.weight(11, 5), 0);
+  const line = makeBrush({ points: [[0, 0], [100, 0]], width: 10, falloff: 0 }, 200);
+  assert.equal(line.weight(50, 4), 1);
+  assert.equal(line.weight(50, 6), 0);
+  const poly = makeBrush({ polygon: [[0, 0], [10, 0], [10, 10], [0, 10]] }, 200);
+  assert.equal(poly.weight(5, 5), 1);
+  assert.equal(poly.weight(15, 5), 0);
+});
+
+test('terrain sculpting and queries', () => {
+  const t = new Terrain({ size: 100, resolution: 101 });
+  t.fill(5);
+  near(t.heightAt(12.3, -40.7), 5, 1e-6);
+  t.hill({ x: 0, z: 0, radius: 20, height: 10 });
+  near(t.heightAt(0, 0), 15, 1e-6);
+  near(t.heightAt(30, 0), 5, 1e-6);
+  t.apply((x) => x * 0.5, { rect: [-50, -50, 50, 50] }); // 26.57 degree ramp
+  near(t.heightAt(10.5, 3.2), 5.25, 1e-4);
+  near(t.slopeAt(0, 0), 26.565, 0.01);
+  assert.ok(t.normalAt(0, 0).x < 0);
+  t.plateau({ x: 20, z: 20, radius: 10, height: 40, falloff: 0.2 });
+  near(t.heightAt(20, 20), 40, 1e-6);
+  t.paint('dirt', { x: -20, z: -20, radius: 8, falloff: 0 });
+  assert.equal(t.layerAt('dirt', -20, -20), 1);
+  assert.equal(t.grassAt(-20, -20), 0);
+  assert.ok(t.grassAt(-40, 30) > 0.9);
+  const g = t.toGeometry();
+  assert.equal(g.attributes.position.count, 101 * 101);
+  assert.equal(g.index.count, 100 * 100 * 6);
+});
+
+test('noise is deterministic per seed', () => {
+  const a = new Terrain({ size: 64, resolution: 65, seed: 3 }).noise({ amplitude: 10, scale: 30 });
+  const b = new Terrain({ size: 64, resolution: 65, seed: 3 }).noise({ amplitude: 10, scale: 30 });
+  const c = new Terrain({ size: 64, resolution: 65, seed: 4 }).noise({ amplitude: 10, scale: 30 });
+  assert.deepEqual(a.heights, b.heights);
+  assert.notDeepEqual(a.heights, c.heights);
+  const { min, max } = a.minMax();
+  assert.ok(max > 1 && min < -1 && max < 10.01 && min > -10.01);
+});
+
+test('lake digs a basin that holds its water', () => {
+  const map = new WorldMap({ size: 200, seed: 5 });
+  map.terrain.fill(10).noise({ amplitude: 2, scale: 60 }).apply((x, z, h) => h + x * 0.04);
+  const lake = map.lake({ x: 0, z: 0, radius: 30, depth: 4, irregularity: 0.2 });
+  assert.ok(lake, 'lake created');
+  assert.equal(lake.touchesEdge, false, 'water must not spill to the map edge');
+  near(lake.area, Math.PI * 30 * 30, Math.PI * 30 * 30 * 0.45, 'lake area');
+  assert.ok(map.waterLevelAt(0, 0) === lake.level);
+  assert.ok(map.terrain.heightAt(0, 0) < lake.level - 2, 'centre is deep');
+  assert.equal(map.waterLevelAt(80, 80), -Infinity);
+  assert.equal(map.waterDistanceAt(0, 0), 0);
+  assert.ok(map.waterDistanceAt(80, 0) > 30 && map.waterDistanceAt(80, 0) < 60);
+  assert.ok(map.terrain.layerAt('sand', 0, 0) < 0.01);
+  const d = map.describe();
+  assert.equal(d.waters.length, 1);
+});
+
+test('sea and island', () => {
+  const map = new WorldMap({ size: 200, seed: 2 });
+  map.terrain.fill(6).island({ margin: 40, depth: 5 });
+  const sea = map.sea(0);
+  assert.ok(sea.area > 2000);
+  assert.equal(map.waterLevelAt(0, 0), -Infinity);
+  assert.equal(map.waterLevelAt(99, 99), 0);
+});
+
+test('scatter obeys rules and is deterministic', () => {
+  const make = () => {
+    const map = new WorldMap({ size: 200, seed: 9 });
+    map.terrain.fill(5).hill({ x: 60, z: 60, radius: 30, height: 40 });
+    map.lake({ x: -40, z: -40, radius: 25, depth: 3 });
+    map.scatter('tree.testbox', { density: 0.02, spacing: 5, slope: [0, 15], seed: 1 });
+    return map;
+  };
+  const map = make();
+  const list = map.scatterer.instances;
+  assert.ok(list.length > 200 && list.length < 800, `count ${list.length}`);
+  for (const i of list) {
+    assert.ok(map.terrain.slopeAt(i.x, i.z) <= 15.01);
+    assert.equal(map.waterLevelAt(i.x, i.z), -Infinity);
+    near(i.y, map.terrain.heightAt(i.x, i.z), 1e-6);
+  }
+  for (let a = 0; a < list.length; a++) {
+    for (let b = a + 1; b < list.length; b++) {
+      assert.ok(Math.hypot(list[a].x - list[b].x, list[a].z - list[b].z) >= 4.999);
+    }
+  }
+  const again = make().scatterer.instances;
+  assert.deepEqual(list.map((i) => [i.x, i.z, i.scale]), again.map((i) => [i.x, i.z, i.scale]));
+
+  const n = map.scatter('test.box', { count: 40, nearWater: [0.5, 4], seed: 2 });
+  assert.equal(n, 40);
+  for (const i of map.scatterer.instances.slice(-40)) {
+    const d = map.waterDistanceAt(i.x, i.z);
+    assert.ok(d >= 0.5 && d <= 4);
+  }
+  const floating = map.scatter('test.box', { count: 10, underwater: true, float: true, depth: [0.3, 10], seed: 3 });
+  assert.equal(floating, 10);
+  for (const i of map.scatterer.instances.slice(-10)) near(i.y, map.waterLevelAt(i.x, i.z), 1e-6);
+  const inArea = map.scatter('test.box', { count: 25, area: { x: 50, z: -50, radius: 20 }, seed: 4 });
+  assert.equal(inArea, 25);
+  for (const i of map.scatterer.instances.slice(-25)) assert.ok(Math.hypot(i.x - 50, i.z + 50) <= 20);
+});
+
+test('place aligns and sinks', () => {
+  const map = new WorldMap({ size: 100, seed: 1 });
+  map.terrain.fill(3);
+  const inst = map.place('test.box', { x: 10, z: 10, sink: 0.5, scale: 2 });
+  near(inst.y, 2, 1e-6);
+  assert.equal(map.scatterer.isFree(10, 10, 0.5), false);
+  assert.equal(map.scatterer.isFree(40, 40, 0.5), true);
+});

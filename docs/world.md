@@ -1,0 +1,153 @@
+# World —— 地图搭建工具箱（第一步：地形 / 水体 / 草地 / 植被）
+
+`src/world` 提供 agent 搭建地图用的高层 API。一张地图就是 `maps/` 目录下的一个 JS 脚本：
+
+```js
+// maps/my-valley.js
+export const config = { size: 512, seed: 7 };      // 512 m 见方，1 m 一格；seed 决定所有随机
+
+export default function build(map) {
+  const t = map.terrain;
+  t.fill(6).noise({ amplitude: 10, scale: 220 });   // 1. 地形
+  t.mountain({ x: -150, z: -150, radius: 160, height: 90 });
+  t.island({ margin: 70, depth: 8 });
+  map.sea(0);                                        // 2. 水体
+  map.lake({ x: 10, z: 40, radius: 50, depth: 5 });
+  t.path({ points: [[-40, 200], [-70, 60]], width: 3 });
+  map.scatter('tree.oak', { density: 0.01, spacing: 6, grass: true });   // 3. 植被
+  map.grass({ density: 16 });                        // 4. 草地（默认开启）
+  map.view({ position: [-70, 34, 150], target: [10, 6, 30] });
+}
+```
+
+预览：`node tools/shot.mjs out/a.png "?map=my-valley"`（俯视图加 `&view=top`），或 `npm run dev` 后打开 `http://localhost:5173/?map=my-valley`。
+
+## 坐标与单位
+
+- Y 轴向上，1 单位 = 1 米；地图以原点为中心，x / z ∈ [-size/2, size/2]。
+- **北 = -Z**（俯视图里朝上），东 = +X。
+- 调用顺序即执行顺序：先雕地形，再放水，再散布物体（散布时读取的是**当时**的地形和水）。
+
+## 区域（笔刷）
+
+所有地形工具和 `scatter` 都接受同一种「区域」描述：
+
+| 写法 | 含义 |
+| --- | --- |
+| 省略 | 整张地图 |
+| `{ x, z, radius, falloff = 0.5 }` | 圆；`falloff` 是半径中用于柔和过渡的比例 |
+| `{ rect: [x0, z0, x1, z1], falloff = 0 }` | 矩形；`falloff` 单位为米 |
+| `{ points: [[x,z]…], width, falloff = 0.5 }` | 沿折线的带状区域 |
+| `{ polygon: [[x,z]…], falloff = 0 }` | 多边形内部；`falloff` 单位为米 |
+| `(x, z) => 0..1` | 自定义权重函数 |
+
+对象写法都可以再加 `noise: { scale, amount, seed }` 让边缘变得不规则。
+
+## 地形 `map.terrain`
+
+雕刻（全部可链式调用）：
+
+| 方法 | 说明 |
+| --- | --- |
+| `fill(height, area?)` | 设为固定高度 |
+| `noise({ amplitude, scale, octaves, ridged, billow, seed, area })` | 分形噪声起伏；`scale` 是地貌特征的尺度（米） |
+| `hill({ x, z, radius, height })` | 平滑的小山（`height` 为负即洼地） |
+| `mountain({ x, z, radius, height, roughness, sharpness, seed })` | 带山脊的山峰 |
+| `plateau({ height, ...area })` | 抬升 / 压低到一个平顶（台地、悬崖）；`falloff` 越小崖壁越陡 |
+| `flatten({ height?, strength, ...area })` | 压平（建筑地基、营地） |
+| `raise(amount, area)` | 区域内相对抬升 / 降低 |
+| `ridge({ points, width, height })` | 沿折线的山脊；`height` 为负即沟谷 / 河床 |
+| `path({ points, width, paint: 'dirt' })` | 沿折线修路：去掉横向倾斜并涂上泥土 |
+| `smooth({ iterations, strength, area })` | 平滑 |
+| `terrace({ step, sharpness, area })` | 梯田 / 阶地 |
+| `erode({ droplets, strength, seed, area })` | 水滴侵蚀，刻出冲沟 |
+| `island({ margin, depth })` | 让地图边缘沉入海中 |
+| `apply((x, z, h) => newH, area)` | 自定义 |
+
+材质层（`'dirt' | 'sand' | 'rock' | 'snow' | 'grass'`）：
+
+- `paint(layer, area, strength = 1)`：手绘。`grass` 层控制草叶生长（默认处处为 1，涂 `-1` 可清出空地）。
+- `paintWhere(layer, { height: [min, max], slope: [min, max], blend, area })`：按高度 / 坡度规则绘制。
+- `terrain.rockSlope = 38`：超过该坡度（度）自动露出岩石；`terrain.snowLine = 78`：高于该高度自动积雪。
+
+查询：`heightAt(x, z)`、`slopeAt(x, z)`（度）、`normalAt(x, z)`、`layerAt(layer, x, z)`、`grassAt(x, z)`、`minMax()`、`inBounds(x, z, margin)`。
+
+## 水体
+
+| 方法 | 说明 |
+| --- | --- |
+| `map.sea(level = 0)` | 海平面：低于 `level` 的地方全部被水覆盖，并延伸到地平线 |
+| `map.lake({ x, z, radius, depth, level?, irregularity, shore, sand, seed })` | 挖一个湖盆并注水。`level` 缺省时取湖周围地面的低点；岸带会被整形成缓坡沙滩，保证水不外溢 |
+| `map.river({ points, width, depth, banks, sand, speed })` | 沿折线（自源头到河口）刻出河床并生成带流向的水面。水面只降不升，所以路线要顺着下坡走；遇到已有水体（湖 / 海）即汇入结束，也可以从湖里起头作为出水口 |
+| `map.water({ x, z, level })` | 只注水：从 (x, z) 起向四周漫水到 `level`（配合自己雕的洼地 / 河床使用） |
+| `map.waterLevelAt(x, z)` | 该点的水面高度，陆地返回 `-Infinity` |
+| `map.waterDistanceAt(x, z)` | 到最近水体的距离（米） |
+
+水面着色是程序化的：按水深渐变（浅滩青绿 → 深水蓝）、岸边泡沫、卡通焦散纹、太阳闪光。
+颜色可用 `map.colors({}, { shallow, deep, foam })` 调整。
+
+## 放置物体
+
+```js
+map.place('rock.spire', { x: 30, z: -20, rotation: 0.5, scale: 1.2, seed: 3, sink: 0.2, align: 0.5 });
+
+map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
+  area: { x: 0, z: 0, radius: 200 },   // 区域，缺省为全图
+  density: 0.012,                      // 每平方米个数；或用 count 指定总数
+  spacing: 6,                          // 同一次散布内的最小间距（米）
+  scale: [0.8, 1.35],                  // 随机缩放范围
+  variants: 4,                         // 每种素材使用多少个不同种子的变体
+  params: { leaves: [...] },           // 覆盖素材参数
+  seed: 1,
+  // —— 生长规则 ——
+  slope: [0, 24],                      // 坡度范围（度）
+  height: [2, 60],                     // 海拔范围（米）
+  grass: true,                         // true: 只长在草地上；false: 只长在非草地上
+  layer: { dirt: [0.5, 1] },           // 按材质层权重过滤
+  cluster: { scale: 70, threshold: 0.52, seed: 1 },   // 噪声成片（树林、花丛）
+  avoidWater: true,                    // 不进水（默认）
+  nearWater: [0, 3],                   // 距水体的距离范围（米）——芦苇、岸边石头
+  underwater: true, depth: [0.2, 1.5], float: true,   // 只放在水里 / 限定水深 / 浮在水面（睡莲）
+  mask: (x, z) => 0..1,                // 自定义概率
+  // —— 摆放 ——
+  align: 0.6,                          // 0 = 竖直，1 = 完全贴合地面法线
+  sink: 0.15,                          // 埋入地面的深度（米，随缩放）
+  collide: true,                       // 与已放置的树 / 石头 / 灌木保持占地半径不重叠（这三类默认开启）
+  tint: 0.08,                          // 每个实例的明暗随机幅度
+});
+```
+
+`scatter` 返回实际放置的数量。所有实例通过 GPU instancing 绘制，并按素材类别设定可见距离（树很远，花草较近）。
+可用素材见 [`docs/assets.md`](./assets.md)，或在浏览器里打开 `?gallery=` 浏览。
+
+## 草地
+
+草是围绕相机按区块流式生成的实例化草叶，带风浪动画，根部颜色与地面一致。
+
+```js
+map.grass({ density: 16, height: 0.46, width: 0.085, distance: 110, tip: '#d3e37a', bend: 0.4 });
+map.grass(false);    // 关闭草叶
+```
+
+草长在 `terrain.grassAt(x, z) > 0` 的地方：`grass` 层为正、没有被泥土 / 沙 / 岩石 / 雪覆盖、坡度不太陡、且不在水里。
+
+## 环境与配色
+
+```js
+map.environment({ preset: 'day' | 'morning' | 'sunset' | 'overcast', elevation: 48, azimuth: 135, fogNear: 30, fogFar: 800, shadowRange: 140, cloudCover: 0.46 });
+map.colors({ grassA: '#7fb53c', grassB: '#5d9a35', grassDry: '#a9bd4e', dirt, dirtDark, sand, rockA, rockB, snow }, { shallow, deep, foam });
+map.view({ position: [x, y, z], target: [x, y, z] });   // 查看器的默认机位
+```
+
+## 查看与截图
+
+| 用途 | 命令 / URL |
+| --- | --- |
+| 交互查看 | `npm run dev` → `http://localhost:5173/?map=<name>` |
+| 截图 | `node tools/shot.mjs out/a.png "?map=<name>&cam=x,y,z&look=x,y,z&fov=55"` |
+| 俯视全图 | `"?map=<name>&view=top"`（上北下南，自动关闭雾和草） |
+| 其它参数 | `preset=sunset`、`time=3.5`（风的相位）、`shadow=300`（阴影范围）、`--size 1920x1080` |
+| 素材画廊 | `"?gallery=tree&n=3"`（名称前缀 + 每个素材的种子数） |
+
+`tools/shot.mjs` 会在每张图后打印 `map.describe()` 的结果（高度范围、水体、各素材数量、构建耗时），可用来自检。
+一次调用可以传多组 `<输出文件> "<查询串>"`。

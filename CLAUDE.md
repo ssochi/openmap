@@ -1,0 +1,33 @@
+# openmap — guide for agents
+
+openmap is a toolkit for assembling Zelda-BotW-style stylised maps with three.js. Nothing is generated
+automatically: you (the agent) write a short map script, look at screenshots, and iterate.
+
+## The loop
+
+1. Write or edit `maps/<name>.js` (API: `docs/world.md`; assets: `node tools/assets.mjs` or `docs/assets.md`).
+2. Render: `node tools/shot.mjs out/a.png "?map=<name>&view=top" out/b.png "?map=<name>&cam=x,y,z&look=x,y,z"`.
+   Each shot takes ~5 s and prints `map.describe()` (height range, water bodies, instance counts).
+3. Open the PNGs with the Read tool, judge the result, adjust, repeat.
+   Start with `view=top` for layout, then eye-level shots (camera ~1.7 m above `terrain.heightAt`).
+
+New assets: add a `defineAsset(...)` generator under `src/assets/` using the modeler (`docs/modeler.md`),
+import it from `src/assets/index.js`, and inspect it with `node tools/shot.mjs out/x.png "?gallery=<prefix>&n=3"`.
+
+## Layout
+
+- `src/modeler/` Blender-style modelling library (PolyMesh, operators, modifiers, curves, scatter). Pure JS, runs in Node.
+- `src/assets/` parametric seeded asset generators + registry (`defineAsset`, `buildAsset`, `listAssets`).
+- `src/world/` Terrain, Water, Grass, Scatter and the `WorldMap` façade.
+- `src/render/` toon materials (wind, cut-out textures), sky / sun / fog.
+- `src/viewer/` browser viewer (`?map=`, `?gallery=`, `?example=`). `tools/shot.mjs` drives it headlessly.
+- `maps/` map scripts. `examples/` modeler showcases. `tests/` node:test suites. `docs/` reference (Chinese).
+
+## Rules
+
+- Y is up, metres, north = -Z. Models stand on y = 0 centred on the origin.
+- Determinism: randomness only from seeded `rng(seed)` / `new Noise(seed)`; never `Math.random()`.
+- Colour models with vertex/face colours and keep material `color` white; expose colours and sizes as asset `params`.
+- Budget: small plants <= ~150 tris, bushes <= ~1500, trees <= ~3500, rocks <= ~700 (everything is GPU-instanced).
+- Run `npm test` before committing. `out/` is scratch (git-ignored).
+- Docs are written in Chinese; code, comments and identifiers in English.

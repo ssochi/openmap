@@ -1,0 +1,85 @@
+# openmap
+
+用 three.js 驱动的**塞尔达（旷野之息）风格地图搭建工具箱**。它不是自动生成器，而是给 agent（和人）准备的一套
+工具 + 素材：用几十行 JS 就能搭出带地形、湖泊、草地、树林的风格化场景，并通过无头截图「看到」结果、反复迭代。
+
+```
+maps/demo.js  ──►  WorldMap（地形 / 水体 / 散布 / 草）  ──►  three.js 场景  ──►  查看器 / 截图
+                       ▲                    ▲
+                 src/world            src/assets（素材库：树、灌木、花、石头…）
+                                            ▲
+                                      src/modeler（JS 版「Blender」建模库）
+```
+
+## 快速开始
+
+```bash
+npm install
+npm run dev                      # 打开 http://localhost:5173/?map=demo
+npm test                         # 建模库 + 世界工具的单元测试
+node tools/shot.mjs out/demo.png "?map=demo"                 # 无头截图（agent 用它看效果）
+node tools/shot.mjs out/top.png "?map=demo&view=top"         # 俯视全图
+node tools/shot.mjs out/trees.png "?gallery=tree&n=3"        # 素材画廊
+node tools/assets.mjs            # 列出全部素材、参数、面数
+```
+
+查看器里：拖拽旋转、滚轮缩放、WASD 行走（Shift 加速）。
+
+## 三层结构
+
+| 层 | 目录 | 作用 | 文档 |
+| --- | --- | --- | --- |
+| 建模库 | `src/modeler` | 用 JS 复刻 Blender 的建模流程：n 边形网格、挤出 / 内插 / 倒角、细分曲面、镜像、阵列、实体化、置换、布尔、曲线扫掠 / 车削、散布实例化、顶点色与法线编辑 | [docs/modeler.md](docs/modeler.md) |
+| 素材库 | `src/assets` | 基于建模库的参数化、带种子的素材生成器（树、灌木、花草、蘑菇、岩石、倒木…） | [docs/assets.md](docs/assets.md) |
+| 世界工具 | `src/world` | 地形雕刻与绘制、湖泊 / 海洋、风吹草地、规则化散布、环境光照 | [docs/world.md](docs/world.md) |
+
+渲染统一走 `src/render`：两段式卡通光照、顶点色、风动顶点着色、程序化天空与雾。
+
+## 写一张地图
+
+```js
+// maps/hello.js
+export const config = { size: 384, seed: 3 };
+
+export default function build(map) {
+  map.terrain.fill(5).noise({ amplitude: 8, scale: 180 }).island({ margin: 60, depth: 6 });
+  map.sea(0);
+  map.lake({ x: 0, z: 0, radius: 35, depth: 4 });
+  map.scatter('tree.oak', { density: 0.01, spacing: 6, grass: true, cluster: { scale: 60 } });
+  map.scatter(['flower.daisy', 'flower.poppy'], { density: 0.05, grass: true, cluster: { scale: 25, threshold: 0.6 } });
+  map.scatter('reed.cattail', { density: 0.4, nearWater: [0, 1.5], avoidWater: false });
+}
+```
+
+然后 `node tools/shot.mjs out/hello.png "?map=hello"`。完整 API 见 [docs/world.md](docs/world.md)。
+
+## 做一个新素材
+
+```js
+import { defineAsset } from './registry.js';
+import * as M from '../modeler/index.js';
+
+defineAsset('prop.pillar', {
+  description: '风化的石柱',
+  radius: 0.6,
+  params: { height: 3 },
+  build(p, rng) {
+    return M.cylinder({ radius: 0.45, height: p.height, segments: 10, rings: 4, origin: 'base' })
+      .displace({ noise: 'fbm', scale: 1.5, strength: 0.06, seed: rng.int(1, 999) })
+      .bevel({ width: 0.05, angle: 40 })
+      .shadeSmooth(35)
+      .gradient('y', [[0, '#6f6a60'], [1, '#b9b2a2']])
+      .dirt({ strength: 0.5 });
+  },
+});
+```
+
+在 `src/assets/index.js` 里 import 一下，就能 `map.scatter('prop.pillar', …)`，也能在 `?gallery=prop` 里看到。
+
+## 路线图
+
+- [x] 建模库（JS 版 Blender 建模能力）
+- [x] 第一步：地形、植物、草地、湖泊
+- [ ] 河流（带流向的水面）、瀑布、悬崖素材拼接
+- [ ] 第二步：废墟、村庄、城市（建筑构件库 + 布局工具）
+- [ ] 地形分块 LOD、导出 glTF

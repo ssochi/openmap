@@ -19,6 +19,9 @@ export default function build(map) {
   map.sea(0);
   map.lake({ x: 10, z: 40, radius: 52, depth: 5, irregularity: 0.35, seed: 1 });
   map.lake({ x: -120, z: 110, radius: 20, depth: 2.2, seed: 2 });
+  // A stream from the mountain's foot down into the big lake, and the lake's outflow to the sea.
+  map.river({ points: [[-95, -75], [-60, -50], [-55, -15], [-25, 5], [-5, 30]], width: 5, depth: 1 });
+  map.river({ points: [[45, 75], [70, 110], [60, 150], [85, 190], [80, 240]], width: 7, depth: 1.2 });
 
   // --- path ---------------------------------------------------------------
   t.path({ points: [[-40, 215], [-30, 160], [-75, 120], [-70, 60], [-110, 10], [-90, -40]], width: 3.2 });

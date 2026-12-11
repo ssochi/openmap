@@ -1,16 +1,19 @@
 // Stylised water: lakes and ponds (flood-filled to a level) and an optional sea.
 import {
-  BufferAttribute, BufferGeometry, Color, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3,
 } from 'three';
 import { windUniforms } from '../render/materials.js';
 
 const WATER_VERT = /* glsl */ `
+attribute vec2 aFlow;
 varying vec3 vWorld;
+varying vec2 vFlow;
 #include <common>
 #include <fog_pars_vertex>
 void main() {
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
+  vFlow = aFlow;
   vec4 mvPosition = viewMatrix * wp;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -21,6 +24,7 @@ uniform sampler2D uHeightMap;
 uniform float uTerrainSize, uTerrainRes, uTime, uOutsideDepth;
 uniform vec3 uShallow, uDeep, uFoam, uSkyColor, uSunDir, uSunColor;
 varying vec3 vWorld;
+varying vec2 vFlow;
 #include <common>
 #include <fog_pars_fragment>
 
@@ -30,11 +34,19 @@ float wNoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-float waves(vec2 p) {
+float wavesAt(vec2 p) {
   float t = uTime;
   return wNoise(p * 0.22 + vec2(t * 0.20, t * 0.13)) * 0.6
        + wNoise(p * 0.55 - vec2(t * 0.24, -t * 0.17)) * 0.3
        + wNoise(p * 1.7 + vec2(-t * 0.31, t * 0.4)) * 0.1;
+}
+float waves(vec2 p) {
+  if (dot(vFlow, vFlow) < 0.0001) return wavesAt(p);
+  // Rivers: advect the pattern along the flow with two blended phases.
+  float ph = fract(uTime * 0.22);
+  float a = wavesAt(p * 1.6 - vFlow * ph * 7.0);
+  float b = wavesAt(p * 1.6 - vFlow * fract(ph + 0.5) * 7.0 + 3.7);
+  return mix(a, b, abs(1.0 - 2.0 * ph));
 }
 // Cell pattern used for the toon caustic lines.
 float cells(vec2 p) {
@@ -105,6 +117,7 @@ export function createWaterMaterial(groundUniforms, env, palette = {}) {
     transparent: true,
     depthWrite: false,
     fog: true,
+    side: DoubleSide,
     uniforms: {
       ...UniformsUtils.clone(UniformsLib.fog),
       uHeightMap: groundUniforms.uHeightMap,
@@ -195,4 +208,26 @@ export function createWaterMesh(geometry, material) {
   mesh.renderOrder = 5;
   mesh.frustumCulled = true;
   return mesh;
+}
+
+/**
+ * Ribbon mesh for a river: `samples` is [{ x, z, y, nx, nz, half, dx, dz }] along
+ * the centre line (n = unit normal to the flow, d = flow direction, half = half width).
+ */
+export function riverGeometry(samples, speed = 1) {
+  const pos = [], flow = [], index = [];
+  samples.forEach((s, i) => {
+    pos.push(s.x - s.nx * s.half, s.y, s.z - s.nz * s.half, s.x + s.nx * s.half, s.y, s.z + s.nz * s.half);
+    flow.push(s.dx * speed, s.dz * speed, s.dx * speed, s.dz * speed);
+    if (i > 0) {
+      const a = (i - 1) * 2, b = a + 1, c = a + 2, d = a + 3;
+      index.push(a, c, b, b, c, d);
+    }
+  });
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('aFlow', new BufferAttribute(new Float32Array(flow), 2));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return g;
 }

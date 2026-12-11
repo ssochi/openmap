@@ -148,3 +148,42 @@ test('join merges material slots; clone is deep', () => {
   const d = c.clone().translate(1, 0, 0);
   assert.notEqual(d.faces[0].v[0], c.faces[0].v[0]);
 });
+
+test('OBJ export keeps quads and vertex colours', () => {
+  const { obj, mtl } = M.box({ size: 1 }).color('#ff0000').material({ color: '#336699' }).toOBJ('crate');
+  const lines = obj.split('\n');
+  assert.equal(lines.filter((l) => l.startsWith('v ')).length, 8);
+  assert.equal(lines.filter((l) => l.startsWith('f ')).length, 6);
+  assert.ok(lines.filter((l) => l.startsWith('f ')).every((l) => l.trim().split(' ').length === 5));
+  assert.ok(lines.find((l) => l.startsWith('v ')).endsWith(' 1 0 0'));
+  assert.ok(mtl.includes('Kd 0.2 0.4 0.6'));
+});
+
+test('bisect cuts and caps', () => {
+  const m = M.box({ size: 2 }).bisect({ point: [0, 0.5, 0], normal: [0, 1, 0] });
+  closed(m, 'bisected box');
+  near(m.volume(), 6);
+  assert.equal(m.faces.filter((f) => f.hasTag('cap')).length, 1);
+  const s = M.icoSphere({ radius: 1, subdivisions: 2 }).bisect({ point: [0.3, 0.2, 0], normal: [1, 1, 0.3] });
+  closed(s, 'bisected sphere');
+  const both = M.box({ size: 2 }).bisect({ normal: [1, 0, 0], clear: null });
+  closed(both, 'cut only');
+  assert.equal(both.faces.length, 10);
+});
+
+test('subsurf crease keeps hard edges', () => {
+  const m = M.box({ size: 2 }).subsurf(2, { crease: 30 });
+  closed(m, 'creased box');
+  near(m.volume(), 8, 1e-6);
+  const cyl = M.cylinder({ radius: 1, height: 2, segments: 8 }).subsurf(2, { crease: 60 });
+  closed(cyl, 'creased cylinder');
+  assert.ok(cyl.volume() > 4.8 && cyl.volume() < 5.66, `rim smooths inside the octagon, caps stay flat: ${cyl.volume()}`);
+});
+
+test('convex hull', () => {
+  const r = M.rng(4);
+  const hull = M.convexHull(Array.from({ length: 30 }, () => [r.range(-1, 1), r.range(-1, 1), r.range(-1, 1)]));
+  closed(hull, 'hull');
+  const cube = M.convexHull([[1, 1, 1], [1, 1, -1], [1, -1, 1], [1, -1, -1], [-1, 1, 1], [-1, 1, -1], [-1, -1, 1], [-1, -1, -1], [0, 0, 0]]);
+  near(cube.volume(), 8);
+});
