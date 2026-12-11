@@ -158,9 +158,10 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   } else if (mode < 2.5) {
     // rock: large tonal patches, fine speckles, a hint of strata
     float b = olNoise3(p * 1.2);
-    float speck = olHash3(floor(p * 22.0));
+    float light = smoothstep(0.74, 0.8, olNoise3(p * 9.0));
+    float dark = smoothstep(0.76, 0.82, olNoise3(p * 7.0 + 13.0));
     float strata = sin(p.y * 7.0 + olNoise3(p * 0.8) * 4.0) * 0.5 + 0.5;
-    v = (b - 0.5) * 0.18 + (step(0.93, speck) * 0.12 - step(speck, 0.06) * 0.1) + (strata - 0.5) * 0.06;
+    v = (b - 0.5) * 0.18 + light * 0.08 - dark * 0.09 + (strata - 0.5) * 0.06;
     hue = mix(vec3(1.02, 1.0, 0.97), vec3(0.97, 1.0, 1.03), b);
   } else if (mode < 3.5) {
     // bark: vertical fibres and grooves
