@@ -11,8 +11,13 @@
 //
 // SKY_GLSL exposes omSky(dir, origin, detail) so other shaders (the water reflection) can
 // evaluate exactly the same sky. It needs SCENE_GLSL included before it.
+//
+// The dome is drawn after every other opaque object (RENDER_ORDER.sky) at the far plane with the
+// depth test on, so its expensive shader only runs on pixels nothing else covers.
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry } from 'three';
 import { SCENE_GLSL, sceneUniforms } from './scene.js';
+import { RENDER_ORDER } from './order.js';
+import { defineBlock, shaderKey } from './tier.js';
 
 export const SKY_GLSL = /* glsl */ `
 // Curved cloud shell: rays hit a sphere of radius R + altitude, so the cloud layer reaches a
@@ -25,8 +30,24 @@ float omShellDist(vec3 dir, vec3 origin, float alt) {
   return -b + sqrt(max(b * b - r0 * r0 + r1 * r1, 0.0));
 }
 
-float omSkyHash3(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
-vec2 omSkyHash2(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.xx + q.yz) * q.zy); }
+// Integer hashes of lattice cells (integer-valued inputs), uniform in [0, 1): exact on every GPU.
+float omSkyHash3(vec3 p) {
+  highp uvec3 q = uvec3(ivec3(p)) * uvec3(1597334673u, 3812015801u, 2798796415u);
+  return float(((q.x ^ q.y ^ q.z) * 1597334673u) >> 8u) * (1.0 / 16777216.0);
+}
+vec2 omSkyHash2(vec2 p) {
+  highp uvec2 q = uvec2(ivec2(p)) * uvec2(1597334673u, 3812015801u);
+  q = (q.x ^ q.y) * uvec2(1597334673u, 3812015801u);
+  return vec2(q >> 8u) * (1.0 / 16777216.0);
+}
+/** Three independent values per cell (pcg3d, Jarzynski & Olano 2020). */
+vec3 omSkyHash33(vec3 p) {
+  highp uvec3 v = uvec3(ivec3(p)) * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return vec3(v >> 8u) * (1.0 / 16777216.0);
+}
 
 /** Gradient dome; near the horizon it becomes the fog colour so far terrain meets it seamlessly. */
 vec3 omSkyGradient(vec3 d) {
@@ -179,7 +200,7 @@ vec3 omStarField(vec3 d, float px) {
     float h = omSkyHash3(id + float(k) * 17.0);
     float dens = (k == 0 ? 0.035 : 0.025) + band * (k == 0 ? 0.08 : 0.3);
     if (h > dens) continue;
-    vec3 o = vec3(omSkyHash3(id + 1.7), omSkyHash3(id + 3.1), omSkyHash3(id + 5.3)) * 0.6 + 0.2;
+    vec3 o = omSkyHash33(id) * 0.6 + 0.2;
     vec3 v = (id + o) / sc - d;
     v -= d * dot(v, d);
     float r = length(v) / max(px, 1e-5);
@@ -266,7 +287,7 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
-/** Sky dome mesh driven by sceneUniforms. One draw call. */
+/** Sky dome mesh driven by sceneUniforms. One draw call, the last opaque one. */
 export class Sky {
   constructor({ segments = 32 } = {}) {
     this.material = new ShaderMaterial({
@@ -274,13 +295,20 @@ export class Sky {
       fragmentShader: FRAG,
       uniforms: { ...sceneUniforms },
       side: BackSide,
+      depthTest: true, // z = w: passes only where nothing was drawn (LEQUAL against the cleared depth)
       depthWrite: false,
       fog: false,
     });
+    this.material.onBeforeCompile = (shader) => {
+      const defines = defineBlock();
+      shader.vertexShader = defines + shader.vertexShader;
+      shader.fragmentShader = defines + shader.fragmentShader;
+    };
+    this.material.customProgramCacheKey = () => `om-sky|${shaderKey()}`;
     this.mesh = new Mesh(new SphereGeometry(1, segments, segments / 2), this.material);
     this.mesh.name = 'sky';
     this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = -1000;
+    this.mesh.renderOrder = RENDER_ORDER.sky;
   }
 
   /** Keep the dome centred on the camera (the shader projects it onto the far plane). */
