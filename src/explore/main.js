@@ -146,6 +146,7 @@ const handlers = {
   onFullscreen() { toggleFullscreen(); },
   onPointerLock() {
     if (!controls) return;
+    if (controls.mode === 'orbit') { ui.toast('锁定鼠标只用于步行和飞行，环绕模式直接拖动即可'); return; }
     controls.lockPointer().then((ok) => { if (!ok) ui.toast('这里不允许锁定鼠标，按住鼠标拖动也能环顾'); });
   },
   onStart() {
@@ -329,9 +330,9 @@ const setStep = (step, progress) => ui.setLoading({ title: entry.title, step, pr
 
 async function load() {
   setStep('正在加载地图脚本…', 0.04);
-  document.getElementById('om-boot')?.remove();
   if (requested && requested !== entry.id) ui.toast(`没有找到地图「${requested}」，已打开「${entry.title}」`);
   await nextPaint();
+  document.getElementById('om-boot')?.remove(); // after the loading overlay has painted: no flash
 
   try {
     renderer = createRenderer();
