@@ -6,6 +6,13 @@
 //   - three.js is "downloaded from jsDelivr": requests to cdn.jsdelivr.net/npm/three@<version>/ are answered
 //     from node_modules/three; every other request is aborted and reported;
 //   - errors, unhandled rejections and CSP violations are recorded inside every frame.
+// Per map: wait for __explore.ready, screenshot, then click 开始漫游 and the canvas, hold W (walk 2 m,
+// eye ~1.7 m above the ground; a start in water is retried from the map's walk viewpoint and reported
+// as WARN), 2 + Space (fly up), 1 (walk), ] (time +0.5 h), and no errors / CSP violations / stray
+// requests; the first map also switches to the second (__explore.switchMap). Then a phone pass
+// (390x844 touch): start, #touch widgets, a drag in the lower left moves the camera.
+// Keys are held until enough frames were rendered: SwiftShader can take seconds per frame, so a
+// full run takes ~10 minutes; --smoke ~1-2 minutes.
 //
 //   node tools/artifact-check.mjs                    hello, then bench-forest (+ map switching), then a phone
 //   node tools/artifact-check.mjs --smoke            load + errors + screenshot only
@@ -45,7 +52,8 @@ for (let i = 0; i < args.length; i++) {
   opt[m[1]] = v;
 }
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1).filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));
+  const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
+  console.log(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
 const STEPS = ['env', 'start', 'walk', 'fly', 'time', 'switch', 'mobile'];
@@ -344,7 +352,25 @@ async function focusCanvas(page, frame) {
 
 const pose = (frame) => evaluate(frame, POSE);
 const timingNotes = (r) => (r.ok && r.state.timings && Object.keys(r.state.timings).length ? [`__explore.timings ${JSON.stringify(r.state.timings).slice(0, 300)}`] : []);
-const holdKey = async (page, key, ms) => { await page.keyboard.down(key); await sleep(ms); await page.keyboard.up(key); };
+/**
+ * Holds a key for at least minMs AND until `frames` frames were rendered while it was down (at most
+ * maxMs). At SwiftShader frame rates a frame can take a second and input is only handled between
+ * frames, so a fixed wall-clock hold may cover a single frame (main clamps dt to 0.1 s per frame).
+ */
+async function holdKey(page, frame, key, { minMs, frames: want, maxMs }) {
+  await page.keyboard.down(key);
+  const t0 = Date.now();
+  const n0 = (await evaluate(frame, FRAMES)) ?? 0;
+  let n = n0;
+  await sleep(minMs);
+  for (;;) {
+    n = (await evaluate(frame, FRAMES)) ?? n;
+    if ((n - n0 >= want && Date.now() - t0 >= minMs) || Date.now() - t0 >= maxMs) break;
+    await sleep(100);
+  }
+  await page.keyboard.up(key);
+  return { ms: Date.now() - t0, frames: n - n0 };
+}
 const modeIs = (frame, mode, ms = 4000) => poll(() => evaluate(frame, () => window.__explore.controls.mode), (m) => m === mode, ms);
 const f1 = (n) => (Number.isFinite(n) ? n.toFixed(1) : String(n));
 const f2 = (n) => (Number.isFinite(n) ? n.toFixed(2) : String(n));
@@ -371,8 +397,27 @@ async function envStep(label, frame, ctx) {
     [`three from the CDN route: ${served.sort().join(', ')}`]);
 }
 
-async function walkStep(label, page, frame) {
-  let p0 = await evaluate(frame, POSE);
+/** Walks forward from wherever the controls put us; returns how far and how high the eye is. */
+async function walkOnce(page, frame) {
+  // Coming down from a flying start can take a while at SwiftShader frame rates.
+  const settled = await poll(() => pose(frame), (p) => p && (p.grounded === true || p.swimming || Math.abs(p.y - p.ground - 1.7) < 0.6), 45000, 500);
+  const p0 = settled.v || (await pose(frame));
+  let held = 0, frames = 0, p1 = p0, dist = 0;
+  for (let round = 0; round < 2 && !(dist > 2); round++) {
+    const h = await holdKey(page, frame, 'KeyW', { minMs: 1500, frames: 10, maxMs: 40000 });
+    held += h.ms / 1000;
+    frames += h.frames;
+    await sleep(400);
+    p1 = (await pose(frame)) || p1;
+    dist = p0 && p1 ? Math.hypot(p1.x - p0.x, p1.z - p0.z) : 0;
+  }
+  const eye = p1 ? p1.y - p1.ground : NaN;
+  return { ok: dist > 2 && Math.abs(eye - 1.7) <= 0.6, dist, eye, p1: p1 || {}, held, frames };
+}
+const walkText = (w) => `moved ${f1(w.dist)} m (KeyW held ${f1(w.held)} s over ${w.frames} frames), eye ${f2(w.eye)} m above ground at (${f1(w.p1.x)}, ${f1(w.p1.z)}), mode ${w.p1.mode}${w.p1.swimming ? ', swimming' : ''}`;
+
+async function walkStep(label, page, frame, entry) {
+  const p0 = await pose(frame);
   if (!p0) return row(`${label}: walk (KeyW)`, 'FAIL', 'cannot read __explore.camera / map / controls');
   const notes = [];
   if (p0.mode !== 'walk') {
@@ -380,26 +425,29 @@ async function walkStep(label, page, frame) {
     const m = await modeIs(frame, 'walk');
     notes.push(`started in mode "${p0.mode}"; Digit1 -> ${m.v}`);
   }
-  // Coming down from a flying start can take a while at SwiftShader frame rates.
-  const settled = await poll(() => evaluate(frame, POSE), (p) => p && (p.grounded === true || Math.abs(p.y - p.ground - 1.7) < 0.6), 45000, 500);
-  p0 = settled.v || p0;
-  // Hold W in 1.5 s steps until the camera moved 2 m; at SwiftShader frame rates (dt is clamped to
-  // 0.1 s per frame) keep going until ~15 frames were rendered, at most 30 s.
-  const f0 = (await evaluate(frame, FRAMES)) ?? 0;
-  let held = 0, frames = 0, p1 = p0, dist = 0;
-  while (!(dist > 2) && held < 30 && (held < 6 || frames < 15)) {
-    await holdKey(page, 'KeyW', 1500);
-    held += 1.5;
-    await sleep(400);
-    p1 = (await evaluate(frame, POSE)) || p1;
-    dist = Math.hypot(p1.x - p0.x, p1.z - p0.z);
-    frames = ((await evaluate(frame, FRAMES)) ?? f0) - f0;
+  const first = await walkOnce(page, frame);
+  if (first.ok) return row(`${label}: walk (KeyW)`, 'PASS', walkText(first), notes);
+  // Landed in water (e.g. the default view looks at the map from over the sea): check walking itself
+  // from the map's first walk viewpoint, and report the spawn as a warning.
+  const vp = first.p1.swimming && entry && (entry.viewpoints || []).find((v) => v.mode === 'walk');
+  if (vp) {
+    notes.push(`after Digit1 at the start view: ${walkText(first)}`);
+    const moved = await evaluate(frame, (v) => {
+      const e = window.__explore;
+      if (!e.controls || typeof e.controls.teleport !== 'function') return false;
+      const g = (x, z) => e.map.terrain.heightAt(x, z);
+      const [x, y, z] = v.position, [tx, ty, tz] = v.target;
+      e.controls.teleport({ position: [x, y ?? g(x, z) + 1.7, z], target: [tx, ty ?? g(tx, tz) + 1.5, tz] }, { mode: 'walk' });
+      return true;
+    }, { position: vp.position, target: vp.target });
+    if (moved) {
+      const second = await walkOnce(page, frame);
+      return row(`${label}: walk (KeyW)`, second.ok ? 'WARN' : 'FAIL', `from viewpoint ${vp.name}: ${walkText(second)}${second.ok ? ' - but the start view drops a walker into water' : ''}`, notes);
+    }
+    notes.push('controls.teleport is missing: cannot retry from a walk viewpoint');
   }
-  const eye = p1.y - p1.ground;
-  const eyeOk = Math.abs(eye - 1.7) <= 0.6;
-  const detail = `moved ${f1(dist)} m (KeyW held ${held} s, ${frames} frames), eye ${f2(eye)} m above ground at (${f1(p1.x)}, ${f1(p1.z)}), mode ${p1.mode}${p1.swimming ? ', swimming' : ''}`;
-  if (p1.swimming && !eyeOk) notes.push(`swimming: water level ${f2(p1.water)}, eye ${f2(p1.y - p1.water)} m above the water`);
-  row(`${label}: walk (KeyW)`, dist > 2 && eyeOk ? 'PASS' : dist > 2 && p1.swimming ? 'WARN' : 'FAIL', detail, notes);
+  if (first.p1.swimming) notes.push(`swimming: water level ${f2(first.p1.water)}, eye ${f2(first.p1.y - first.p1.water)} m above the water`);
+  row(`${label}: walk (KeyW)`, first.dist > 2 && first.p1.swimming ? 'WARN' : 'FAIL', walkText(first), notes);
 }
 
 async function flyStep(label, page, frame) {
@@ -408,16 +456,15 @@ async function flyStep(label, page, frame) {
   let rise = 0, held = 0, frames = 0;
   if (m.ok) {
     const y0 = (await pose(frame))?.y ?? NaN;
-    const f0 = (await evaluate(frame, FRAMES)) ?? 0;
-    while (!(rise > 0.5) && held < 20 && (held < 4 || frames < 10)) {
-      await holdKey(page, 'Space', 1000);
-      held += 1;
+    for (let round = 0; round < 2 && !(rise > 0.5); round++) {
+      const h = await holdKey(page, frame, 'Space', { minMs: 1000, frames: 6, maxMs: 30000 });
+      held += h.ms / 1000;
+      frames += h.frames;
       await sleep(300);
       rise = ((await pose(frame))?.y ?? NaN) - y0;
-      frames = ((await evaluate(frame, FRAMES)) ?? f0) - f0;
     }
   }
-  row(`${label}: fly (Digit2, Space)`, m.ok && rise > 0.5 ? 'PASS' : 'FAIL', `mode ${m.v}, rose ${f1(rise)} m (Space held ${held} s, ${frames} frames)`);
+  row(`${label}: fly (Digit2, Space)`, m.ok && rise > 0.5 ? 'PASS' : 'FAIL', `mode ${m.v}, rose ${f1(rise)} m (Space held ${f1(held)} s over ${frames} frames)`);
   await page.keyboard.press('Digit1');
   const w = await modeIs(frame, 'walk');
   row(`${label}: walk again (Digit1)`, w.ok ? 'PASS' : 'FAIL', `mode ${w.v}`);
@@ -486,7 +533,7 @@ async function desktopPass() {
         const s = await startExplore(page, frame);
         row(`${id}: start`, s.ok ? (s.how.startsWith('__explore') ? 'WARN' : 'PASS') : 'FAIL', `${s.how}${s.ok ? '' : ', __explore.started stayed false'}`);
         const how = await focusCanvas(page, frame);
-        if (!skip.has('walk')) await walkStep(id, page, frame);
+        if (!skip.has('walk')) await walkStep(id, page, frame, MAPS.find((m) => m.id === id));
         if (!skip.has('fly')) await flyStep(id, page, frame);
         if (!skip.has('time')) await timeStep(id, page, frame);
         if (how !== 'clicked the canvas') console.log(`               note: ${how}`);
@@ -558,20 +605,26 @@ async function mobilePass() {
     const cdp = await ctx.context.newCDPSession(page);
     const touch = (type, px, py) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: px, y: py, id: 1, radiusX: 4, radiusY: 4, force: 1 }] });
     const p0 = await pose(frame);
-    let dist = 0, held = 0, p1 = p0;
+    let dist = 0, held = 0, frames = 0, p1 = p0;
     for (let round = 0; round < 2 && !(dist > 0.5); round++) {
       await touch('touchStart', x, y);
       for (let i = 1; i <= 10; i++) { await touch('touchMove', x, y - 6 * i); await sleep(40); }
-      const until = Date.now() + 1500 * (round + 1);
-      for (let i = 0; Date.now() < until; i++) { await touch('touchMove', x + (i % 2 ? 0.5 : -0.5), y - 60); await sleep(80); }
+      const t1 = Date.now(), n0 = (await evaluate(frame, FRAMES)) ?? 0;
+      for (let i = 0; ; i++) { // at least 1.5 s and 10 rendered frames (at most 30 s) with the finger down
+        await touch('touchMove', x + (i % 2 ? 0.5 : -0.5), y - 60);
+        await sleep(80);
+        if (Date.now() - t1 < 1500 * (round + 1) || i % 5) continue;
+        const n = (await evaluate(frame, FRAMES)) ?? n0;
+        if (n - n0 >= 10 || Date.now() - t1 > 30000) { frames += n - n0; break; }
+      }
       await touch('touchEnd');
-      held += 1.5 * (round + 1) + 0.4;
+      held += (Date.now() - t1) / 1000 + 0.4;
       await sleep(400);
       p1 = (await pose(frame)) || p1;
       dist = p0 && p1 ? Math.hypot(p1.x - p0.x, p1.z - p0.z) : 0;
     }
     await cdp.detach().catch(() => {});
-    row(`mobile ${id}: touch drag`, dist > 0.5 ? 'PASS' : 'FAIL', `dragged up from (${f1(x)}, ${f1(y)}) on ${under} for ${f1(held)} s: moved ${f2(dist)} m, mode ${p1 && p1.mode}`);
+    row(`mobile ${id}: touch drag`, dist > 0.5 ? 'PASS' : 'FAIL', `dragged up from (${f1(x)}, ${f1(y)}) on ${under} for ${f1(held)} s (${frames} frames): moved ${f2(dist)} m, mode ${p1 && p1.mode}`);
   }
   const shot = join(checkDir, 'mobile.png');
   await page.screenshot({ path: shot, timeout: 90000 }).catch((e) => console.log(`               screenshot failed: ${e.message.split('\n')[0]}`));

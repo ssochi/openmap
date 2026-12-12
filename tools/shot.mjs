@@ -43,10 +43,8 @@ if (jobs.length === 0) {
 }
 const [width, height] = String(opt.size).split('x').map(Number);
 const jpegQuality = Number(opt['jpeg-quality']);
-if (!(width > 0 && height > 0) || !(Number.isInteger(jpegQuality) && jpegQuality >= 0 && jpegQuality <= 100)) {
-  console.error(`bad option: --size ${opt.size} (want WxH) / --jpeg-quality ${opt['jpeg-quality']} (want 0..100)`);
-  process.exit(1);
-}
+if (!(width > 0 && height > 0)) { console.error(`bad option: --size ${opt.size} (want WxH, e.g. 1280x720)`); process.exit(1); }
+if (!(Number.isInteger(jpegQuality) && jpegQuality >= 0 && jpegQuality <= 100)) { console.error(`bad option: --jpeg-quality ${opt['jpeg-quality']} (want an integer 0..100)`); process.exit(1); }
 const isJpeg = (file) => /\.jpe?g$/i.test(file);
 
 const server = await createServer({ root, logLevel: 'error', server: { port: 0, host: '127.0.0.1', hmr: false, watch: null } });

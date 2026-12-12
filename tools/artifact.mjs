@@ -16,6 +16,9 @@
 // tools/shot.mjs at 640x360 as JPEG ('?map=<id>&quality=high'). A heavy map takes 15-30 s on SwiftShader.
 // The bundle may only contain modules from src/, maps/ and the entry (plus the bundler's runtime
 // helper): three.js and three/addons stay external and come from the CDN through the import map.
+// The boot splash (#om-boot) is rendered with ui.js's splashCSS / splashMarkup, so it looks exactly
+// like the UI's loading overlay that main.js swaps in; it turns into an error message if the module
+// script cannot start (e.g. the CDN is unreachable).
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -65,7 +68,8 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 if (opt.help) {
-  console.log(readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1).filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));
+  const lines = readFileSync(fileURLToPath(import.meta.url), 'utf8').split('\n').slice(1);
+  console.log(lines.slice(0, lines.findIndex((l) => !l.startsWith('//'))).map((l) => l.slice(3)).join('\n'));
   process.exit(0);
 }
 if (!existsSync(opt.entry)) die(`entry ${rel(opt.entry)} does not exist`);

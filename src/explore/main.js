@@ -6,7 +6,7 @@
 //
 // Contract with the other modules: controls.js (PlayerControls), ui.js (createUI), catalog.js (MAPS).
 // The page picks the map from location.hash (#bench-vista); switching maps sets the hash and reloads.
-import { NoToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Timer, WebGLRenderer } from 'three';
+import { NoToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Timer, Vector3, WebGLRenderer } from 'three';
 import { configureRenderer } from '../render/shadows.js';
 import { createPost, QUALITY } from '../render/post.js';
 import { sceneUniforms } from '../render/scene.js';
@@ -15,6 +15,7 @@ import { WorldMap } from '../world/WorldMap.js';
 import { GRASS_DEFAULTS } from '../world/Grass.js';
 import { DEFAULT_MAP, DEFAULT_MAP_TOUCH, MAPS, mapById } from './catalog.js';
 import { PlayerControls } from './controls.js';
+import { pickGround } from './physics.js';
 import { createUI } from './ui.js';
 
 const EYE = 1.7;
@@ -89,6 +90,7 @@ const hook = {
   started: false,
   errors,
   timings: {},
+  mapId: entry.id,
   start() {
     // Same as clicking the start card's button (the UI hides the card itself).
     const button = [...uiLayer.querySelectorAll('button')].find((b) => b.textContent.includes('开始漫游'));
@@ -114,7 +116,14 @@ const handlers = {
     ui.toast('正在切换地图…');
     gotoMap(id);
   },
-  onMode(mode) { controls?.setMode(mode); },
+  onMode(mode) {
+    if (!controls) return;
+    if (mode === 'walk' && controls.mode !== 'walk') {
+      const landing = landingSpot();
+      if (landing) { controls.teleport(landing, { mode: 'walk' }); return; }
+    }
+    controls.setMode(mode);
+  },
   onHour(h) {
     hour = ((h % 24) + 24) % 24;
     applyHour();
@@ -320,6 +329,26 @@ function buildViewpoints() {
     ? { name: '默认机位', position: map.viewOptions.position, target: map.viewOptions.target }
     : { name: '默认机位', position: [size * 0.1, map.terrain.minMax().max + size * 0.12, size * 0.5], target: [0, 0, 0], mode: 'fly' };
   return [own, ...(entry.viewpoints || [])].map(resolveViewpoint);
+}
+
+/**
+ * Where to put a walker who leaves the air above deep water or outside the map (falling straight
+ * down would land them swimming in the sea): the dry ground point they look at, else the map's first
+ * walking viewpoint. null = fall straight down as usual.
+ */
+const _look = new Vector3();
+function landingSpot() {
+  const c = camera.position, t = map.terrain;
+  const dry = (x, z) => t.inBounds(x, z, 3) && !(map.waterLevelAt(x, z) - t.heightAt(x, z) > 1.3);
+  if (dry(c.x, c.z)) return null;
+  _look.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  const hit = pickGround(c.x, c.y, c.z, _look.x, _look.y, _look.z, controls.ground);
+  if (hit.hit && dry(hit.x, hit.z)) {
+    const h = Math.hypot(_look.x, _look.z);
+    const fx = h > 1e-3 ? _look.x / h : 0, fz = h > 1e-3 ? _look.z / h : -1;
+    return { position: [hit.x, null, hit.z], target: [hit.x + fx * 20, null, hit.z + fz * 20] };
+  }
+  return viewpoints.find((v) => v.mode === 'walk' && dry(v.position[0], v.position[2])) || null;
 }
 
 // ------------------------------------------------------------------ loading
