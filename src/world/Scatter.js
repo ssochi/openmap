@@ -236,7 +236,7 @@ export class Scatter {
         if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
         root.add(im);
         // The outermost level reaches a chunk further so nothing disappears inside its draw distance.
-        this.chunks.push({ mesh: im, center, near: level.near, far: level === levels[levels.length - 1] ? level.far + CHUNK : level.far });
+        this.chunks.push({ mesh: im, center, drawDistance, near: level.near, far: level === levels[levels.length - 1] ? level.far + CHUNK : level.far });
       }
     }
     this.object = root;

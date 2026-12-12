@@ -164,3 +164,22 @@ test('Environment API drives sceneUniforms (no WebGL needed)', async () => {
   env.update(cam, new Vector3(0, 0, 0));
   assert.ok(env.sun.shadow.camera.far > 1600 && env.sun.shadow.depthStart > 1000);
 });
+
+test('look override colours fade with setLookColorWeight, numbers keep applying', async () => {
+  const { Scene } = await import('three');
+  const { Environment } = await import('../src/render/environment.js');
+  const env = new Environment(new Scene(), { time: 12, look: { fog: { color: '#ff0000', density: 0.0042 } } });
+  const full = env.look.fog.color;
+  env.setLookColorWeight(0);
+  const none = env.look.fog.color;
+  env.setLookColorWeight(0.5);
+  const half = env.look.fog.color;
+  assert.equal(full.toLowerCase(), '#ff0000');
+  assert.notEqual(none.toLowerCase(), '#ff0000');
+  assert.notEqual(half, full);
+  assert.notEqual(half, none);
+  // The density is a number: it applies at every weight (times the fog scale).
+  assert.equal(env.look.fog.density, 0.0042 * env.fogScale);
+  env.setLookColorWeight(1);
+  assert.equal(env.look.fog.color.toLowerCase(), '#ff0000');
+});

@@ -19,9 +19,14 @@ export { PRESETS };
 const _dir = new Vector3();
 
 /** Deep-assign a partial look (same shape as a preset) onto a look. */
-function mergeLook(target, patch) {
+const _ca = new Color(), _cb = new Color();
+const isHex = (v) => typeof v === 'string' && v[0] === '#';
+
+/** Deep-assign a partial look. Colours are blended towards the patch by `colorWeight` (0..1). */
+function mergeLook(target, patch, colorWeight = 1) {
   for (const [k, v] of Object.entries(patch)) {
-    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') mergeLook(target[k], v);
+    if (v && typeof v === 'object' && !Array.isArray(v) && target[k] && typeof target[k] === 'object') mergeLook(target[k], v, colorWeight);
+    else if (colorWeight < 1 && isHex(v) && isHex(target[k])) target[k] = `#${_ca.set(target[k]).lerp(_cb.set(v), colorWeight).getHexString()}`;
     else target[k] = v;
   }
   return target;
@@ -65,6 +70,7 @@ export class Environment {
     this.fogDensity = o.fogDensity ?? null;
     this.cloudCover = o.cloudCover ?? null;
     this.lookOverride = o.look ?? null; // partial preset laid over whatever the time of day gives
+    this.lookColorWeight = 1; // how strongly the override's colours apply (numbers always apply)
 
     this.sunDir = sceneUniforms.uSunDir.value; // live reference (water reads it)
     this.sun = createSun({ far: o.shadowFar ?? o.shadowRange * 4.3, mapSize: o.shadowMapSize, castShadow: o.shadows !== false });
@@ -114,7 +120,7 @@ export class Environment {
       if (this.sunOverride.azimuth !== undefined) look.sun.azimuth = this.sunOverride.azimuth;
     }
     if (this.cloudCover !== null) look.clouds.cover = this.cloudCover;
-    if (this.lookOverride) mergeLook(look, this.lookOverride);
+    if (this.lookOverride) mergeLook(look, this.lookOverride, this.lookColorWeight);
     look.fog.density = (this.fogDensity ?? look.fog.density) * this.fogScale;
     return look;
   }
@@ -202,6 +208,17 @@ export class Environment {
    */
   setLook(patch) {
     this.lookOverride = patch;
+    this._apply();
+    return this;
+  }
+
+  /**
+   * How strongly the colours of the look override apply, 0..1 (numbers such as fog density always
+   * apply). Art-directed colours are tuned for one time of day: fade them out elsewhere, e.g. when the
+   * viewer scrubs the clock or switches on weather.
+   */
+  setLookColorWeight(weight) {
+    this.lookColorWeight = Math.min(1, Math.max(0, weight));
     this._apply();
     return this;
   }
