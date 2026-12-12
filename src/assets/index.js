@@ -2,5 +2,8 @@
 import './trees.js';
 import './plants.js';
 import './rocks.js';
+import './trees-extra.js';
+import './rocks-extra.js';
+import './props.js';
 
 export * from './registry.js';
