@@ -1,10 +1,20 @@
 // Terrain shading: procedural ground colours blended from painted layers,
 // slope and height, lit with the shared lighting model (src/render/lighting.js).
+//
+// Cost (P4): the four low-frequency fbm fields (lawn colour, dry patches, dirt tone / snow line, dirt edges)
+// are baked once per terrain into an RGBA8 texture (terrainBake.js) and read with omGroundFields(xz); dirt,
+// sand, rock and snow are evaluated only where their weight is above zero, and each rock projection only
+// where it shows (lossless: the skipped work was multiplied by 0). The mobile shader tier (OM_MOBILE, see
+// render/tier.js) has no dirt pebbles, one rock projection (the dominant axis) and no terminator wobble.
 import {
-  ClampToEdgeWrapping, Color, DataTexture, FloatType, LinearFilter, MeshToonMaterial, RGBAFormat, RedFormat,
-  UnsignedByteType, Vector2,
+  ClampToEdgeWrapping, Color, DataTexture, HalfFloatType, LinearFilter, MeshToonMaterial, RGBAFormat, RedFormat,
+  UnsignedByteType, Vector2, Vector4,
 } from 'three';
 import { applyLighting } from '../render/lighting.js';
+import { shaderDefines, shaderKey } from '../render/tier.js';
+import {
+  STRATA_WARP_RANGE, createGroundFieldsTexture, createRockFieldsTexture, groundFieldsParams, groundHashMode,
+} from './terrainBake.js';
 
 export const DEFAULT_PALETTE = {
   grassA: '#7fb53c', // sunny meadow green
@@ -44,17 +54,50 @@ export function createGroundUniforms(palette = {}) {
     uCanopy: { value: blankCanopy() },
     uForestFloor: { value: new Color(p.forestFloor) },
     uCanopyParams: { value: new Vector2(1 / 512, 1) },
+    // Baked fbm fields (n1, n2, mid, patch; terrainBake.js), filled by ensureGroundFields / createTerrainMaterial.
+    uGroundFields: { value: null },
+    uGroundFieldsParams: { value: groundFieldsParams(512, 513) },
+    uRockFields: { value: null }, // baked strata warp (terrain only)
   };
 }
 
+/**
+ * The baked ground fields: omGroundFields(xz) -> vec4(n1, n2, mid, patch), each 0..1, at map-local xz.
+ * Usable in the vertex and the fragment stage (one bilinear fetch). Needs the uniforms uGroundFields and
+ * uGroundFieldsParams of createGroundUniforms (filled by ensureGroundFields).
+ */
+export const GROUND_FIELDS_GLSL = /* glsl */ `
+#ifndef OM_GROUND_FIELDS_GLSL
+#define OM_GROUND_FIELDS_GLSL
+uniform sampler2D uGroundFields;   // RGBA8 n1, n2, mid, patch at the terrain's grid vertices
+uniform vec4 uGroundFieldsParams;  // x: uv per metre, y: uv offset, z: terrain size, w: texels per side
+vec4 omGroundFields(vec2 xz) { return texture(uGroundFields, xz * uGroundFieldsParams.x + uGroundFieldsParams.y); }
+#endif
+`;
+
 /** GLSL shared with the grass shader so blades match the ground they grow from. */
 export const GROUND_GLSL = /* glsl */ `
+#ifndef OM_GROUND_GLSL
+#define OM_GROUND_GLSL
 uniform vec3 uGrassA, uGrassB, uGrassDry, uGrassTip;
 uniform float uTipBlend;
 uniform sampler2D uCanopy;     // tree cover over the ground (R), see createCanopyTexture
 uniform vec3 uForestFloor;     // colour multiplier under closed canopy
 uniform vec2 uCanopyParams;    // x: 1 / terrain size, y: strength
+${GROUND_FIELDS_GLSL}
+#ifdef OM_INT_HASH
+// Integer hash of the lattice cell plus 8 fractional bits (lowbias32): exact at any distance from the map
+// centre. Maps reaching beyond ~1 km use it (see groundDefines); terrainBake.js mirrors it bit for bit.
+float omHash(vec2 p) {
+  vec2 c = floor(p);
+  uvec2 fr = uvec2(floor((p - c) * 256.0));
+  uint h = uint(int(c.x)) * 0x8da6b343u ^ uint(int(c.y)) * 0xd8163841u ^ ((fr.x << 8u) | fr.y) * 0xcb1ab31fu;
+  h ^= h >> 16u; h *= 0x7feb352du; h ^= h >> 15u; h *= 0x846ca68bu; h ^= h >> 16u;
+  return float(h >> 8u) * (1.0 / 16777216.0);
+}
+#else
 float omHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+#endif
 float omNoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
@@ -65,26 +108,28 @@ float omFbm(vec2 p) {
   for (int i = 0; i < 4; i++) { s += a * omNoise(p); p = p * 2.03 + 11.7; a *= 0.5; }
   return s / 0.9375;
 }
-vec3 omGrassColor(vec2 xz) {
-  float n1 = omFbm(xz * 0.035);
-  float n2 = omFbm(xz * 0.011 + 31.0);
-  vec3 c = mix(uGrassB, uGrassA, smoothstep(0.34, 0.62, n1));
-  c = mix(c, uGrassDry, smoothstep(0.52, 0.72, n2) * 0.65);
+/** Grass colour from the fields n1 = omFbm(xz * 0.035), n2 = omFbm(xz * 0.011 + 31.0) (baked: omGroundFields(xz).xy). */
+vec3 omGrassColorFields(vec2 xz, vec2 n12) {
+  vec3 c = mix(uGrassB, uGrassA, smoothstep(0.34, 0.62, n12.x));
+  c = mix(c, uGrassDry, smoothstep(0.52, 0.72, n12.y) * 0.65);
   // Under trees the ground is darker and cooler: forests read as masses, not as dots on a lawn.
   float canopy = texture2D(uCanopy, xz * uCanopyParams.x + 0.5).r;
   c *= mix(vec3(1.0), uForestFloor, smoothstep(0.08, 0.75, canopy) * uCanopyParams.y);
   return c;
 }
+vec3 omGrassColor(vec2 xz) { return omGrassColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
 /** The lawn as the terrain paints it (grass colour + mottling + painterly strokes). Grass blades
  *  blend into exactly this colour at distance, so there is no boundary. */
-vec3 omLawnColor(vec2 xz) {
-  vec3 c = omGrassColor(xz);
+vec3 omLawnColorFields(vec2 xz, vec2 n12) {
+  vec3 c = omGrassColorFields(xz, n12);
   c = mix(c, uGrassTip, uTipBlend * 0.42);  // the average colour of the blades growing on it
   c *= 0.94 + 0.12 * omNoise(xz * 0.35);
   float stroke = omNoise(vec2(xz.x * 0.9 + xz.y * 0.35, xz.y * 0.9 - xz.x * 0.35) * vec2(1.0, 3.2));
   c *= 0.965 + 0.07 * stroke;
   return c;
 }
+vec3 omLawnColor(vec2 xz) { return omLawnColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
+#endif
 `;
 
 const TERRAIN_PARS = /* glsl */ `
@@ -93,86 +138,205 @@ uniform vec3 uDirt, uDirtDark, uSand, uRockA, uRockB, uSnow;
 uniform sampler2D uSplat;
 uniform float uRockSlope, uSnowLine;
 uniform vec2 uRockStyle;
+uniform sampler2D uRockFields; // RG: strata warp (16 bits), B: fine strata warp (terrainBake.js)
 varying vec3 vOmPos;
 varying vec3 vOmNormal;
 varying vec2 vOmUv;
+#ifdef OM_TERRAIN_NORMALMAP
+// Hook for the terrain LOD: shading normals from a texture instead of the (coarse) vertex normals.
+uniform sampler2D uTerrainNormalMap;  // RG = normal.xz * 0.5 + 0.5 at map-local xz
+uniform vec4 uTerrainNormalParams;    // x: uv per metre, y: uv offset (as uGroundFieldsParams)
+vec3 omTerrainNormal(vec2 xz) {
+  vec2 n = texture(uTerrainNormalMap, xz * uTerrainNormalParams.x + uTerrainNormalParams.y).rg * 2.0 - 1.0;
+  return normalize(vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y));
+}
+vec3 omTerrainN; // written by the colour block, read after normal_fragment_maps
+#endif
 float omEdge(float w, float n, float soft) { return smoothstep(0.5 - soft, 0.5 + soft, w + (n - 0.5) * 0.5); }
 // Cell pattern: x = distance to the nearest cell border (0 on cracks), y = random value per cell.
 vec2 omCells(vec2 p) {
   vec2 i = floor(p), f = fract(p);
-  float f1 = 8.0, f2 = 8.0, id = 0.0;
+  float f1 = 64.0, f2 = 64.0; // squared distances
+  vec2 near = vec2(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 g = vec2(float(x), float(y));
-    vec2 o = vec2(omHash(i + g), omHash(i + g + 19.19));
-    float d = length(g + o - f);
-    if (d < f1) { f2 = f1; f1 = d; id = omHash(i + g + 7.7); } else if (d < f2) { f2 = d; }
+    vec2 c = i + g;
+    vec2 r = g + vec2(omHash(c), omHash(c + 19.19)) - f;
+    float d = dot(r, r);
+    if (d < f1) { f2 = f1; f1 = d; near = g; } else if (d < f2) { f2 = d; }
   }
-  return vec2(f2 - f1, id);
+  return vec2(sqrt(f2) - sqrt(f1), omHash(i + near + 7.7)); // the nearest cell's id, hashed once
 }
 `;
 
+// The strata warp is stored as q = 256 * R + G bytes (16 bits over 0..STRATA_WARP_RANGE): weights for dot(rf.xy, w).
+const WARP_HI = ((255 * 256 * STRATA_WARP_RANGE) / 65535).toFixed(9);
+const WARP_LO = ((255 * STRATA_WARP_RANGE) / 65535).toFixed(9);
+
+// Colour of the ground. Every layer below is skipped where its weight is exactly zero: omEdge() moves a
+// painted weight by at most +-0.25, so dirt (soft 0.1) needs splat.r > 0.15, sand (0.15) splat.g > 0.1.
 const TERRAIN_COLOR = /* glsl */ `
 {
   vec4 splat = texture2D(uSplat, vOmUv);
   vec3 wp = vOmPos;
+#ifdef OM_TERRAIN_NORMALMAP
+  omTerrainN = omTerrainNormal(wp.xz);
+  vec3 wn = omTerrainN;
+#else
   vec3 wn = normalize(vOmNormal);
+#endif
+  vec4 gf = omGroundFields(wp.xz); // n1, n2, mid, patch
   float fine = omNoise(wp.xz * 0.9);
-  float mid = omFbm(wp.xz * 0.12);
+  float mid = gf.z;
 
-  vec3 col = omLawnColor(wp.xz);
+  vec3 col = omLawnColorFields(wp.xz, gf.xy);
 
-  // Dirt: two tones plus scattered pebbly specks.
-  vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid));
-  vec2 peb = omCells(wp.xz * 2.3);
-  dirt *= 1.0 - 0.14 * step(0.82, peb.y) * smoothstep(0.0, 0.12, peb.x);
-  dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
-  // Patchy boundary: blotches a few metres across, a little fine breakup on their rims.
-  float patchN = omFbm(wp.xz * 0.23 + 17.0) * 0.8 + fine * 0.2;
-  col = mix(col, dirt, omEdge(splat.r, patchN, 0.1));
-  col = mix(col, uSand * (0.95 + 0.1 * mid), omEdge(splat.g, fine, 0.15));
+  if (splat.r > 0.15) {
+    // Dirt: two tones plus scattered pebbly specks.
+    vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid));
+#ifdef OM_MOBILE
+    dirt *= 0.978; // phones: no pebbles (this is their mean darkening) and no fine speckle (mean 1)
+#else
+    vec2 peb = omCells(wp.xz * 2.3);
+    dirt *= 1.0 - 0.14 * step(0.82, peb.y) * smoothstep(0.0, 0.12, peb.x);
+    dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
+#endif
+    // Patchy boundary: blotches a few metres across, a little fine breakup on their rims.
+    float patchN = gf.w * 0.8 + fine * 0.2;
+    col = mix(col, dirt, omEdge(splat.r, patchN, 0.1));
+  }
+  if (splat.g > 0.1) col = mix(col, uSand * (0.95 + 0.1 * mid), omEdge(splat.g, fine, 0.15));
 
   // Rock: painted, or wherever the ground is steep.
   float slope = 1.0 - wn.y;
   float rockW = smoothstep(uRockSlope - 0.035, uRockSlope + 0.035, slope + (mid - 0.5) * 0.1 + (fine - 0.5) * 0.04);
   rockW = max(rockW, omEdge(splat.b, fine, 0.1));
-  // Painterly rock: soft blotches in three tones, fracture streaks running down the face,
-  // faint strata with ledge lines, chiselled blocks. uRockStyle = (strata, blocks) strengths.
-  float warp = omNoise(wp.xz * 0.045) * 5.0 + omNoise(wp.xz * 0.3) * 0.5;
-  float bandPos = wp.y * 0.16 + warp * 0.22 + omNoise(wp.xz * 0.02 + 9.0) * 1.5;
-  float band = fract(bandPos);
-  float layer = floor(bandPos) * 3.1;
-  float thick = 0.3 + 0.4 * omHash(vec2(layer, 3.3));  // every bed has its own thickness
-  float strata = smoothstep(thick - 0.04, thick + 0.04, band) - smoothstep(0.9, 0.98, band);
-  // Projected along the cliff face; blend the two projections to hide the seam.
-  float wz = smoothstep(0.3, 0.7, abs(wn.z) / (abs(wn.x) + abs(wn.z) + 1e-4));
-  vec2 bx = omCells(wp.zy * vec2(0.24, 0.5) + layer);
-  vec2 bz = omCells(wp.xy * vec2(0.24, 0.5) + layer + 40.0);
-  float tone = mix(bx.y, bz.y, wz);
-  float crack = mix(1.0 - smoothstep(0.0, 0.06, bx.x), 1.0 - smoothstep(0.0, 0.06, bz.x), wz);
-  float steep = smoothstep(0.12, 0.3, slope);
-  float blot = mix(omFbm(wp.zy * vec2(0.05, 0.035) + 3.0), omFbm(wp.xy * vec2(0.05, 0.035) + 17.0), wz);
-  float streak = mix(omNoise(wp.zy * vec2(0.55, 0.07) + 5.0), omNoise(wp.xy * vec2(0.55, 0.07) + 23.0), wz);
-  float tone3 = 0.5 * smoothstep(0.36, 0.44, blot) + 0.5 * smoothstep(0.54, 0.62, blot);
-  vec3 rock = mix(uRockB, uRockA, 0.3 + 0.7 * mix(tone3, strata, 0.45 * uRockStyle.x));
-  rock *= 1.0 - 0.13 * steep * smoothstep(0.55, 0.3, streak);                       // darker fracture streaks
-  rock *= 1.0 + uRockStyle.y * (0.14 * (tone - 0.5) - 0.2 * crack * steep);         // blocks
-  rock *= 1.0 - 0.2 * uRockStyle.x * steep * (1.0 - smoothstep(0.0, 0.05, abs(band - thick)));  // ledge shadow lines
-  rock = mix(rock, uRockA * 1.1, smoothstep(0.4, 0.08, slope) * 0.55);  // sun-bleached tops
-  col = mix(col, rock, rockW);
+  if (rockW > 0.0) {
+    // Painterly rock: soft blotches in three tones, fracture streaks running down the face,
+    // faint strata with ledge lines, chiselled blocks. uRockStyle = (strata, blocks) strengths.
+    // Strata warp: 1.1 * omNoise(xz * 0.045) + 1.5 * omNoise(xz * 0.02 + 9.0) baked (16 bits in R, G), plus
+    // 0.11 * omNoise(xz * 0.3) (baked too on mobile).
+    vec4 rf = texture(uRockFields, wp.xz * uGroundFieldsParams.x + uGroundFieldsParams.y);
+#ifdef OM_MOBILE
+    float bandPos = wp.y * 0.16 + dot(rf.xy, vec2(${WARP_HI}, ${WARP_LO})) + rf.z * 0.11;
+#else
+    float bandPos = wp.y * 0.16 + dot(rf.xy, vec2(${WARP_HI}, ${WARP_LO})) + omNoise(wp.xz * 0.3) * 0.11;
+#endif
+    float band = fract(bandPos);
+    float layer = floor(bandPos) * 3.1;
+    float thick = 0.3 + 0.4 * omHash(vec2(layer, 3.3));  // every bed has its own thickness
+    float strata = smoothstep(thick - 0.04, thick + 0.04, band) - smoothstep(0.9, 0.98, band);
+    // Projected along the cliff face; blend the two projections to hide the seam.
+    float wz = smoothstep(0.3, 0.7, abs(wn.z) / (abs(wn.x) + abs(wn.z) + 1e-4));
+#ifdef OM_MOBILE
+    // One projection: the dominant horizontal axis of the normal.
+    bool alongZ = wz > 0.5;
+    vec2 pr = alongZ ? wp.xy : wp.zy;
+    vec2 cl = omCells(pr * vec2(0.24, 0.5) + layer + (alongZ ? 40.0 : 0.0));
+    float tone = cl.y;
+    float crack = 1.0 - smoothstep(0.0, 0.06, cl.x);
+    float blot = omFbm(pr * vec2(0.05, 0.035) + (alongZ ? 17.0 : 3.0));
+    float streak = omNoise(pr * vec2(0.55, 0.07) + (alongZ ? 23.0 : 5.0));
+#else
+    // Each projection only where it shows (wz 0: along x only, 1: along z only); the skipped one enters
+    // mix() as 0, which gives exactly the other.
+    vec2 bx = vec2(0.0), bz = vec2(0.0);
+    float blotX = 0.0, blotZ = 0.0, streakX = 0.0, streakZ = 0.0;
+    if (wz < 1.0) {
+      bx = omCells(wp.zy * vec2(0.24, 0.5) + layer);
+      blotX = omFbm(wp.zy * vec2(0.05, 0.035) + 3.0);
+      streakX = omNoise(wp.zy * vec2(0.55, 0.07) + 5.0);
+    }
+    if (wz > 0.0) {
+      bz = omCells(wp.xy * vec2(0.24, 0.5) + layer + 40.0);
+      blotZ = omFbm(wp.xy * vec2(0.05, 0.035) + 17.0);
+      streakZ = omNoise(wp.xy * vec2(0.55, 0.07) + 23.0);
+    }
+    float tone = mix(bx.y, bz.y, wz);
+    float crack = mix(1.0 - smoothstep(0.0, 0.06, bx.x), 1.0 - smoothstep(0.0, 0.06, bz.x), wz);
+    float blot = mix(blotX, blotZ, wz);
+    float streak = mix(streakX, streakZ, wz);
+#endif
+    float steep = smoothstep(0.12, 0.3, slope);
+    float tone3 = 0.5 * smoothstep(0.36, 0.44, blot) + 0.5 * smoothstep(0.54, 0.62, blot);
+    vec3 rock = mix(uRockB, uRockA, 0.3 + 0.7 * mix(tone3, strata, 0.45 * uRockStyle.x));
+    rock *= 1.0 - 0.13 * steep * smoothstep(0.55, 0.3, streak);                       // darker fracture streaks
+    rock *= 1.0 + uRockStyle.y * (0.14 * (tone - 0.5) - 0.2 * crack * steep);         // blocks
+    rock *= 1.0 - 0.2 * uRockStyle.x * steep * (1.0 - smoothstep(0.0, 0.05, abs(band - thick)));  // ledge shadow lines
+    rock = mix(rock, uRockA * 1.1, smoothstep(0.4, 0.08, slope) * 0.55);  // sun-bleached tops
+    col = mix(col, rock, rockW);
+  }
 
   // Snow: painted or above the snow line, but it slides off very steep faces.
   float snowAuto = smoothstep(uSnowLine - 5.0, uSnowLine + 8.0, wp.y + (mid - 0.5) * 14.0);
   float snowW = max(omEdge(splat.a, fine, 0.1), snowAuto) * smoothstep(0.62, 0.38, slope);
-  col = mix(col, uSnow, snowW);
+  if (snowW > 0.0) col = mix(col, uSnow, snowW);
 
   diffuseColor.rgb = col;
 }
 `;
 
-/** Lit material for the terrain mesh. `uniforms` come from createGroundUniforms(). */
-export function createTerrainMaterial(uniforms) {
+// Lighting normal from the terrain normal map (hook for the terrain LOD; the mesh is translated, never rotated).
+const TERRAIN_NORMAL = /* glsl */ `
+#include <normal_fragment_maps>
+#ifdef OM_TERRAIN_NORMALMAP
+normal = normalize((viewMatrix * vec4(omTerrainN, 0.0)).xyz);
+#endif
+`;
+
+/** #define lines that only define what is not defined yet (the lighting patch may add the tier defines too). */
+function defineLines(defs) {
+  return Object.keys(defs).map((k) => `#ifndef ${k}\n#define ${k}\n#endif\n`).join('');
+}
+
+/**
+ * Extra #defines for shaders that include GROUND_GLSL with these ground uniforms: { OM_INT_HASH: '' } on maps
+ * larger than INT_HASH_MIN_SIZE (terrainBake.js), so their noise matches the terrain's.
+ */
+export function groundDefines(uniforms) {
+  return groundHashMode(uniforms.uTerrainSize.value) === 'int' ? { OM_INT_HASH: '' } : {};
+}
+
+/**
+ * Fills uGroundFields / uGroundFieldsParams for the terrain of these uniforms (size and resolution from
+ * `terrain`, else from uTerrainSize / uTerrainRes). Bakes once; returns the texture.
+ */
+export function ensureGroundFields(uniforms, terrain = null) {
+  const size = terrain ? terrain.size : uniforms.uTerrainSize.value;
+  const res = terrain ? terrain.res : uniforms.uTerrainRes.value;
+  const hash = groundHashMode(size);
+  if (!uniforms.uGroundFields) uniforms.uGroundFields = { value: null };
+  if (!uniforms.uGroundFieldsParams) uniforms.uGroundFieldsParams = { value: new Vector4() };
+  const meta = uniforms.uGroundFields.value?.userData?.groundFields;
+  if (!meta || meta.size !== size || meta.res !== res || meta.hash !== hash) {
+    uniforms.uGroundFields.value = createGroundFieldsTexture({ size, res, hash });
+  }
+  groundFieldsParams(size, res, uniforms.uGroundFieldsParams.value);
+  return uniforms.uGroundFields.value;
+}
+
+/** Fills uRockFields (the baked strata warp of the terrain shader) like ensureGroundFields. */
+export function ensureRockFields(uniforms, terrain = null) {
+  const size = terrain ? terrain.size : uniforms.uTerrainSize.value;
+  const res = terrain ? terrain.res : uniforms.uTerrainRes.value;
+  const hash = groundHashMode(size);
+  if (!uniforms.uRockFields) uniforms.uRockFields = { value: null };
+  const meta = uniforms.uRockFields.value?.userData?.groundFields;
+  if (!meta || meta.size !== size || meta.res !== res || meta.hash !== hash) {
+    uniforms.uRockFields.value = createRockFieldsTexture({ size, res, hash });
+  }
+  return uniforms.uRockFields.value;
+}
+
+/**
+ * Lit material for the terrain mesh. `uniforms` come from createGroundUniforms() with uTerrainSize /
+ * uTerrainRes set (or pass { terrain }). The program follows the shader tier of render/tier.js at compile time.
+ */
+export function createTerrainMaterial(uniforms, { terrain = null } = {}) {
+  ensureGroundFields(uniforms, terrain);
+  ensureRockFields(uniforms, terrain);
   const mat = new MeshToonMaterial({ color: 0xffffff });
-  return applyLighting(mat, {
+  applyLighting(mat, {
     key: 'om-terrain',
     uniforms,
     lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.4 },
@@ -183,8 +347,20 @@ export function createTerrainMaterial(uniforms) {
     fragment: [
       ['#include <common>', `#include <common>\n${TERRAIN_PARS}`],
       ['#include <color_fragment>', TERRAIN_COLOR],
+      ['#include <normal_fragment_maps>', TERRAIN_NORMAL],
     ],
   });
+  const lit = mat.onBeforeCompile;
+  mat.onBeforeCompile = (shader, renderer) => {
+    lit(shader, renderer);
+    const defs = defineLines({ ...shaderDefines(), ...groundDefines(uniforms) });
+    // Mobile: a clean terminator (the light wobble is a 3D value noise per fragment).
+    const fs = shader.fragmentShader.replace(/float wobble = [^;]*;/, (s) => `\n#ifdef OM_MOBILE\nfloat wobble = 0.0;\n#else\n${s}\n#endif\n`);
+    shader.vertexShader = defs + shader.vertexShader;
+    shader.fragmentShader = defs + fs;
+  };
+  mat.customProgramCacheKey = () => `om-terrain|${shaderKey()}|${groundHashMode(uniforms.uTerrainSize.value)}`;
+  return mat;
 }
 
 let _blank = null;
@@ -251,12 +427,45 @@ export function createSplatTexture(terrain) {
   return tex;
 }
 
-/** R32F texture of terrain heights (for water depth, etc.). */
+// float32 -> float16 bits, rounded to nearest (three's DataUtils.toHalfFloat truncates, which would bias
+// every height down by up to a half-float step).
+const _f32 = new Float32Array(1);
+const _u32 = new Uint32Array(_f32.buffer);
+export function toHalfBits(v) {
+  _f32[0] = v;
+  const x = _u32[0];
+  const sign = (x >>> 16) & 0x8000;
+  const e = (x >>> 23) & 0xff;
+  if (e < 103) return sign; // |v| < 2^-24 (and +-0)
+  if (e > 142) return sign | 0x7bff; // beyond the half range (and Inf / NaN): clamp to 65504
+  if (e < 113) { // half denormal
+    const shift = 126 - e;
+    return sign | ((((x & 0x7fffff) | 0x800000) + (1 << (shift - 1))) >>> shift);
+  }
+  const h = ((e - 112) << 10) + (((x & 0x7fffff) + 0x1000) >>> 13); // a mantissa carry bumps the exponent
+  return sign | Math.min(h, 0x7bff);
+}
+
+const _heightTextures = new WeakMap(); // terrain -> { texture, version, heights }
+
+/**
+ * Heights of the terrain as a float texture (water depth, particles above the ground, ...): R16F with linear
+ * filtering, which every WebGL2 device can filter (R32F needs OES_texture_float_linear, missing on many
+ * phones, and then samples as 0). One texture per terrain, shared by every caller until the terrain changes.
+ * Half floats keep 11 significant bits: 1/64 m below 32 m, 1/8 m at 128-256 m.
+ */
 export function createHeightTexture(terrain) {
-  const tex = new DataTexture(terrain.heights, terrain.res, terrain.res, RedFormat, FloatType);
+  const hit = _heightTextures.get(terrain);
+  if (hit && hit.version === terrain.version && hit.heights === terrain.heights) return hit.texture;
+  const { res, heights } = terrain;
+  const data = new Uint16Array(res * res);
+  for (let k = 0; k < data.length; k++) data[k] = toHalfBits(heights[k]);
+  const tex = new DataTexture(data, res, res, RedFormat, HalfFloatType);
+  tex.name = 'om-heights';
   tex.minFilter = tex.magFilter = LinearFilter;
   tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
   tex.needsUpdate = true;
+  _heightTextures.set(terrain, { texture: tex, version: terrain.version, heights });
   return tex;
 }
 
