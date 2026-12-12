@@ -17,7 +17,7 @@ const KICKER = 'openmap · 地图漫游';
 const ACCENT_DEFAULT = '#e0b66e'; // warm amber
 const ACCENT = `var(--om-accent, ${ACCENT_DEFAULT})`;
 
-export const QUALITY_LABELS = Object.freeze({ auto: '自动', low: '低', medium: '中', high: '高', ultra: '极高' });
+export const QUALITY_LABELS = Object.freeze({ auto: '自动', mobile: '手机', low: '低', medium: '中', high: '高', ultra: '极高' });
 export const MODE_LABELS = Object.freeze({ walk: '步行', fly: '飞行', orbit: '环绕' });
 
 const MODES = [
@@ -27,7 +27,12 @@ const MODES = [
 ];
 const WEATHERS = [[null, '晴'], ['overcast', '阴'], ['misty', '薄雾'], ['storm', '暴风雨']];
 const PARTICLES = [['map', '地图默认'], ['none', '无'], ['motes', '光尘'], ['fireflies', '萤火虫'], ['petals', '花瓣'], ['leaves', '落叶']];
-const QUALITIES = [['auto', '自动'], ['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '极高']];
+const QUALITIES = [['auto', '自动'], ['mobile', '手机'], ['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '极高']];
+const QUALITY_TIPS = {
+  auto: '自动：手机和平板用「手机」画质，电脑从「中」开始按帧率升降',
+  mobile: '手机画质（省电）：30 帧封顶、动态分辨率、无后期；切换时会重新加载页面',
+  low: '低：无后期，阴影距离较短',
+};
 const TIME_PRESETS = [['清晨', 6.5], ['正午', 12], ['黄昏', 18], ['夜晚', 22.5]];
 const CARDINALS = ['北', '东', '南', '西'];
 const WINDS8 = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
@@ -98,6 +103,34 @@ export function formatStatus(s = {}) {
     quality: qualityLabel(s.quality),
     position: ok(s.x) && ok(s.z) ? minus(`${Math.round(s.x) || 0}, ${Math.round(s.z) || 0}`) : '–',
   };
+}
+
+/**
+ * Lines of the 性能信息 overlay from window.__explore.perf: { fps, frameP90, cpuP90, gpuP90, scale, detail,
+ * buffer: [w, h], draws, triangles, heapMB, level }. Missing numbers show as '–'.
+ */
+export function formatPerf(p = {}) {
+  const ok = (v) => typeof v === 'number' && Number.isFinite(v);
+  const ms = (v) => (ok(v) ? `${v.toFixed(1)} ms` : '–');
+  const fps = ok(p.fps) ? (p.fps >= 10 ? String(Math.round(p.fps)) : p.fps.toFixed(1)) : '–';
+  const tris = ok(p.triangles) ? (p.triangles >= 1e6 ? `${(p.triangles / 1e6).toFixed(2)} M` : `${Math.round(p.triangles / 1e3)} k`) : '–';
+  const buf = Array.isArray(p.buffer) && p.buffer.length === 2 ? `${p.buffer[0]}×${p.buffer[1]}` : '–';
+  const lines = [
+    `帧率 ${fps} fps · p90 ${ms(p.frameP90)}`,
+    `CPU ${ms(p.cpuP90)} · GPU ${ms(p.gpuP90)}`,
+    `分辨率 ${ok(p.scale) ? `${p.scale.toFixed(2)}×` : '–'} ${buf}${ok(p.detail) && p.detail < 1 ? ` · 细节 ${p.detail.toFixed(1)}` : ''}`,
+    `绘制 ${ok(p.draws) ? p.draws : '–'} · 三角形 ${tris}${ok(p.heapMB) ? ` · 内存 ${Math.round(p.heapMB)} MB` : ''}`,
+  ];
+  return lines;
+}
+
+/** Table rows of a bench report: [title, fps, p95 ms, p99 ms, % over 33 ms, mean scale] per map. */
+export function benchRows(report) {
+  const maps = report && Array.isArray(report.maps) ? report.maps : [];
+  const f = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '–');
+  return maps.map((m) => (m.error
+    ? [m.title || m.id || '?', '失败', '–', '–', '–', '–']
+    : [m.title || m.id, f(m.fps), f(m.frameMs?.p95), f(m.frameMs?.p99), `${f(m.pctOver33)}%`, f(m.scale?.mean, 2)]));
 }
 
 /** { message, detail } of an Error, ErrorEvent, PromiseRejectionEvent, string or anything else. */
@@ -425,6 +458,38 @@ font:13px/1.45 ${FONT};color:var(--omu-t1);letter-spacing:.01em;
 .omu-btn.omu-primary:hover{background:var(--omu-ac);color:var(--omu-aci);filter:brightness(1.06)}
 .omu-root .omu-primary:focus-visible{outline-color:var(--omu-t1)}
 
+/* 性能信息 (inside the title card), 性能测试 progress pill and result dialog */
+.omu-perf{margin-top:10px;padding-top:9px;border-top:1px solid var(--omu-ln);font:11px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--omu-t2);white-space:pre;font-variant-numeric:tabular-nums;letter-spacing:0;overflow:hidden;text-overflow:ellipsis}
+.omu-note{margin-top:8px;font-size:11.5px;line-height:1.5;color:var(--omu-t3)}
+.omu-pgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.omu-pgrid .omu-btn{padding:0 4px}
+.omu-bench{position:absolute;z-index:6;left:50%;bottom:calc(18px + var(--omu-sb));transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:calc(100% - 32px);padding:4px 5px 4px 15px;border-radius:999px;background:rgba(12,19,26,.86);border:1px solid var(--omu-ln2);box-shadow:0 10px 28px -14px rgba(0,0,0,.6);font-size:12.5px;line-height:20px;letter-spacing:.04em;color:var(--omu-t1);white-space:nowrap;pointer-events:auto}
+.omu-bench>span{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.omu-bench .omu-btn{flex:none;height:30px;border-radius:999px}
+.omu-benching .omu-hint{display:none}
+.omu-touch .omu-bench{max-width:calc(100% - 440px - var(--omu-sl) - var(--omu-sr))}
+@media (max-width:679.98px){.omu-touch .omu-bench{bottom:calc(234px + var(--omu-sb));max-width:calc(100% - 32px)}}
+.omu-bres{position:absolute;inset:0;z-index:46;display:flex;align-items:center;justify-content:center;padding:calc(16px + var(--omu-st)) calc(16px + var(--omu-sr)) calc(16px + var(--omu-sb)) calc(16px + var(--omu-sl));background:rgba(5,9,13,.6);pointer-events:auto}
+.omu-bcard{display:flex;flex-direction:column;gap:12px;width:min(680px,100%);max-height:100%;padding:20px 22px;background:var(--omu-g2);animation:omu-in .3s cubic-bezier(.2,.8,.2,1) both}
+.omu-bcard h2{flex:1;font-size:18px;font-weight:600;letter-spacing:.24em}
+.omu-bwrap{flex:none;max-height:30vh;overflow:auto;overscroll-behavior:contain}
+.omu-btable{width:100%;border-collapse:collapse;font-size:12px;color:var(--omu-t2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.omu-btable th,.omu-btable td{padding:5px 6px;text-align:right;border-bottom:1px solid var(--omu-ln)}
+.omu-btable th{font-weight:400;color:var(--omu-t3)}
+.omu-btable th:first-child,.omu-btable td:first-child{text-align:left;color:var(--omu-t1)}
+.omu-bjson{display:block;flex:1 1 auto;width:100%;min-height:96px;max-height:34vh;margin:0;padding:10px 12px;resize:none;border-radius:10px;background:rgba(0,0,0,.34);border:1px solid var(--omu-ln);font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--omu-t2);-webkit-user-select:text;user-select:text}
+.omu-bjson:focus-visible{outline:2px solid var(--omu-ac);outline-offset:1px}
+
+/* lite HUD (phones / the mobile level): no backdrop blur over the moving scene, solid translucent panels */
+.omu-lite .omu-glass,.omu-lite .omu-hint,.omu-lite .omu-toast,.omu-lite .omu-error{-webkit-backdrop-filter:none;backdrop-filter:none}
+.omu-lite .omu-glass{background:rgba(14,22,30,.8)}
+.omu-lite .omu-hint{background:rgba(14,22,30,.74)}
+.omu-lite .omu-toast{background:rgba(12,19,26,.9)}
+.omu-lite .omu-error{background:rgba(6,9,12,.88)}
+.omu-lite .omu-scard,.omu-lite .omu-hcard,.omu-lite .omu-ecard,.omu-lite .omu-bcard,.omu-lite[data-omu-layout="sheet"] .omu-panel{background:rgba(12,19,26,.93)}
+.omu-lite .omu-title .omu-cstrip{background:rgba(3,7,10,.2)}
+.omu-lite .omu-title .omu-cread{background:none}
+
 ${splashCSS('.omu-loading')}
 
 /* compact: narrow (side panels, phones) or short (landscape phones, small frames) viewports */
@@ -475,8 +540,12 @@ let instances = 0;
 /**
  * Build the explorer UI inside `root` (the #ui element). See the explorer spec for the contract;
  * extra: ui.dispose().
+ *   lite: true   no backdrop blur anywhere (phones: the compositor would re-blur it every frame)
+ *   initial.perf: true   the 性能信息 overlay starts visible
+ *   handlers (besides the spec's): onPerf(on), onBench('all' | 'current'), onBenchStop()
+ *   extra API: setPerf(data | null), setBench(text | null), showBenchResult(report), closePanel()
  */
-export function createUI({ root, isTouch = false, maps = [], initial = {}, handlers = {} } = {}) {
+export function createUI({ root, isTouch = false, lite = false, maps = [], initial = {}, handlers = {} } = {}) {
   if (!root || !root.ownerDocument) throw new Error('createUI: a root element is required');
   const doc = root.ownerDocument;
   const win = doc.defaultView;
@@ -503,6 +572,10 @@ export function createUI({ root, isTouch = false, maps = [], initial = {}, handl
     started: false,
     helpOpen: false,
     errorOpen: false,
+    perf: !!initial.perf,
+    benching: false,
+    report: null,
+    reportOpen: false,
   };
 
   // ---------------------------------------------------------------- plumbing
@@ -568,6 +641,7 @@ export function createUI({ root, isTouch = false, maps = [], initial = {}, handl
 
   root.classList.add('omu-root');
   if (isTouch) root.classList.add('omu-touch');
+  if (lite) root.classList.add('omu-lite');
   const hud = h('div', { class: 'omu-hud' });
 
   // ---------------------------------------------------------------- title card
