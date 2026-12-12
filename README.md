@@ -20,11 +20,19 @@ npm test                         # 建模库 + 世界工具的单元测试
 node tools/shot.mjs out/demo.png "?map=demo"                 # 无头截图（agent 用它看效果）
 node tools/shot.mjs out/top.png "?map=demo&view=top"         # 俯视全图
 node tools/shot.mjs out/trees.png "?gallery=tree&n=3"        # 素材画廊
+node tools/artifact.mjs                                       # 打包成可交互的单文件页面 out/explore/index.html
 node tools/assets.mjs            # 列出全部素材、参数、面数
 node tools/parity.mjs            # 把建模算子与真实 Blender（bpy）逐顶点对照，需先 pip install bpy
 ```
 
 查看器里：拖拽旋转、滚轮缩放、WASD 行走（Shift 加速）。
+
+## 在地图里走动
+
+`src/explore/` 是可以实时操作的漫游页面：步行（跳跃、游泳、掉下悬崖）、飞行、环绕查看，调时间、天气、氛围粒子和画质，切换地图，
+手机上有摇杆。开发时打开 `npm run dev` 的 `/explore.html#demo`；`node tools/artifact.mjs` 把它打包成一个独立的 HTML 文件
+（three.js 从 jsDelivr 加载），可以作为 claude.ai artifact 发布；`node tools/artifact-check.mjs` 在沙盒 iframe + 严格 CSP 下验证它。
+详见 [docs/explore.md](docs/explore.md)。
 
 ## 三层结构
 

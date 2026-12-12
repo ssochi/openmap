@@ -28,6 +28,9 @@ After adding or changing assets, regenerate the catalogue: `node tools/assets.mj
 - `src/render/` shared stylised lighting + material descriptors, cascaded shadows, time of day / weather presets,
   sky, particles, post-processing (`docs/render.md`, `docs/render-sky.md`, `docs/render-post.md`).
 - `src/viewer/` browser viewer (`?map=`, `?gallery=`, `?example=`). `tools/shot.mjs` drives it headlessly.
+- `src/explore/` real-time explorer (walk / fly / orbit, Chinese UI) for people; `node tools/artifact.mjs` packs it into one
+  self-contained page (`out/explore/index.html`), `node tools/artifact-check.mjs` checks it in a sandboxed iframe with a strict CSP
+  (`docs/explore.md`). New maps appear there once listed in `src/explore/catalog.js`.
 - `maps/` map scripts. `examples/` modeler showcases. `tests/` node:test suites. `docs/` reference (Chinese).
 
 ## Rules

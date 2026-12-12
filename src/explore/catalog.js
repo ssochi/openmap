@@ -4,7 +4,9 @@
 // heavy: true marks the 1.5 km maps (slow to build, a lot of memory) - phones get a warning badge.
 // Viewpoints: { name, position: [x, y, z], target: [x, y, z], mode: 'walk' | 'fly' | 'orbit' }.
 // A null height means "from the ground": position -> ground + eye height (walk) or + 40 m (fly),
-// target -> ground + 1.5 m. Every map also gets its own map.view() as the first viewpoint ("默认机位").
+// target -> ground + 1.5 m. A map with its own map.view() gets it as the first viewpoint ("默认机位");
+// the first viewpoint is where the page starts. Maps without map.view() start at their first entry here
+// and get a generated overview ("全景") at the end.
 
 export const MAPS = [
   {

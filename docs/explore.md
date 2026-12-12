@@ -31,7 +31,7 @@ node tools/artifact-check.mjs
 ## 地图目录
 
 `src/explore/catalog.js` 列出漫游器里的地图：中文标题、副标题、可选的提示（如“草稿”）和额外机位。
-每张地图自己的 `map.view()` 自动成为第一个机位“默认机位”。
+地图自己的 `map.view()` 自动成为第一个机位“默认机位”；第一个机位就是打开页面时的位置。没有 `map.view()` 的地图从目录里的第一个机位开始，末尾再加一个自动生成的“全景”。
 
 | id | 标题 | 大小 |
 | --- | --- | --- |
@@ -64,9 +64,10 @@ node tools/artifact-check.mjs
 ## 运行时的细节
 
 - **切换地图**：设置 `location.hash` 后整页重新加载（同时把地图 id 写进 `window.name` 作为备用，防止宿主不保留 hash）。
-- **画质**：自动 / 低 / 中 / 高 / 极高。自动模式开始于“高”（手机为“低”），运行几秒后如果帧率低于 30 就逐级降低。
+- **画质**：自动 / 低 / 中 / 高 / 极高。自动模式从“中”开始（手机从“低”开始），每隔几秒测一次帧时间：低于 30 帧就降一级，高于 50 帧且从没降过就升一级（最多到“高”）。
   “低”关闭后处理并缩短阴影距离；在“低”画质下加载的地图草叶更少（草地只在加载时生成）。用户的选择会尽量记住（沙盒里可能存不住）。
 - **时间与美术定向**：很多地图用 `environment({ look })` 给某个时刻定了雾色和天空色。拖动时间时，这些颜色在离地图原定时刻
   1.5 小时以外开始淡出、4 小时以外完全回到按时间计算的预设（`env.setLookColorWeight()`）；开启天气时也会淡出。
   雾的浓度等数值始终生效。
-- **测试钩子**：`window.__explore`（`ready`、`start()`、`camera`、`controls`、`map`、`env`、`timings` 等），供 `tools/artifact-check.mjs` 使用。
+- **测试钩子**：`window.__explore`（`ready`、`start()`、`mapId`、`camera`、`controls`、`map`、`env`、`timings` 等），供 `tools/artifact-check.mjs` 使用。
+  测试可以在页面加载前设置 `window.__OPENMAP_QUALITY = 'low'` 强制画质（沙盒里 localStorage 不可用）。

@@ -71,9 +71,11 @@ const pendingId = (() => {
 const requested = pendingId || hashId();
 const entry = mapById(requested) || mapById(isTouch ? DEFAULT_MAP_TOUCH : DEFAULT_MAP) || MAPS[0];
 
-let qualityChoice = store.get(STORE_KEY);
+// Tests can force a level before load (localStorage throws in the sandbox): window.__OPENMAP_QUALITY = 'low'.
+const forcedQuality = globalThis.__OPENMAP_QUALITY;
+let qualityChoice = LEVELS.includes(forcedQuality) || forcedQuality === 'auto' ? forcedQuality : store.get(STORE_KEY);
 if (qualityChoice !== 'auto' && !LEVELS.includes(qualityChoice)) qualityChoice = 'auto';
-const autoStart = isTouch ? 'low' : 'high';
+const autoStart = isTouch ? 'low' : 'medium'; // automatic quality starts here, then steps up or down
 let quality = qualityChoice === 'auto' ? autoStart : qualityChoice; // the level in effect
 
 // ------------------------------------------------------------------ state shared with the handlers
@@ -260,8 +262,11 @@ function applyQuality(level) {
   ui.setQuality(qualityChoice, quality);
 }
 
-// Automatic quality: measure the frame time for a few seconds and step down while it is too slow.
+// Automatic quality: measure the frame time for a few seconds, step down while it is too slow and
+// up (to 'high' at most) while there is headroom. After the first step down it never goes up again.
+const LEVEL_NAMES = { low: '低', medium: '中', high: '高', ultra: '极高' };
 let probe = null;
+let steppedDown = false;
 function startProbe(wait = 1.5) { probe = { wait, frames: 0, sum: 0 }; }
 function stepProbe(dt) {
   if (!probe || qualityChoice !== 'auto') return;
@@ -271,11 +276,14 @@ function stepProbe(dt) {
   if (probe.frames < 90 && probe.sum < 3) return;
   const mean = probe.sum / probe.frames;
   const i = LEVELS.indexOf(quality);
-  const tooSlow = mean > 1 / 30 || (quality === 'ultra' && mean > 1 / 50);
   probe = null;
-  if (tooSlow && i > 0) {
+  if (mean > 1 / 30 && i > 0) {
+    steppedDown = true;
     applyQuality(LEVELS[i - 1]);
-    ui.toast(`画面较卡，已自动降到「${{ low: '低', medium: '中', high: '高', ultra: '极高' }[quality]}」画质`);
+    ui.toast(`画面较卡，已自动降到「${LEVEL_NAMES[quality]}」画质`);
+    startProbe(1);
+  } else if (mean < 1 / 50 && !steppedDown && i < LEVELS.indexOf('high')) {
+    applyQuality(LEVELS[i + 1]);
     startProbe(1);
   }
 }
@@ -323,12 +331,15 @@ function resolveViewpoint(vp) {
   return { name: vp.name, mode, position: [px, y, pz], target: [tx, ty ?? ground(tx, tz) + 1.5, tz] };
 }
 
+/** The first viewpoint is where the page starts: the map's own view, else the catalog's first one. */
 function buildViewpoints() {
   const size = map.size;
-  const own = map.viewOptions
-    ? { name: '默认机位', position: map.viewOptions.position, target: map.viewOptions.target }
-    : { name: '默认机位', position: [size * 0.1, map.terrain.minMax().max + size * 0.12, size * 0.5], target: [0, 0, 0], mode: 'fly' };
-  return [own, ...(entry.viewpoints || [])].map(resolveViewpoint);
+  const extra = entry.viewpoints || [];
+  if (map.viewOptions) {
+    return [{ name: '默认机位', position: map.viewOptions.position, target: map.viewOptions.target }, ...extra].map(resolveViewpoint);
+  }
+  const overview = { name: '全景', position: [size * 0.1, map.terrain.minMax().max + size * 0.12, size * 0.5], target: [0, 0, 0], mode: 'fly' };
+  return [...extra, overview].map(resolveViewpoint);
 }
 
 /**
