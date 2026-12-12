@@ -838,7 +838,7 @@ export function createUI({ root, isTouch = false, maps = [], initial = {}, handl
   listen(startBtn, 'click', () => start());
   const startCard = h('div', { class: 'omu-scard omu-glass', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': startTitleId },
     h('div', { class: 'omu-kick', text: KICKER }), startTitle, startSub, startKeys, startBtn,
-    h('p', { class: 'omu-sfoot', text: isTouch ? '右上角「设置」可切换地图、时间和天气' : '按 / 查看全部操作 · 右上角可切换地图和天气' }));
+    h('p', { class: 'omu-sfoot', text: isTouch ? '右上角「设置」可切换地图、时间和天气' : '按 / 键查看全部操作 · 右上角可切换地图和天气' }));
   const startLayer = h('div', { class: 'omu-start', hidden: true }, startCard);
 
   // ---------------------------------------------------------------- help
