@@ -82,11 +82,11 @@ defineAsset('tree.bamboo', {
   radius: 1.1,
   params: {
     height: 11, culms: 5, spread: 1.05, radius: 0.075,
-    sprays: 150, reach: 1.15, leafSize: 0.72,
+    sprays: 104, reach: 1.15, leafSize: 0.86,
     leaves: ['#2f6f3c', '#6aa944', '#c3dd6c'],
     culm: ['#5d9a45', '#8dbb4e', '#c9d568'], node: '#f1f5d6',
   },
-  lod: { levels: [(poly, p, r, ctx) => bamboo(p, makeRng(`tree.bamboo:${ctx.seed}`), 1), { kind: 'crown', scale: 1.2, tone: 0.93 }, { kind: 'crown', scale: 1.38, tone: 0.88 }], between: { kind: 'crown', scale: 1.38, tone: 0.92 } },
+  lod: { levels: [(poly, p, r, ctx) => bamboo(p, makeRng(`tree.bamboo:${ctx.seed}`), 1), { kind: 'crown', scale: 0.84, tone: 0.93 }, { kind: 'crown', scale: 1.18, tone: 0.88 }], between: { kind: 'crown', scale: 1.24, tone: 0.92 } },
   build: (p, rng) => bamboo(p, rng),
 });
 

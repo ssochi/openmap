@@ -1,13 +1,13 @@
-// Yunjiao: a mountain valley, 512 m square. A half-timbered temple yard in the north looks over pine slopes, a stream
+// Yunjiao: a mountain valley, 512 m square. A small temple yard in the north looks over pine slopes, a stream
 // that falls in steps from a reservoir, a small modern town, tea hills, a bamboo grove, a meadow and an old quarry.
 // All graded lines, lots and spots come from src/game/data/places.js; houses and street furniture from town.* assets.
-import { PolyMesh, Vert, icoSphere, rng, spline, Noise, clamp, lerp, smoothstep } from '../src/modeler/index.js';
-import { Color, Vector3 } from 'three';
+import { icoSphere, rng, spline, Noise, clamp, lerp, smoothstep } from '../src/modeler/index.js';
+import { Color } from 'three';
 import { defineAsset, hasAsset } from '../src/assets/index.js';
-import { Kit, STONE as LAID, PLASTER, mix, mul } from '../src/assets/village-kit.js';
+import { Kit, STONE as LAID, PLASTER, WOOD, mix, mul } from '../src/assets/village-kit.js';
 import {
-  BRIDGE, BUILDINGS, BUS_STOP, COURT, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, PLAYABLE, RIVER, ROAD, ROAD_BRIDGE,
-  SIZE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, inTown, lineDistance, regionAt,
+  BRIDGE, BUILDINGS, BUS_STOP, COURT, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, RIVER, ROAD, ROAD_BRIDGE,
+  SIZE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, inTown, regionAt,
 } from '../src/game/data/places.js';
 
 export const config = { size: SIZE, seed: 11 };
@@ -19,23 +19,10 @@ const kit = (name, { build, settle = true, ...def }) => {
   const make = (p, r, level) => { const k = new Kit(r, level); build(k, p, r); return k.done(); };
   defineAsset(name, { settle, ...def, lod: { levels: [1, 2].map((level) => (_, p, __, ctx) => make(p, rng(`${name}:${ctx.seed}`), level)) }, build: (p, r) => make(p, r, 0) });
 };
-const SLAB = ['#cfc5b0', '#ddd3bd', '#c2b8a4', '#d6c8aa'], CEMENT = '#d5cebe';
-
-kit('stone.tread', {
-  description: 'One worn stone step, 2.3 m wide, across the way (its top 6 cm above the ground).', settle: false, radius: 1.1,
-  build(k, p, r) {
-    let x = -1.15;
-    for (let i = 0, n = r.int(2, 3); i < n; i++) { // laid from two or three blocks
-      const w = i === n - 1 ? 1.15 - x : (2.3 / n) * r.range(0.8, 1.2);
-      const c = mix(r.pick(SLAB), '#93a566', r() < 0.4 ? r.range(0.15, 0.45) : 0);
-      k.box(LAID, [x + w / 2, -0.06 + r.range(-0.015, 0.015), r.range(-0.03, 0.03)], [w - 0.025, 0.24, 0.44], c, { jitter: 0.014, top: 0.965, faces: 'xXYzZ', tone: [1.06, 0.7] });
-      x += w;
-    }
-  },
-});
+const SLAB = ['#bdb9ad', '#ccc6b8', '#afaca1', '#c4bba8'], CEMENT = '#d5cebe';
 
 kit('stone.flags', {
-  description: 'Patch of worn paving, 4 x 4 m, nearly flush with the ground.', settle: false, radius: 2,
+  description: 'Patch of worn paving, 4 x 4 m, nearly flush with the ground.', radius: 2,
   build(k, p, r) {
     for (let z = -2; z < 1.95;) {
       const d = Math.min(2 - z, r.range(0.7, 1.05));
@@ -61,12 +48,12 @@ kit('gate.tunnel', {
     }
     const strip = (desc, a, b, za, zb, ca, cb) => {
       const legs = (l) => [[l[0][0], -0.6], ...l, [l[l.length - 1][0], -0.6]], A = legs(a), B = legs(b);
-      for (let i = 0; i < A.length - 1; i++) k.face(desc, [[...A[i], za], [...A[i + 1], za], [...B[i + 1], zb], [...B[i], zb]].reverse(), [ca, ca, cb, cb].reverse());
+      for (let i = 0; i < A.length - 1; i++) k.face(desc, [[...A[i], za], [...A[i + 1], za], [...B[i + 1], zb], [...B[i], zb]], [ca, ca, cb, cb]);
     };
     strip(PLASTER, ring, outer, 0.35, 0.35, mul(CEMENT, 1.05), mul(CEMENT, 1.02));
     strip(PLASTER, outer, outer, 0.35, 0, mul(CEMENT, 0.8), mul(CEMENT, 0.7));
     strip(LAID, outer, wide, 0, 0, mul('#b7a88c', 0.95), mul('#c9bb9d', 1));
-    strip(PLASTER, ring.map((q) => q), ring, -5, 0.35, mul('#4a463f', 0.35), mul(CEMENT, 0.62));
+    strip(PLASTER, ring, ring, -5, 0.35, mul('#4a463f', 0.35), mul(CEMENT, 0.62));
     k.face(PLASTER, [[-R, -0.6, -5], [R, -0.6, -5], ...[...ring].reverse().map(([x, y]) => [x, y, -5])], mul('#2c2f33', 0.5));
     k.box(LAID, [0, H + 0.2, -0.1], [W * 2 + 0.8, 0.6, 1.5], '#d9ccb0', { faces: 'xXYzZy' });
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.box(LAID, [s * (W + 1.1 + i * 2.1), 3.3 - i * 1.5, 0.5 + i * 0.9], [2.4, 8.2 - i * 2.4, 1], mix('#c2b395', '#9aa56c', i * 0.15), { faces: 'xXYZz', vary: 0.03 });
@@ -94,6 +81,31 @@ kit('gate.weir', {
       k.at([x, 3.6, 0], { rx: 0.35 }, () => k.turn(PLASTER, [[0.42, -0.04], [0.48, 0], [0.42, 0.04], [0.34, 0]], k.pick(12, 8, 5), '#e2653c', { cap: false }));
       k.box(PLASTER, [x, 0.4, 0], [2.7, 4.2, 0.18], '#6f8f8d', { faces: 'yzZY' });
     }
+  },
+});
+
+kit('rock.cut', {
+  description: 'Stack of cut ochre blocks (3 x 2 m) left behind in the quarry.', radius: 1.6,
+  build(k, p, r) {
+    for (const [x, y, z, w, h, d] of [[-0.8, 0, 0, 1.5, 0.8, 1.6], [0.85, 0, 0.1, 1.6, 0.8, 1.5], [-0.1, 0.8, 0, 1.7, 0.75, 1.3], [0.2, 1.55, 0.1, 1.1, 0.6, 1], [1.9, 0, 1.2, 1, 0.7, 0.9]]) {
+      if (y > 1 && r() < 0.4) continue;
+      k.at([x + r.range(-0.08, 0.08), y, z], { ry: r.range(-0.12, 0.12) }, () => k.box(LAID, [0, h / 2 - 0.04, 0], [w, h + 0.08, d], r.pick(['#dcae72', '#e8c28a', '#cf9c60']), { jitter: 0.03, faces: 'xXYzZ' }));
+    }
+  },
+});
+
+kit('gate.derrick', {
+  description: 'Old hand derrick of the quarry (8 m): a timber mast with stays, a boom towards +Z, a hook and a hanging block of stone, a yellow winch.', radius: 2.4,
+  build(k) {
+    const wood = { colors: ['#7d5b3f', '#b08a60'], chamfer: 0.04 };
+    k.beam(WOOD, [0, -0.3, 0], [0, 8, 0], 0.34, 0.34, wood);
+    for (const x of [-1, 1]) { k.beam(WOOD, [x * 2.1, -0.3, -1.9], [0, 6.6, 0], 0.22, 0.22, wood); k.beam(WOOD, [x * 1.35, 2.3, -1.2], [0, 2.3, 0], 0.14, 0.14, wood); }
+    k.beam(WOOD, [0, 1.4, 0.1], [0, 6.9, 5], 0.24, 0.24, wood);
+    const rope = { colors: ['#8f7d58', '#c0ab7c'], sides: 4, caps: [false, false] };
+    k.rod(WOOD, [[0, 7.9, 0], [0, 6.9, 5]], 0.035, 0.035, rope); k.rod(WOOD, [[0, 6.9, 5], [0, 2.7, 5]], 0.035, 0.035, rope);
+    k.box(LAID, [0, 2.2, 5], [1.3, 0.8, 1], '#e2b67a', { faces: 'xXyYzZ', jitter: 0.03 });
+    k.box(PLASTER, [0, 0.75, -0.75], [1, 0.9, 0.8], '#f0b33c', { faces: 'xXYzZ' });
+    k.box(PLASTER, [0.62, 0.9, -0.75], [0.12, 0.6, 0.6], '#d9553a', { faces: 'xXYyzZ' });
   },
 });
 
@@ -136,6 +148,12 @@ export function sightTop(x, z) {
   return GATE.y - (GATE.y - 14.5) * (d / ((-32 - GATE.z) / Math.cos(a)));
 }
 
+/** The fan of open slope below the lookout and the tea pavilion. */
+const outlook = (x, z) => [[SPOTS.lookout, 0.8, 48], [SPOTS.teaTop, 3.6, 40]].some(([p, yaw, far]) => {
+  const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+  return d < far && (d < 6 || (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / d > 0.8);
+});
+
 /** Mountains at the edge of the map, by the angle of the place (0 = east, quarter turns clockwise): metres above the ground there. */
 const RIM = [[0, 26], [0.6, 24], [1.2, 24], [1.75, 26], [2.1, 18], [2.4, 14], [2.75, 24], [3.14, 22], [3.6, 26], [4.2, 30], [4.7, 26], [5.2, 24], [5.7, 24], [6.2832, 26]];
 
@@ -147,6 +165,10 @@ const LOTS = [
   ...PAVILIONS.map((p) => lotOf(p.x, p.z, 7, 7, p.y)),
 ];
 const outside = (l, x, z) => Math.hypot(Math.max(0, Math.abs(x - l.x) - l.hw), Math.max(0, Math.abs(z - l.z) - l.hd));
+
+/** The town's bank of the stream: a wall WALL metres from the middle, QUAY metres above the water. */
+const WALL = 4.9, QUAY = 1.5;
+const walled = (x, z) => x < 28 && z < 34 && z > -66;
 
 /** Closest place on a graded line: writes distance and height. */
 const _near = { d: 0, h: 0, i: 0, t: 0 };
@@ -266,6 +288,9 @@ function sculpt(map) {
   // --- water: the stream gets a shelf at its own level, then its bed
   const bank = (x, z) => near(stream, x, z).d;
   band(t, stream, 26, (k, x, z, d, at) => { heights[k] = clamp(heights[k], at + 0.35, at + 1.1 + Math.max(0, d - 5) * 0.8); });
+  // Behind the wall of the town the bank is filled up to its cap (the town is left of the stream).
+  const inland = (x, z) => { const n = near(stream, x, z), a = stream[n.i - 1], b = stream[n.i]; return (b[1] - a[1]) * (x - a[0]) - (b[0] - a[0]) * (z - a[1]) > 0; };
+  const quay = () => band(t, stream, 16, (k, x, z, d, at) => { if (walled(x, z) && d > WALL + 0.1 && inland(x, z)) heights[k] = Math.max(heights[k], at + QUAY + 0.05 - Math.max(0, d - 12) * 0.4); });
   for (const l of LAKES) map.lake({ x: l.x, z: l.z, radius: l.radius, depth: 4, level: l.level, irregularity: 0.18, shore: 6, sand: 0.5, seed: 1 });
   // Three reaches that meet under the bridges (one long river would search all its points for every cell).
   let from = 0;
@@ -273,7 +298,15 @@ function sculpt(map) {
     map.river({ points: stream.slice(from, to + 1).map(([x, z]) => [x, z]), width: 7.4, depth: 1.25, banks: 4, sand: 0.55, speed: 1.2 });
     from = to;
   }
+  quay();
+  // Landings beside the steps for the first fights.
+  for (const f of FIGHTS) { const y = near(STEPS, f.x, f.z).h; t.apply((px, pz, h) => lerp(y, h, smoothstep(5.4, 9, Math.hypot(px - f.x, pz - f.z))), { x: f.x, z: f.z, radius: 9, falloff: 0 }); }
   for (const [line, w, fill, cut] of GRADED) grade(line, w, fill * 1.6, cut * 1.6, (x, z) => smoothstep(6, 8.6, bank(x, z)));
+  // Abutments at both ends of the bridges.
+  for (const b of [BRIDGE, ROAD_BRIDGE]) for (const s of [-1, 1]) {
+    const x = b.x + Math.sin(b.rotation) * (b.length / 2 + 0.4) * s, z = b.z + Math.cos(b.rotation) * (b.length / 2 + 0.4) * s, r = b.w / 2 + 0.7;
+    t.apply((px, pz, h) => (bank(px, pz) < 4.8 ? h : lerp(b.y - 0.04, h, smoothstep(r, r + 3.5, Math.hypot(px - x, pz - z)))), { x, z, radius: r + 3.5, falloff: 0 });
+  }
   level();
   // Fords: the bed comes up to wading depth.
   for (const [x, z, a] of FORDS) {
@@ -293,43 +326,49 @@ function clearings(map, stream) {
   const t = map.terrain, step = 21, r = rng('clearings');
   const tilt = (x, z) => { let s = 0; for (let i = 0; i < 8; i++) s = Math.max(s, t.slopeAt(x + Math.cos(i * 0.785) * 4.2, z + Math.sin(i * 0.785) * 4.2)); return Math.max(s, t.slopeAt(x, z)); };
   map.glades = [];
+  const level = (x, z) => {
+    if (tilt(x, z) > 9) { // keep the lie of the land up to eight degrees, cut and fill the rest
+      const n = t.normalAt(x, z), g = Math.hypot(n.x, n.z) / n.y, k = Math.min(1, 0.14 / g), y = t.heightAt(x, z);
+      const plane = (px, pz) => y - ((n.x / n.y) * (px - x) + (n.z / n.y) * (pz - z)) * k;
+      t.apply((px, pz, h) => lerp(plane(px, pz), h, smoothstep(5.6, 10.5, Math.hypot(px - x, pz - z))), { x, z, radius: 10.5, falloff: 0 });
+    }
+    map.glades.push([x, z]);
+  };
+  for (const [x, z] of BETWEEN) level(x, z);
   for (let gz = -230; gz <= 230; gz += step) for (let gx = -230 + ((gz / step) & 1) * step * 0.5; gx <= 230; gx += step) {
     let best = null, least = 40;
     for (let i = 0; i < 12; i++) {
       const x = gx + r.range(-8, 8), z = gz + r.range(-8, 8);
-      if (!regionAt(x, z) || near(stream, x, z).d < 11.5 || LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 12)) continue;
+      if (!regionAt(x, z) || near(stream, x, z).d < 11.5 || LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 12) || BETWEEN.some((p) => Math.hypot(p[0] - x, p[1] - z) < 15)) continue;
       const s = tilt(x, z);
       if (s < least) { least = s; best = [x, z]; }
     }
-    if (!best) continue;
-    const [x, z] = best;
-    if (least > 9) {
-      // Keep the lie of the land up to eight degrees, cut and fill the rest.
-      const n = t.normalAt(x, z), g = Math.hypot(n.x, n.z) / n.y, k = Math.min(1, 0.14 / g), y = t.heightAt(x, z);
-      const plane = (px, pz) => y - ((n.x / n.y) * (px - x) + (n.z / n.y) * (pz - z)) * k;
-      const onLine = GRADED.some(([line, w]) => near(line, x, z).d < w + 9);
-      if (onLine) continue; // roads and trails keep their own grade: the discs next to them serve
-      t.apply((px, pz, h) => lerp(plane(px, pz), h, smoothstep(5.6, 10.5, Math.hypot(px - x, pz - z))), { x, z, radius: 10.5, falloff: 0 });
-    }
-    map.glades.push([x, z]);
+    // Roads and trails keep their own grade: the discs next to them serve.
+    if (best && (least <= 9 || !GRADED.some(([line, w]) => near(line, best[0], best[1]).d < w + 9))) level(best[0], best[1]);
   }
 }
+/** Level places between the bends of the steps and the trails. */
+const BETWEEN = [[-96, -104], [-79, -131], [-49, -110], [-100, 147], [48, 175], [-148, 212]];
 
 // ------------------------------------------------------------------ plants
 
 const PINE = ['#1d4a44', '#3a7a5c', '#93bf74'], OAK = ['#2f7048', '#5fa046', '#acd45c'], BIRCH = ['#4d9150', '#93c258', '#e0e97e'];
 const STONE = { base: '#968c7c', top: '#dcd3bd' }, OCHRE = { base: '#a8733f', top: '#e8c084' };
 
-function plant(map, stream) {
-  const t = map.terrain, nz = new Noise(8);
+/** Discs where nothing is planted. */
+function keepFree(map) {
   map.scatterer.clearings.push(
     ...map.glades.map(([x, z]) => ({ x, z, r: 5.4 })), ...FIGHTS.map((f) => ({ x: f.x, z: f.z, r: f.r })), ...Object.values(PEOPLE).map(({ x, z }) => ({ x, z, r: 2.4 })),
     ...Object.values(SPOTS).map(({ x, z, radius = 3 }) => ({ x, z, r: radius + 1 })),
   );
+}
+
+function plant(map) {
+  const t = map.terrain, nz = new Noise(8);
   const ways = GRADED.map(([line, w]) => [line, w]);
   /** 1 where something of radius r may stand: off the ways, lots and out of the first look when it is `high` metres tall. */
   const open = (r, high = 0) => (x, z) => {
-    if (high && t.heightAt(x, z) + high > sightTop(x, z)) return 0;
+    if (high && (t.heightAt(x, z) + high > sightTop(x, z) || (high > 3 && outlook(x, z)))) return 0;
     for (const [line, w] of ways) if (near(line, x, z).d < w * 0.8 + r) return 0;
     for (const l of LOTS) if (outside(l, x, z) < r + 0.6) return 0;
     return 1;
@@ -337,7 +376,6 @@ function plant(map, stream) {
   const within = (ids, r, high) => { const ok = open(r, high); return (x, z) => { const g = regionAt(x, z); return g && ids.includes(g.id) ? ok(x, z) : 0; }; };
   const groves = (scale, from, to, seed) => (x, z) => smoothstep(from, to, nz.fbm(x / scale, z / scale, seed, { octaves: 2 }));
   const both = (a, b) => (x, z) => { const k = a(x, z); return k ? k * b(x, z) : 0; };
-  const round = (x, z, radius) => ({ x, z, radius, falloff: 0.35 });
   const dry = { nearWater: [3.4, Infinity] };
 
   // --- pine path: old pines beside the steps, young ones where the view must stay open, azaleas and ferns
@@ -350,10 +388,14 @@ function plant(map, stream) {
   map.scatter('fern', { area: north, density: 0.09, mask: within(['pine'], 0.4), cluster: { scale: 12, threshold: 0.52, seed: 2 }, slope: [0, 36], scale: [0.8, 1.5], variants: 2, seed: 5 });
   map.scatter(['rock.mossy', { name: 'rock.boulder', weight: 0.7, params: STONE }], { area: north, density: 0.0035, spacing: 4, mask: within(['pine'], 1.5, 2), slope: [0, 38], scale: [0.4, 1.1], sink: 0.25, variants: 2, seed: 6 });
 
+  map.scatter('log.fallen', { area: north, density: 0.0016, spacing: 14, mask: within(['pine'], 2.4, 1.2), slope: [0, 24], scale: [0.7, 1], sink: 0.1, seed: 7 });
+
   // --- upper stream: birches, foxgloves, ferns on the wet banks
   const upper = { rect: [0, -240, 240, -40] };
   map.scatter([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.oak', weight: 0.3, params: { leaves: OAK } }], { area: upper, density: 0.017, spacing: 5, mask: both(within(['upstream'], 1.8, 15), groves(36, -0.25, 0.1, 2)), slope: [0, 36], scale: [0.8, 1.25], variants: 2, sink: 0.1, ...dry, seed: 11 });
   map.scatter(['fern', { name: 'flower.foxglove', weight: 0.5 }], { area: upper, density: 0.07, mask: within(['upstream'], 0.4), cluster: { scale: 13, threshold: 0.52, seed: 3 }, slope: [0, 34], scale: [0.8, 1.4], variants: 2, seed: 12 });
+
+  map.scatter([{ name: 'rock.mossy', params: {} }, { name: 'rock.boulder', weight: 0.6, params: STONE }], { area: upper, density: 0.012, spacing: 2.6, mask: within(['upstream'], 1.2, 2), nearWater: [0.6, 9], avoidWater: false, depth: [0, 0.4], slope: [0, 40], scale: [0.35, 0.95], sink: 0.25, variants: 2, seed: 13 });
 
   // --- meadow: open grass, single oaks, drifts of flowers and silver grass
   const west = { rect: [-240, -70, -100, 240] };
@@ -361,12 +403,13 @@ function plant(map, stream) {
     map.place('tree.oak', { x, z, scale: k, seed, rotation: seed * 2, sink: 0.12, params: { leaves: OAK } });
   }
   map.scatter({ name: 'tree.oak', params: { leaves: OAK } }, { area: west, density: 0.006, spacing: 7, mask: both(within(['meadow', 'stream'], 3), groves(42, 0.05, 0.3, 3)), slope: [0, 34], scale: [0.7, 1.2], variants: 3, ...dry, seed: 21 });
-  map.scatter('grass.pampas', { area: west, density: 0.05, spacing: 1.2, mask: within(['meadow', 'stream'], 0.8), cluster: { scale: 17, threshold: 0.6, seed: 4 }, slope: [0, 30], scale: [0.7, 1.2], variants: 2, ...dry, seed: 22 });
+  map.scatter({ name: 'rock.boulder', params: STONE }, { area: west, density: 0.0035, spacing: 5, mask: within(['meadow', 'stream'], 1.4), cluster: { scale: 26, threshold: 0.5, seed: 9 }, slope: [0, 34], scale: [0.4, 1.15], sink: 0.25, variants: 2, seed: 22 });
+  map.scatter({ name: 'bush.flowering', params: {} }, { area: west, density: 0.007, spacing: 2, mask: within(['meadow', 'stream'], 1), cluster: { scale: 20, threshold: 0.55, seed: 10 }, slope: [0, 34], scale: [0.7, 1.2], variants: 2, ...dry, seed: 23 });
   map.meadow({ area: { x: -186, z: 60, radius: 110, falloff: 0.2 }, flowers: ['flower.daisy', 'flower.poppy', 'flower.lavender'], density: 0.8, tufts: 0.6, seed: 5, rules: { mask: within(['meadow'], 0.5), variants: 2 } });
 
   // --- bamboo grove: culms close together with lanes and glades between them
   const south = { rect: [-140, 90, 10, 240] };
-  map.scatter('tree.bamboo', { area: south, density: 0.075, spacing: 3.1, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, ...dry, seed: 31 });
+  map.scatter('tree.bamboo', { area: south, density: 0.062, spacing: 3.5, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, ...dry, seed: 31 });
   map.scatter([{ name: 'ground.litter', params: {} }, { name: 'plant.shoot', weight: 0.45 }], { area: south, density: 0.06, mask: within(['bamboo'], 0.2), slope: [0, 30], align: 1, scale: [0.9, 1.7], variants: 2, seed: 32 });
   map.scatter('rock.mossy', { area: south, density: 0.004, spacing: 5, mask: within(['bamboo'], 1), slope: [0, 34], scale: [0.4, 0.9], sink: 0.3, variants: 2, seed: 33 });
 
@@ -376,10 +419,19 @@ function plant(map, stream) {
   map.scatter([{ name: 'rock.boulder', params: OCHRE }, { name: 'rock.small', weight: 1.5, params: {} }], { area: cut, density: 0.012, spacing: 2.4, mask: within(['quarry'], 1.4), cluster: { scale: 20, threshold: 0.5, seed: 6 }, slope: [0, 40], scale: [0.4, 1.2], sink: 0.2, variants: 2, seed: 42 });
   pines({ area: cut, density: 0.006, spacing: 7, mask: both(within(['quarry'], 2.4), groves(30, 0, 0.3, 5)), scale: [0.6, 0.95], seed: 43 });
 
+  // --- town: small trees in the gaps, blossom by the water, hedges of flowers at the walls
+  const yard = (r, high) => { const ok = open(r, high); return (x, z) => +(inTown(x, z) && ok(x, z) > 0 && t.slopeAt(x, z) < 24); };
+  const streets = { rect: [-118, -52, 142, 72] };
+  map.scatter([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.blossom', weight: 0.7, params: {} }, { name: 'tree.oak', weight: 0.5, params: { leaves: OAK, spread: 2.7 } }], { area: streets, density: 0.011, spacing: 8, mask: yard(3.4, 7), scale: [0.62, 0.85], variants: 2, ...dry, seed: 61 });
+  map.scatter({ name: 'bush.flowering', params: {} }, { area: streets, density: 0.02, spacing: 1.8, mask: yard(0.9, 1.4), cluster: { scale: 15, threshold: 0.52, seed: 8 }, scale: [0.6, 1], variants: 2, ...dry, seed: 62 });
+
+  // --- banks of the lower stream and the pond
+  map.shore({ area: { rect: [-215, 60, -100, 245] }, stones: 0.7, seed: 4 });
+
   // --- the mountains round the edge: mixed woods, closed towards the top
   const rim = (x, z) => smoothstep(200, 222, Math.max(Math.abs(x), Math.abs(z)) + nz.fbm(x / 30, z / 30, 6) * 14);
   const far = (r, high) => both(open(r, high), rim);
-  map.scatter([{ name: 'tree.pine', params: { leaves: PINE } }, { name: 'tree.oak', weight: 0.9, params: { leaves: OAK } }], { density: 0.013, spacing: 6, mask: far(2, 14), slope: [0, 46], scale: [0.9, 1.5], variants: 2, sink: 0.2, ...dry, seed: 51 });
+  map.scatter([{ name: 'tree.pine', params: { leaves: PINE } }, { name: 'tree.birch', weight: 0.75, params: { leaves: OAK, spread: 2.5 } }], { density: 0.022, spacing: 4.6, mask: both(far(2, 14), (x, z) => +(Math.hypot(x - 198, z - 146) > 47)), slope: [0, 46], scale: [0.9, 1.5], variants: 2, sink: 0.2, ...dry, seed: 51 });
 }
 
 // ------------------------------------------------------------------ what people built
@@ -395,10 +447,122 @@ function walk(line, step, off, fn, from = step / 2) {
   }
 }
 
+/** Places an asset of the town if there is one by that name (the map also works without them). */
+const put = (map, name, x, z, rotation = 0, o = {}) => hasAsset(name) && map.place(name, { x, z, rotation, sink: 0, ...o });
+
+/** The town's own modules; missing ones are left out. Node has no import.meta.glob. */
+async function townModules() {
+  let mods;
+  try { mods = Object.values(import.meta.glob('../src/game/town/*.js', { eager: true })); } catch {
+    mods = await Promise.all(['buildings', 'roads', 'wires', 'signs'].map((n) => import(/* @vite-ignore */ `../src/game/town/${n}.js`).catch(() => ({}))));
+  }
+  return Object.assign({}, ...mods);
+}
+
+const TURN = Math.PI / 2;
+/** Street furniture: [name, x, z, rotation, params]. */
+const STREET = [
+  ['parcels', -84, 37.6, 0.1], ['parcels', -86.6, 34, 1.3], ['van', -90.5, 37, -TURN], ['mailbox', -73.4, 37.2, 0],
+  ['scooter', -87.4, 37.6, 0.35, { box: 1 }], ['scooter', -53.6, 37, 0.2, { color: '#ef8f5a' }], ['scooter', -41.6, 47.4, 2.9, { color: '#e2604a', cover: 1 }],
+  ['scooter', -40.2, 47.5, 3.3, { color: '#f2c14c', box: 1 }], ['scooter', 32.6, 35.4, -0.3, { color: '#7fa8dc' }], ['scooter', 13.8, 1, 1.9, { color: '#b9d06a', cover: 1 }],
+  ['stall', -68, 38, 0], ['stall', -65, 38.2, 1, { color: '#f0b23e' }], ['stall', -57.4, 38, 2, { color: '#4fae9f' }], ['stall', -13.6, -17, 0.6, { color: '#7ba65a' }], ['stall', -13.8, -23, 0.2, { color: '#d9774a' }],
+  ['bench', -27, -1.4, 0], ['bench', -33, 9.4, Math.PI], ['bench', -36.2, 4, TURN], ['bench', -10, -3, 0], ['bench', 70, 20.4, Math.PI], ['bench', 78, 20.4, Math.PI], ['bench', -38, 26, TURN],
+  ['bin', -7.5, 34.6, 0], ['bin', 57.5, 20, 0], ['bin', -37.6, 29, 0], ['bin', 104.6, 24, 0], ['hoop', 60.8, 11, TURN], ['hoop', 87.2, 11, -TURN],
+  ['planter', -61.4, 37, 0], ['planter', -72.4, 48, 0], ['planter', -59.4, 48, 0], ['planter', 17.6, 35, 0], ['planter', 35, 35, 0], ['planter', 44, 34.8, 0], ['planter', -27, 47.6, 0], ['planter', -20.4, 47.6, 0],
+  ['planter', -30, 28.4, 0], ['planter', -22, 28.4, 0], ['planter', -14, 28.4, 0], ['planter', 104, 27.4, 0], ['planter', 120, 27.4, 0], ['planter', 12.8, -14.6, TURN], ['planter', 18, 9.4, 0],
+  ['drying', 27, -20, TURN], ['drying', 33, 4, TURN], ['drying', -24, 60.5, 0], ['drying', -20, 61.6, 0], ['drying', -57, 57, TURN], ['tub', -92, -46, 0], ['tub', -56.6, -74, 0], ['tub', -9.8, 23.4, 0], ['tub', 95.4, 196.6, 0],
+];
+
+/** Houses, hall, bridges, poles and lamps, and everything that stands about in the streets. */
+function town(map, mods) {
+  const t = map.terrain, { y } = HALL, taken = [...Object.values(PEOPLE), BUS_STOP, ...STREET.map(([, x, z]) => ({ x, z }))];
+  const free = (x, z, r = 1.4) => taken.every((p) => Math.hypot(p.x - x, p.z - z) > r) && LOTS.every((l) => l.hw * l.hd > 260 || outside(l, x, z) > 0.2) && GRADED.every(([line, w]) => line === ROAD || near(line, x, z).d > w + 0.6);
+  mods.placeBuildings?.(map);
+  for (const yard of [HALL.west, HALL.east]) { // low fences, open towards the middle
+    const s = Math.sign(yard.x - HALL.x), z0 = yard.z - yard.d / 2, z1 = yard.z + yard.d / 2;
+    for (let i = 0; i < 4; i++) { const x = yard.x + s * (yard.w / 2 - 1.5 - i * 3); put(map, 'town.fence', x, z1, 0, { y }); if (i < 3) put(map, 'town.fence', x, z0, 0, { y }); }
+    for (let i = 0; i < 3; i++) put(map, 'town.fence', yard.x + (s * yard.w) / 2, z0 + 2 + i * 3, TURN, { y });
+  }
+  for (const b of PAVILIONS) put(map, 'town.pavilion', b.x, b.z, { bridge: TURN, square: -TURN / 2, tea: Math.PI + 0.5 }[b.id] ?? 0, { y: b.y });
+  put(map, 'town.busStop', BUS_STOP.x, BUS_STOP.z, BUS_STOP.rotation);
+  put(map, 'town.repeller', SPOTS.repeller.x, SPOTS.repeller.z, 0.3);
+  MARKERS.forEach(([x, z], i) => put(map, 'town.marker', x, z, Math.atan2(x - 10, z - 10), { seed: i }));
+  for (const [name, x, z, rotation, params] of STREET) put(map, `town.${name}`, x, z, rotation, { params, seed: Math.abs(Math.round(x)) % 3 });
+
+  // The old camphor of the square, vegetable plots behind the houses, wheat beside the hall road.
+  const row = (crop, x, z, a) => put(map, 'plant.croprow', x, z, a, { sink: 0.06, params: { crop }, seed: Math.abs(Math.round(x * 3 + z)) % 3, collide: false });
+  map.place('tree.elder', { x: -30, z: 4, scale: 0.62, seed: 2, collide: true, sink: 0.1, params: { leaves: ['#2f7048', '#64a848', '#b4d95e'] } });
+  for (const [x0, z0, nx, nz, crop] of [[-42, 60.6, 3, 4, 'cabbage'], [-78, 21, 3, 3, 'leek'], [34, -21, 2, 5, 'cabbage'], [21, 17, 3, 3, 'leek'], [88, 46, 11, 13, 'wheat'], [36, 48, 8, 9, 'wheat'], [-14, 50, 2, 6, 'cabbage']]) {
+    for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) { const x = x0 + i * 3.1, z = z0 + j * 1.15; if (free(x, z, 1.8) && near(ROAD, x, z).d > 7 && near(TEA_ROAD, x, z).d > 4.5) row(crop, x, z, 0); }
+  }
+
+  // Poles on the south side of the road, lamps on the north side, lanterns in the lane and round the square.
+  const poles = [], bridge = (x, z) => Math.hypot(x - ROAD_BRIDGE.x, z - ROAD_BRIDGE.z) < 13;
+  walk(ROAD, 28, 5.6, (x, z, a) => { if (!bridge(x, z) && Math.abs(x) < 215) poles.push({ x, z, y: t.heightAt(x, z), rotation: a }); }, 20);
+  for (const [i, p] of poles.entries()) {
+    const door = () => BUILDINGS.some((b) => Math.abs(b.x - p.x) < b.w / 2 + 0.6 && Math.abs(b.z - p.z) < 14);
+    for (let k = 0; k < 14 && (door() || !free(p.x, p.z, 1.6)); k++) p.x += 1.2;
+    p.y = t.heightAt(p.x, p.z);
+    put(map, 'town.pole', p.x, p.z, p.rotation, { y: p.y, params: { transformer: +(i % 4 === 2), box: i % 2, note: +(i % 3 === 1) } });
+  }
+  walk(ROAD, 28, -5, (x, z, a) => { if (inTown(x, z) && !bridge(x, z) && free(x, z)) put(map, 'town.lamp', x, z, a - TURN); }, 6);
+  const lantern = { params: { kind: 'lane' } };
+  walk(OLD_LANE, 17, 2.6, (x, z) => { if (free(x, z)) put(map, 'town.lamp', x, z, 0, lantern); }, 14);
+  for (const [x, z] of [[-37.5, -3.5], [-2.5, -3.5], [-37.5, 27.5], [-49, -66], [-60, -74], [-104, -184], [-84, -196], [96, 27], [128, 25]]) put(map, 'town.lamp', x, z, 0, lantern);
+
+  // The stream is walled where the town is near (the bank behind is filled up in sculpt).
+  for (let i = 1; i < map.stream.length; i++) {
+    const [ax, az, ah] = map.stream[i - 1], [bx, bz, bh] = map.stream[i], x = (ax + bx) / 2, z = (az + bz) / 2, l = Math.hypot(bx - ax, bz - az), dx = (bx - ax) / l, dz = (bz - az) / l;
+    if (!walled(x, z) || bridge(x, z) || Math.hypot(x - BRIDGE.x, z - BRIDGE.z) < 4) continue;
+    put(map, 'town.wall', x + dz * WALL, z - dx * WALL, Math.atan2(-dz, dx) + Math.PI, { y: (ah + bh) / 2 + QUAY, params: { length: 4.5, height: 0.3, depth: 3 } });
+  }
+  return poles;
+}
+
+/** Rows of tea along the contour lines: lines of even distance, traced over the hill from one another. */
+function teaRows(map) {
+  const name = hasAsset('town.tealeaf') ? 'town.tealeaf' : 'bush.hedge', L = 3, GAP = 2.3, t = map.terrain, nz = new Noise(31), grid = new Map(), r = rng('tea');
+  const key = (x, z) => Math.floor(x / GAP) * 4096 + Math.floor(z / GAP);
+  const clear = (x, z, gap, self) => {
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of grid.get(key(x + i * GAP, z + j * GAP)) ?? []) if (p[2] !== self && Math.hypot(p[0] - x, p[1] - z) < gap) return false;
+    return true;
+  };
+  const ok = (x, z) => {
+    if (regionAt(x, z)?.id !== 'tea' || t.slopeAt(x, z) > 32 || nz.fbm(x / 34, z / 34, 2, { octaves: 2 }) < -0.22) return false;
+    if (map.scatterer.clearings.some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 0.9)) return false;
+    return !GRADED.some(([line, w]) => near(line, x, z).d < w + 0.7) && !LOTS.some((l) => outside(l, x, z) < 2);
+  };
+  const along = (x, z) => { const n = t.normalAt(x, z), l = Math.hypot(n.x, n.z) || 1; return [n.z / l, -n.x / l]; };
+  let id = 0;
+  const seeds = [[52, 172]];
+  for (let i = 0; i < 260; i++) seeds.push([r.range(-10, 130), r.range(100, 226)]);
+  while (seeds.length) {
+    const [sx, sz] = seeds.shift();
+    if (!ok(sx, sz) || !clear(sx, sz, GAP * 0.98, -1)) continue;
+    id++;
+    for (const dir of [1, -1]) {
+      let x = sx, z = sz, [ux, uz] = along(x, z);
+      ux *= dir; uz *= dir;
+      for (let n = 0; n < 14; n++) {
+        let [vx, vz] = along(x, z);
+        if (vx * ux + vz * uz < 0) { vx = -vx; vz = -vz; }
+        const nx = x + vx * L * 0.96, nz2 = z + vz * L * 0.96, mx = (x + nx) / 2, mz = (z + nz2) / 2;
+        if (vx * ux + vz * uz < 0.8 || !ok(mx, mz) || !ok(nx, nz2) || !clear(mx, mz, GAP * 0.86, id) || !clear(nx, nz2, GAP * 0.86, id)) break;
+        const rise = Math.atan2(t.heightAt(nx, nz2) - t.heightAt(x, z), L);
+        map.place(name, { x: mx, z: mz, rotation: Math.atan2(-vz, vx), sink: 0.12 + Math.abs(rise) * 0.8, seed: r.int(1, 3), collide: false, tint: r.range(0.92, 1.08), ...(name === 'bush.hedge' ? { scale: 1.3 } : {}) });
+        t.paint('grass', { x: mx, z: mz, radius: 2, falloff: 0.5 }, -0.85);
+        for (const p of [[x, z, id], [mx, mz, id], [nx, nz2, id]]) { const k = key(p[0], p[1]); grid.has(k) ? grid.get(k).push(p) : grid.set(k, [p]); }
+        for (const s of [1, -1]) seeds.push([mx - vz * GAP * s, mz + vx * GAP * s]);
+        x = nx; z = nz2; ux = vx; uz = vz;
+      }
+    }
+  }
+}
+
 /** Steps, fords, tunnels, the sluice: things of the ground itself. */
 function stonework(map) {
   const t = map.terrain, r = rng('stonework');
-  walk(STEPS, 0.56, 0, (x, z, a) => map.place('stone.tread', { x, z, rotation: a + r.range(-0.05, 0.05), seed: r.int(1, 4), collide: false, tint: r.range(0.94, 1.05) }));
+  walk(STEPS, 0.5, 0, (x, z, a) => put(map, 'town.step', x, z, a + r.range(-0.04, 0.04), { y: t.heightAt(x, z) - 0.03, seed: r.int(1, 4), tint: r.range(0.94, 1.05) }));
   const terrace = { x: -95, z: -188 };
   for (let i = -3; i <= 2; i++) for (let j = 0; j < 3; j++) {
     if (Math.abs(i + 0.5) > 2 && j === 0) continue;
@@ -406,31 +570,38 @@ function stonework(map) {
   }
   for (const [x, z, a] of FORDS) map.place('stone.stepping', { x, z, y: map.waterLevelAt(x, z) + 0.02, rotation: a, seed: 2, scale: 1.15, params: { length: 7, count: 7, size: 0.52, top: '#cfc6b2', base: '#8d8675' } });
   for (const [end, next] of [[ROAD[0], ROAD[1]], [ROAD[ROAD.length - 1], ROAD[ROAD.length - 2]]]) {
+    t.paint('grass', { x: end[0], z: end[1], radius: 9, falloff: 0.3 }, -1);
     map.place('gate.tunnel', { x: end[0], z: end[1], y: end[2], rotation: Math.atan2(next[0] - end[0], next[1] - end[1]) });
   }
   const [a, b] = [RIVER[1], RIVER[2]];
   map.place('gate.weir', { x: a[0] + 0.8, z: a[1] - 1.6, y: 33, rotation: Math.atan2(b[0] - a[0], b[1] - a[1]) });
+  // The lookout: a flat rock with a bench.
+  map.place('rock.slab', { x: SPOTS.lookout.x + 5.4, z: SPOTS.lookout.z + 4.2, scale: 1.6, seed: 2, sink: 0.2, params: STONE });
+  put(map, 'town.bench', SPOTS.lookout.x + 1.6, SPOTS.lookout.z + 3, 0.9);
   // Stone eggs: the nest in the quarry and three that rolled away.
   const { x, z } = SPOTS.eggs;
-  for (const [dx, dz, k, seed] of [[6, -2, 1.7, 1], [7.4, 0.6, 1.25, 2], [5.4, 1.4, 1.1, 3], [8.2, -2.6, 1.0, 2], [4.3, -3.4, 0.8, 1], [6.4, 3.4, 0.7, 3], [-7, 9, 0.9, 2], [-15, -9, 0.7, 1], [-1, -15, 0.8, 3]]) {
+  for (const [dx, dz, k, seed] of [[6, -2, 1.7, 1], [7.4, 0.6, 1.25, 2], [5.4, 1.4, 1.1, 3], [8.2, -2.6, 1.0, 2], [4.3, -3.4, 0.8, 1], [6.4, 3.4, 0.7, 3], [-7, 9, 0.9, 2], [-6, -13, 0.7, 1], [-1, -15, 0.8, 3]]) {
     map.place('rock.egg', { x: x + dx, z: z + dz, scale: k, seed, rotation: dx, sink: 0.08 });
   }
 }
 
 /** The faces of the quarry: ochre cliffs on two benches, fallen blocks, a spire that marks it from afar. */
 function quarry(map) {
-  const face = { width: 26, height: 20, depth: 9, base: '#a9713a', top: '#ecc88e', strata: '#8f5f34', grass: '#8fbb4c', grassAmount: 0.12 };
-  for (const [a, r, y, k, seed] of [[1.95, 31, 34, 0.62, 1], [1.45, 32, 34, 0.7, 2], [0.95, 31.5, 34, 0.64, 3], [1.75, 42.5, 43, 0.66, 4], [1.2, 43, 43, 0.7, 1], [0.6, 41, 42, 0.6, 2]]) {
+  const face = { width: 26, height: 20, depth: 9, base: '#c08243', top: '#f0d09a', strata: '#a06c3c', grass: '#8fbb4c', grassAmount: 0.12 };
+  for (const [a, r, y, k, seed] of [[0.62, 26, 38.6, 0.62, 1], [1.24, 25.4, 38.6, 0.68, 2], [1.86, 25.6, 38.6, 0.64, 3], [2.46, 26.4, 38.6, 0.58, 4], [1.0, 36.5, 47.4, 0.6, 3], [1.62, 36.8, 47.4, 0.66, 1], [2.2, 36.5, 47, 0.56, 2]]) {
     map.place('rock.bluff', { x: 198 + Math.sin(a) * r, z: 146 + Math.cos(a) * r, y, scale: k, rotation: a + Math.PI, seed, params: face });
   }
-  for (const [x, z, k, seed] of [[182, 166, 1.5, 1], [212, 124, 1.2, 2], [184, 124, 1.0, 3]]) map.place('rock.spire', { x, z, scale: k, seed, sink: 0.2, rotation: x, params: {} });
+  map.place('gate.derrick', { x: 190, z: 161, rotation: 2.2, sink: 0.05 });
+  for (const [x, z, a, k] of [[195, 163, 0.4, 1], [186, 156.5, 1.9, 0.8], [206, 128, 2.6, 1.1], [172, 158, 0.9, 0.9]]) map.place('rock.cut', { x, z, rotation: a, scale: k, seed: Math.round(x) % 3, sink: 0.05 });
+  for (const [x, z, k, seed] of [[182, 166, 1.5, 1], [212, 124, 1.2, 2], [177, 119, 1.0, 3]]) map.place('rock.spire', { x, z, scale: k, seed, sink: 0.2, rotation: x, params: { base: '#b9834c', top: '#f0d3a2', lichenAmount: 0.05 } });
 }
 
 /** Places that the story fights in: nothing grows there. */
 const FIGHTS = [{ ...SPOTS.firstFight, r: 6 }, { ...SPOTS.firstPact, r: 6 }];
 
 export default async function build(map) {
-  const stream = sculpt(map), t = map.terrain;
+  const stream = sculpt(map), t = map.terrain, mods = await townModules();
+  map.stream = stream;
   // --- ground: trodden earth, bare lots, ochre rubble in the quarry
   for (const line of Object.values(TRAILS)) t.paint('dirt', { points: line, width: 2.3, falloff: 0.6, noise: { scale: 3, amount: 0.35, seed: 5 } }, 0.95);
   t.paint('dirt', { points: STEPS, width: 3.2, falloff: 0.6, noise: { scale: 3, amount: 0.4, seed: 6 } }, 0.8);
@@ -439,17 +610,25 @@ export default async function build(map) {
   t.paint('grass', { rect: [-108, -203, -82, -182.5], falloff: 0.8 }, -1);
   t.paint('dirt', { x: 198, z: 146, radius: 44, falloff: 0.5, noise: { scale: 12, amount: 0.8, seed: 7 } }, 0.85);
 
-  map.colors({ grassA: '#8fc748', grassB: '#5ea33e', grassDry: '#c3cd62', dirt: '#dac598', dirtDark: '#bfa273', sand: '#dccda2', rockA: '#d9c29a', rockB: '#a88a63', forestFloor: '#7da18a' }, { shallow: '#8fd8c8', deep: '#2f86a0' });
+  mods.pave?.(map);
+
+  map.colors({ grassA: '#8fc748', grassB: '#5ea33e', grassDry: '#c3cd62', dirt: '#dac598', dirtDark: '#bfa273', sand: '#dccda2', rockA: '#ecd0a0', rockB: '#cda06a', forestFloor: '#7da18a' }, { shallow: '#8fd8c8', deep: '#2f86a0' });
   map.grass({ height: 0.46, tip: '#d2e67e', patches: { tall: 0.2, dry: 0.4, bloom: 0.3 } });
+  keepFree(map);
   stonework(map);
   quarry(map);
-  plant(map, stream);
-  map.horizon({ layers: 3, distance: [700, 3400], height: [120, 460], roughness: 0.3, mesa: 0, gaps: 0.35, forest: 0.7, haze: [0.02, 0.18], seed: 4 });
+  const poles = town(map, mods);
+  teaRows(map);
+  plant(map);
+  for (const layer of [mods.createRoads, mods.createWires && ((ctx) => mods.createWires(ctx, poles)), mods.createSigns]) if (layer) map.layer(layer);
+  map.horizon({ layers: 3, distance: [520, 3200], height: [105, 440], roughness: 0.3, mesa: 0, gaps: 0.35, forest: 0.7, haze: [0, 0.16], colors: { grass: '#7cb350', forest: '#3f7f58', rock: '#a9b7ba', rockDark: '#8198a6' }, seed: 4 });
   map.environment({
     time: 7.5, shadowFar: 420,
-    look: { fog: { color: '#7fb0e2', density: 0.0016, heightFalloff: 0.005, max: 0.78 }, sky: { zenith: '#4a9be8', horizon: '#d3ecf6' }, clouds: { cover: 0.4, soft: 0.8 } },
+    look: { fog: { color: '#7fb0e2', density: 0.0009, heightFalloff: 0.006, max: 0.7 }, sky: { zenith: '#4a9be8', horizon: '#d3ecf6' }, clouds: { cover: 0.4, soft: 0.8 } },
   });
-  map.atmosphere();
+  map.lightShafts({ area: { x: -74, z: 160, radius: 26 }, count: 12, strength: 0.5, seed: 3 });
+  map.lightShafts({ area: { x: -86, z: -130, radius: 26 }, count: 9, strength: 0.4, seed: 4 });
+  map.atmosphere({ streaks: 0.12 });
   map.sound();
   map.view({ position: [GATE.x, GATE.y + 0.8, GATE.z], target: [20, 10, 0] });
 }

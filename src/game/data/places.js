@@ -11,7 +11,7 @@ export const TEA_ROAD = [[10, 40, 13.2], [13, 62, 13.6], [22, 98, 16], [16, 130,
 export const OLD_LANE = [[10, 40, 13.2], [8, 12, 13.2], [2, -14, 13.1], [-20, -36, 13.4], [-36, -44, 14.2]]; // slabs, 3 m
 export const RIVER = [[200, -174, 33], [196, -164, 33], [194, -160, 27.6], [189, -148, 27.2], [176, -131, 25.6], [140, -104, 20.5], [92, -80, 16], [34, -66, 12.6], [-24, -58, 11.2], [-80, -44, 10], [-116, -10, 9.4], [-131, 46, 8.8], [-128, 104, 8.2], [-148, 164, 7.4], [-168, 206, 6.8]]; // height = water, 8 m wide; the map script lets it fall in steps
 export const LAKES = [{ id: 'reservoir', x: 201, z: -199, radius: 28, level: 33 }, { id: 'pond', x: -178, z: 220, radius: 17, level: 6.8 }]; // both ends of the river
-export const STEPS = [[-95, -182, 58], [-62, -168, 51], [-62, -150, 45], [-122, -140, 40.5], [-124, -122, 37], [-68, -114, 31], [-66, -98, 27], [-112, -88, 22], [-104, -72, 18.5], [-62, -72, 15], [-46, -62, 14.4]]; // stone steps down from the temple, 2.4 m
+export const STEPS = [[-95, -182, 58], [-62, -168, 50.4], [-62, -164.5, 48.9], [-62, -153.5, 48.5], [-64, -149, 47], [-122, -140, 40.5], [-124, -122, 37], [-68, -114, 31], [-66, -98, 27], [-112, -88, 22], [-104, -72, 18.5], [-62, -72, 15], [-46, -62, 14.4]]; // stone steps down from the temple, 2.4 m
 export const TRAILS = {
   bamboo: [[16, 130, 22], [-30, 142, 23], [-74, 146, 21], [-96, 160, 18.5], [-108, 162, 16], [-112, 132, 12], [-112, 96, 11.5], [-114, 58, 12]],
   grove: [[-30, 142, 23], [-22, 170, 27], [-44, 198, 28], [-72, 188, 24], [-84, 168, 20.6]],
@@ -74,7 +74,7 @@ export const SPOTS = {
   firstFight: { x: -62, z: -159 }, firstPact: { x: -92, z: -145 },
   lookout: { x: -136, z: -108 }, // old lookout rock on the pine path
   steppingStones: { x: -140, z: 118 }, teaTop: { x: 92, z: 200 }, eggs: { x: 196, z: 146 }, reservoir: { x: 167, z: -171 },
-  repeller: { x: -86, z: 162 }, bambooClearing: { x: -84, z: 158, radius: 9 }, pond: { x: -160, z: 214 },
+  repeller: { x: -79.5, z: 164.5 }, bambooClearing: { x: -84, z: 158, radius: 9 }, pond: { x: -150, z: 206 },
 };
 
 /** People: where they stand; yaw as rotation. `who` has a model of the same id. */
