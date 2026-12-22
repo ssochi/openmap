@@ -35,7 +35,7 @@ export const ATMOSPHERE_DEFAULTS = {
 };
 
 // Instances per kind: [desktop, phone].
-const DRIFT = { pollen: [260, 110], seed: [70, 34], leaf: [320, 140], firefly: [150, 70] };
+const DRIFT = { pollen: [260, 110], seed: [70, 34], leaf: [320, 140], firefly: [170, 120] };
 const RAIN = [1500, 700];
 const STREAKS = [40, 20];
 const STREAK_SEGMENTS = 30;
@@ -77,7 +77,8 @@ ${AIR_GLSL}
 uniform sampler2D uLeafMap;
 uniform vec3 uCamPos;
 uniform vec4 uAirA; // mist, night, day, rain
-uniform vec2 uWaterY; // sea level (drifting things stay above it), pixels of 1 m at 1 m distance
+uniform float uSeaY; // drifting things stay above it
+uniform vec2 uDrift; // metres the wind has blown so far
 attribute vec4 aPos;  // drift: unit seeds; anchored: world position, random
 attribute vec4 aData; // kind, size, two kind-specific numbers
 varying vec2 vUv;
@@ -100,17 +101,17 @@ void main() {
   if (kind < 4.5) {
     // ---- drifting in a box around the camera
     float box = kind < 0.5 ? 30.0 : kind < 1.5 ? 34.0 : kind < 2.5 ? 34.0 : kind < 3.5 ? 40.0 : 24.0;
-    vec3 vel = kind < 0.5 ? wind * 0.35 : kind < 1.5 ? wind * 1.15 : kind < 2.5 ? wind * 0.9 : kind < 3.5 ? vec3(0.0) : wind * 2.6;
+    float blown = kind < 0.5 ? 0.35 : kind < 1.5 ? 1.15 : kind < 2.5 ? 0.9 : kind < 3.5 ? 0.0 : 2.6;
     float top = kind < 0.5 ? 5.0 : kind < 1.5 ? 4.2 : kind < 2.5 ? 7.5 : kind < 3.5 ? 2.2 : 13.0;
     float fall = kind < 0.5 ? 0.02 : kind < 1.5 ? 0.07 : kind < 2.5 ? 0.85 + 0.5 * rnd : kind < 3.5 ? 0.0 : 17.0;
-    p.xz = aPos.xz * box + vel.xz * uTime;
+    p.xz = aPos.xz * box + uDrift * blown;
     float t = uTime + rnd * 71.0;
     float sway = kind < 0.5 ? 0.3 : kind < 1.5 ? 0.55 : kind < 2.5 ? 0.65 : kind < 3.5 ? 1.1 : 0.0;
     p.xz += vec2(sin(t * 0.9 + rnd * 40.0), cos(t * 0.73 + rnd * 23.0)) * sway;
     vec2 c = uCamPos.xz - box * 0.5;
     p.xz = c + mod(p.xz - c, box);
     float h01 = fract(aPos.y - fall * uTime / top);
-    float ground = max(airGround(p.xz), uWaterY.x);
+    float ground = max(airGround(p.xz), uSeaY);
     vec2 e = abs(p.xz - uCamPos.xz) / (box * 0.5);
     a = (1.0 - smoothstep(0.72, 1.0, max(e.x, e.y))) * smoothstep(0.0, 0.05, h01) * (1.0 - smoothstep(0.93, 1.0, h01));
     if (kind < 3.5) p.y = ground + 0.15 + h01 * top;
@@ -133,7 +134,7 @@ void main() {
     } else if (kind < 2.5) {
       // Leaves: only under and downwind of trees (uLeafMap: colour, density), tumbling as they fall.
       vec4 leaf = textureLod(uLeafMap, (p.xz - wind.xz * 2.0) / uTerrainSize + 0.5, 0.0);
-      a *= step(rnd * 0.8 + 0.03, leaf.a * 1.5) * smoothstep(0.5, 1.4, dist);
+      a *= step(rnd * 0.8 + 0.03, leaf.a * 1.5) * smoothstep(1.3, 3.0, dist);
       float sp = t * (1.6 + rnd * 1.8), yaw = rnd * 40.0 + t * 0.7;
       vec3 ax = vec3(cos(yaw), sin(sp) * 0.7, sin(yaw));
       vec3 ay = normalize(cross(ax, vec3(sin(sp * 0.7) * 0.6, 1.0, cos(sp * 0.9) * 0.6)));
@@ -144,16 +145,16 @@ void main() {
       vTint = leaf.rgb * (0.82 + 0.4 * fract(rnd * 7.3)) * lit;
     } else if (kind < 3.5) {
       // Fireflies: small swarms, slow loops, each with its own pulse.
-      float swarm = smoothstep(0.42, 0.56, textureLod(uCloudField, p.xz * 0.0021 + 0.17, 0.0).r);
+      float swarm = smoothstep(0.4, 0.52, textureLod(uCloudField, p.xz * 0.0021 + 0.17, 0.0).r);
       p += vec3(sin(t * 0.61 + rnd * 9.0), sin(t * 0.9 + rnd * 31.0) * 0.35, cos(t * 0.53 + rnd * 17.0)) * 0.9;
       float pulse = smoothstep(0.1, 0.9, sin(t * (1.1 + rnd) + rnd * 60.0) * 0.5 + 0.5);
-      a *= uAirA.y * swarm * (0.12 + 0.88 * pulse) * (1.0 - uAirA.w);
+      a *= uAirA.y * swarm * (0.12 + 0.88 * pulse) * (1.0 - uAirA.w) * smoothstep(1.5, 5.0, dist);
       p += (camR * q.x + camU * q.y) * size;
     } else {
       // Rain: long thin drops along their path.
-      vec3 dir = normalize(vec3(vel.x, -fall, vel.z));
+      vec3 dir = normalize(vec3(wind.x * blown, -fall, wind.z * blown));
       vec3 side = normalize(cross(dir, v));
-      a *= uAirA.w * smoothstep(0.8, 2.5, dist);
+      a *= uAirA.w * smoothstep(1.5, 6.0, dist);
       p += side * (q.x * (size + dist * 0.0007)) + dir * (q.y * 0.5);
     }
   } else if (kind < 5.5) {
@@ -273,6 +274,9 @@ void main() {
   } else if (kind < 3.5) {
     float core = exp(-r * r * 22.0) + 0.28 * exp(-r * r * 4.5) * (1.0 - smoothstep(0.7, 1.0, r));
     col = mix(vec3(0.95, 1.0, 0.35), vec3(1.0, 0.85, 0.3), fract(vCard.z * 5.0)) * 1.7;
+#ifdef OM_GRADE_FOLD
+    col *= 0.45; // straight onto the canvas: brighter would clip to white
+#endif
     a *= core;
     glow = 1.0;
   } else if (kind < 4.5) {
@@ -291,7 +295,7 @@ void main() {
     // Spray: a rounded puff that breaks up as it thins, bluish below, white on top.
     float n = airNoise(vUv * 0.016 + vCard.z * 7.0 + vCard.w * 0.012), n2 = airNoise(vUv * 0.041 + vCard.z * 3.0);
     float body = 1.0 - smoothstep(0.42, 0.72, r + (n - 0.5) * 1.5 + (n2 - 0.5) * 0.7 + vCard.w * 0.25);
-    a *= body * 0.62;
+    a *= body * 0.62 * (1.0 - smoothstep(0.7, 0.98, r)) * smoothstep(-0.1, 0.9, vWorld.y - airGround(vWorld.xz));
     col = light * mix(vec3(0.62, 0.76, 0.86), vec3(0.98), smoothstep(-0.7, 0.5, vUv.y + (n2 - 0.5) * 1.2));
   } else if (kind < 7.5) {
     a *= 1.0 - smoothstep(0.5, 1.0, r);
@@ -326,10 +330,10 @@ void main() {
     glow = 1.0;
   } else {
     // Churned water at the foot of a fall: patches of foam torn apart and carried downstream (+y).
-    float n = airNoise(vUv * vec2(0.034, 0.026) + vec2(vCard.z, -uTime * 0.011));
-    float n2 = airNoise(vUv.yx * vec2(0.06, 0.075) - vec2(uTime * 0.019, vCard.z));
+    float n = airNoise(vUv * vec2(0.085, 0.055) + vec2(vCard.z, -uTime * 0.022));
+    float n2 = airNoise(vUv.yx * vec2(0.13, 0.17) - vec2(uTime * 0.04, vCard.z));
     float d = length(vUv * vec2(0.95, 1.0) - vec2(0.0, -0.35));
-    float foam = smoothstep(0.47, 0.53, (n * 0.6 + n2 * 0.4) + 0.32 - d * 0.42);
+    float foam = smoothstep(0.47, 0.53, (n * 0.6 + n2 * 0.4) + 0.2 - d * 0.34);
     a *= foam * 0.85 * (1.0 - smoothstep(0.85, 1.0, r));
     col = light * mix(0.86, 1.0, n2);
   }
@@ -350,7 +354,7 @@ ${SCENE_GLSL}
 ${AIR_GLSL}
 uniform vec3 uCamPos;
 uniform vec4 uAirA;
-uniform vec2 uWaterY;
+uniform float uSeaY;
 attribute vec4 aPos; // unit seeds
 varying vec3 vStreak; // across -1..1, along 0..1, opacity
 varying vec3 vWorld;
@@ -359,10 +363,12 @@ vec3 path(float u, vec2 start, float len, vec4 s) {
   vec2 side = vec2(-uWindDir.y, uWindDir.x);
   float along = u * len;
   float g = airGust(start + uWindDir * along);
-  float bend = sin(u * 5.2 + s.x * 6.28 + uTime * 0.5) * (0.9 + 1.3 * s.y) + sin(u * 11.0 + s.z * 6.28) * 0.35 * (0.4 + g);
+  float bend = sin(u * 8.0 + s.x * 6.28 + uTime * 0.5) * (1.1 + 1.3 * s.y) + sin(u * 15.0 + s.z * 6.28) * 0.3 * (0.4 + g);
   vec2 xz = start + uWindDir * along + side * bend;
-  float ground = 0.5 * (max(airGround(xz), uWaterY.x) + max(airGround(xz + uWindDir * 6.0), uWaterY.x));
-  float y = ground + 1.3 + s.w * s.w * 7.0 + sin(u * 6.6 + s.y * 6.28) * (0.5 + 0.7 * s.z) + g * 0.35;
+  // A wide mean of the ground: the line must not copy its steps.
+  float ground = 0.0;
+  for (int i = -2; i <= 2; i++) ground += max(airGround(xz + uWindDir * (float(i) * 4.0)), uSeaY) * 0.2;
+  float y = ground + 1.0 + s.w * s.w * 3.4 + sin(u * 9.0 + s.y * 6.28) * (0.55 + 0.7 * s.z) + g * 0.35;
   return vec3(xz.x, y, xz.y);
 }
 void main() {
@@ -384,8 +390,11 @@ void main() {
   float dist = length(v);
   vec3 side = normalize(cross(p2 - p, v));
   float taper = sin(3.14159 * pow(u, 1.35));
-  float w = (0.022 + 0.018 * s.w + dist * 0.0016) * taper;
-  float a = step(t, 1.0) * step(airHash(n * 1.7 + aPos.z * 19.0), 0.35 + 0.35 * blow) * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.8, 1.0, t));
+  float w = (0.018 + 0.014 * s.w + dist * 0.0014) * (0.4 + 0.6 * taper); // the ends fade; thinner than a pixel they would break into dashes
+  float a = step(t, 1.0) * step(airHash(n * 1.7 + aPos.z * 19.0), 0.3 + 0.32 * blow) * smoothstep(0.0, 0.15, t) * (1.0 - smoothstep(0.8, 1.0, t));
+  // Wind lines belong to open ground: none runs up a cliff.
+  float g0 = airGround(start), g1 = airGround(start + uWindDir * len * 0.33), g2 = airGround(start + uWindDir * len * 0.67), g3 = airGround(start + uWindDir * len);
+  a *= 1.0 - smoothstep(0.3, 0.6, max(abs(g1 - g0), max(abs(g2 - g1), abs(g3 - g2))) / (len * 0.33));
   // One that runs straight at the eye would be a hard line: only those that cross the view are shown.
   float across = length(cross(normalize(p2 - p), v / dist));
   a *= smoothstep(5.0, 13.0, dist) * smoothstep(0.25, 0.65, across) * (1.0 - smoothstep(45.0, 70.0, dist)) * (0.85 * uAirA.z + 0.2) * min(1.0, 0.5 + 0.5 * blow);
@@ -412,7 +421,7 @@ void main() {
 
 /**
  * Waterfalls of a river: stretches where the surface drops steeply. Returns
- * [{ x, z, y (foot), top, drop, width, dx, dz (unit flow direction), headX, headZ }], highest first.
+ * [{ x, z, y (foot), top, drop, width, pool (level water below, m), dx, dz (unit flow direction), headX, headZ }], highest first.
  */
 export function findFalls(samples, { slope = 0.55, minDrop = 1.6 } = {}) {
   const out = [];
@@ -431,17 +440,23 @@ export function findFalls(samples, { slope = 0.55, minDrop = 1.6 } = {}) {
     while (foot + 1 < samples.length && foot < end + 8 && (samples[foot].y - samples[foot + 1].y) / Math.max(1e-6, Math.hypot(samples[foot + 1].x - samples[foot].x, samples[foot + 1].z - samples[foot].z)) > 0.1) foot++;
     end = foot;
     const a = samples[from], b = samples[end];
+    // Level water below the foot, in metres: foam only lies flat there.
+    let pool = 0;
+    for (let k = end + 1; k < samples.length && b.y - samples[k].y < 0.12 && pool < b.half * 3; k++) pool = Math.hypot(samples[k].x - b.x, samples[k].z - b.z);
     const drop = a.y - b.y;
-    if (drop >= minDrop) out.push({ x: b.x, z: b.z, y: b.y, top: a.y, drop, width: b.half * 1.5, dx: b.dx, dz: b.dz, headX: a.x, headZ: a.z });
+    if (drop >= minDrop) out.push({ x: b.x, z: b.z, y: b.y, top: a.y, drop, width: b.half * 1.5, pool, dx: b.dx, dz: b.dz, headX: a.x, headZ: a.z });
     i = end;
   }
   return out.sort((p, q) => q.drop - p.drop);
 }
 
 const _v = new Vector3();
-/** Where the outline of an instance crosses the height `level`: { x, z, radius } or null (all under or above). */
-export function waterlineOf(inst, level) {
-  const parts = assetParts(inst.name, { seed: inst.variant, ...inst.params }, assetInfo(inst.name).lod === false ? 0 : 1);
+/**
+ * Where the outline of an instance crosses the height `level`: { x, z, radius } or null (all under or above).
+ * `seed`: the geometry variant drawn for it.
+ */
+export function waterlineOf(inst, level, seed = inst.variant) {
+  const parts = assetParts(inst.name, { seed, ...inst.params });
   const local = (level - inst.y) / inst.scale;
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, top = -Infinity, low = Infinity;
   for (const { geometry } of parts) {
@@ -467,14 +482,25 @@ export function waterlineOf(inst, level) {
 }
 
 /** Rocks and logs that stand in the water: [{ x, z, y, radius, fx, fz (flow, m/s; 0 on still water) }]. */
-export function waterStones(map, { limit = 600 } = {}) {
+export function waterStones(map, { limit = 600, mobile = false } = {}) {
   const rivers = map.waters.filter((w) => w.samples);
   const out = [];
-  for (const inst of map.scatterer.instances) {
-    if (!inst.name.startsWith('rock.')) continue;
+  // Phones draw two geometry variants per kind (variantLimit in scatterBatches.js): measure those, build no others.
+  const variants = new Map(), keyOf = (inst) => `${inst.name}|${JSON.stringify(inst.params ?? null)}`;
+  const rocks = map.scatterer.instances.filter((inst) => inst.name.startsWith('rock.'));
+  if (mobile) {
+    for (const inst of rocks) {
+      const key = keyOf(inst), seeds = variants.get(key);
+      if (!seeds) variants.set(key, [inst.variant]);
+      else if (!seeds.includes(inst.variant)) seeds.push(inst.variant);
+    }
+    for (const seeds of variants.values()) seeds.sort((x, y) => x - y);
+  }
+  for (const inst of rocks) {
     const level = map.waterLevelAt(inst.x, inst.z);
     if (level === -Infinity) continue;
-    const line = waterlineOf(inst, level);
+    const seeds = variants.get(keyOf(inst));
+    const line = waterlineOf(inst, level, seeds ? seeds[seeds.indexOf(inst.variant) % 2] : inst.variant);
     if (!line || line.radius < 0.12 || line.radius > 9) continue;
     let fx = 0, fz = 0;
     for (const w of rivers) {
@@ -689,7 +715,8 @@ export function createAtmosphere({ map, terrain, env = null, mobile = false }, o
     uLeafMap: { value: leafTexture },
     uCamPos: { value: new Vector3() },
     uAirA: { value: new Vector4(0, 0, 1, 0) },
-    uWaterY: { value: new Vector2(sea ? sea.level : -1e4, 600) },
+    uSeaY: { value: sea ? sea.level : -1e4 },
+    uDrift: { value: new Vector2() },
   };
   const cards = new ShaderMaterial({ vertexShader: defineBlock() + CARD_VERT, fragmentShader: defineBlock() + CARD_FRAG, uniforms, ...BLEND });
   const add = (geometry, name, material = cards) => {
@@ -704,7 +731,7 @@ export function createAtmosphere({ map, terrain, env = null, mobile = false }, o
 
   // ---- drift: kinds are shuffled together, so a shorter draw thins all of them alike
   const amount = { pollen: has('motes') ? 0 : o.pollen, seed: o.seeds, leaf: leaf.count && !has('leaves') ? o.leaves : 0, firefly: has('fireflies') ? 0 : o.fireflies };
-  const sizes = { pollen: [0.018, 0.034], seed: [0.09, 0.14], leaf: [0.085, 0.15], firefly: [0.16, 0.26] };
+  const sizes = { pollen: [0.018, 0.034], seed: [0.09, 0.14], leaf: [0.085, 0.15], firefly: [0.18, 0.3] };
   const list = [];
   for (const [kind, counts] of Object.entries(DRIFT)) {
     const n = Math.round(counts[tier] * amount[kind]);
@@ -743,20 +770,21 @@ export function createAtmosphere({ map, terrain, env = null, mobile = false }, o
       const n = Math.round(clamp(f.width * 1.6 + f.drop * 0.5, 8, mobile ? 22 : 36));
       for (let i = 0; i < n; i++) {
         const u = ((i + r()) / n - 0.5) * f.width, a = r.range(-0.7, 0.7), c = Math.cos(a), s = Math.sin(a), k = reach * r.range(0.6, 1.3);
-        push('spray', f.x + sx * u - f.dx * 1.6, f.y + 0.25, f.z + sz * u - f.dz * 1.6, reach * r.range(0.5, 0.95), (f.dx * c - f.dz * s) * k, (f.dz * c + f.dx * s) * k);
+        push('spray', f.x + sx * u - f.dx * 1.6, f.y + 0.25, f.z + sz * u - f.dz * 1.6, reach * r.range(0.42, 0.82), (f.dx * c - f.dz * s) * k, (f.dz * c + f.dx * s) * k);
       }
       for (let i = 0; i < n; i++) {
         const u = (r() - 0.5) * f.width, a = r.range(-1, 1), c = Math.cos(a), s = Math.sin(a), k = reach * r.range(0.7, 1.4);
         push('drop', f.x + sx * u - f.dx * 0.3, f.y + 0.05, f.z + sz * u - f.dz * 0.3, r.range(0.03, 0.065), (f.dx * c - f.dz * s) * k, (f.dz * c + f.dx * s) * k);
       }
-      push('churn', f.x + f.dx * f.width * 0.3, f.y + 0.05, f.z + f.dz * f.width * 0.3, f.width * 0.8, f.dx, f.dz);
+      const churn = Math.min(f.width * 0.75, (f.pool ?? Infinity) * 0.6);
+      if (churn > f.width * 0.3) push('churn', f.x + f.dx * churn * 0.7, f.y + 0.05, f.z + f.dz * churn * 0.7, churn, f.dx, f.dz);
       // A standing veil in front of a high fall, at every hour.
       if (f.drop > 5) for (let i = 0; i < 3; i++) {
         push('mist', f.x + f.dx * (2 + i * 3) + sx * r.range(-3, 3), f.y, f.z + f.dz * (2 + i * 3) + sz * r.range(-3, 3), f.width * 1.1 + 3, clamp(f.drop * 0.3, 2.5, 9), 0.42 * Math.min(1, o.spray));
       }
     }
   }
-  if (o.foam > 0) for (const s of waterStones(map)) push('wake', s.x, s.y + 0.035, s.z, s.radius, s.fx, s.fz);
+  if (o.foam > 0) for (const s of waterStones(map, { mobile })) push('wake', s.x, s.y + 0.035, s.z, s.radius, s.fx, s.fz);
   if (o.mist > 0) for (const m of mistSpots(map, { seed: o.seed })) push('mist', m.x, m.y, m.z, m.width, m.height, 0);
   const area = map.waters.reduce((s, w) => s + (w.kind === 'river' ? 0 : w.area), 0);
   if (o.rings > 0) for (const p of waterSpots(map, { count: Math.round(clamp(area * 0.02, 0, 1500) * o.rings), reach: 26, seed: o.seed })) push('ring', p.x, p.y + 0.03, p.z, r.range(0.55, 1.15));
@@ -767,7 +795,7 @@ export function createAtmosphere({ map, terrain, env = null, mobile = false }, o
   }));
   let anchored = null;
   if (kinds.length) anchored = add(quads(kinds.reduce((s, k) => s + k.cap, 0), true), 'anchored');
-  let detail = 1;
+  let detail = 1, clock = null;
   const last = new Vector3(Infinity, 0, 0);
   /** Copies the nearest cards of every kind into the draw buffer (no allocation). */
   const refill = (x, z) => {
@@ -825,6 +853,10 @@ export function createAtmosphere({ map, terrain, env = null, mobile = false }, o
     update(camera) {
       const p = camera.position, u = uniforms.uAirA.value;
       uniforms.uCamPos.value.copy(p);
+      // The way of the wind adds up, so a change of its strength never makes the air jump.
+      const now = sceneUniforms.uTime.value, dir = sceneUniforms.uWindDir.value;
+      uniforms.uDrift.value.addScaledVector(dir, sceneUniforms.uWindStrength.value * (clock === null ? now : now - clock));
+      clock = now;
       sceneAir(env, state);
       u.x = state.mist * o.mist; u.y = state.night; u.z = state.day; u.w = state.rain;
       if (rain) rain.visible = state.rain > 0.02;

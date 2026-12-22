@@ -31,6 +31,9 @@ test('falls are found where the river drops: foot, height and direction', () => 
   assert.ok(f.drop > 14 && f.top > f.y);
   assert.ok(f.dz > 0.9 && Math.abs(f.dx) < 0.3, 'it runs south');
   assert.ok(Math.abs(f.y - world.waterLevelAt(f.x, f.z)) < 1.5, 'the foot lies at the lower water');
+  assert.ok(f.pool > 1, 'level water for the foam to lie on');
+  const steps = findFalls([[0, 20], [1, 12], [2, 4], [3, 3.6], [4, 3.2], [5, 2.8], [6, 2.4]].map(([x, y]) => ({ x, z: 0, y, dx: 1, dz: 0, half: 3 })));
+  assert.ok(steps[0].pool < 0.5, 'none on a slope');
   const flat = Array.from({ length: 30 }, (_, i) => ({ x: i, z: 0, y: 5 - i * 0.05, dx: 1, dz: 0, half: 3 }));
   assert.deepEqual(findFalls(flat), []);
 });
@@ -153,4 +156,18 @@ test('shaders use the shared scene state', () => {
     assert.match(m.material.fragmentShader, /colorspace_fragment/);
     assert.equal(m.material.depthWrite, false);
   }
+});
+
+test('a change of the wind never makes drifting things jump', () => {
+  const layer = createAtmosphere(ctxOf(world)), cam = camera(0, 10, 10), d = layer.object.children[0].material.uniforms.uDrift.value;
+  const before = [sceneUniforms.uTime.value, sceneUniforms.uWindStrength.value];
+  sceneUniforms.uTime.value = 1000;
+  sceneUniforms.uWindStrength.value = 1;
+  layer.update(cam, 0.016);
+  assert.ok(Math.abs(d.length() - 1000) < 1e-6);
+  sceneUniforms.uWindStrength.value = 3;
+  sceneUniforms.uTime.value = 1000.1;
+  layer.update(cam, 0.1);
+  assert.ok(Math.abs(d.length() - 1000.3) < 1e-6);
+  [sceneUniforms.uTime.value, sceneUniforms.uWindStrength.value] = before;
 });
