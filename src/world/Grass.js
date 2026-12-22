@@ -956,6 +956,7 @@ export class Grass {
 
   /** Frees a tile's GPU buffers (the shared blade template stays). */
   _release(tile) {
+    if (!tile.mesh) return; // given back already
     const geo = tile.mesh.geometry;
     geo.deleteAttribute('position');
     geo.index = null;

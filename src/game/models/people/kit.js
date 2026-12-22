@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { TAU, clamp, color, lerp, smoothstep } from '../../../modeler/math.js';
 
-export { clamp, lerp, smoothstep, TAU };
+export { clamp, color, lerp, smoothstep, TAU };
 export const mix = (a, b, t) => color(a).clone().lerp(color(b), clamp(t));
 /** Colour darkened (k < 1) or lightened (k > 1, towards a warm white). */
 export const tone = (c, k) => (k <= 1 ? color(c).clone().multiplyScalar(k) : color(c).clone().lerp(color('#fff6e4'), k - 1));
@@ -152,6 +152,25 @@ export function strand(points, width, thick, out, paint, { sides = 6, caps = [tr
       return vert(p.clone().addScaledVector(o, Math.cos(a) * h).addScaledVector(side, Math.sin(a) * w), typeof paint === 'function' ? paint(t, 0.5 - 0.5 * Math.cos(a)) : paint);
     });
   }), { caps });
+}
+
+/**
+ * A ribbon of cloth along points: flat on both sides, with an edge that catches the light. width(t) = half of it;
+ * out: (point, t) => side it shows;  paint(t, q): q = 0 in front, 1 behind;  slant: how far its end is cut at an angle, in widths.
+ */
+export function tape(points, width, out, paint, { thick = 0.003, slant = 0 } = {}) {
+  const P = points.map((p) => (p.isVector3 ? p : new Vector3(...p))), n = P.length, dir = new Vector3();
+  return skin(P.map((p, i) => {
+    const t = i / (n - 1), o = Array.isArray(out) ? new Vector3(...out) : new Vector3().copy(out(p, t)), w = width(t);
+    dir.subVectors(P[Math.min(i + 1, n - 1)], P[Math.max(i - 1, 0)]).normalize();
+    o.addScaledVector(dir, -o.dot(dir)).normalize();
+    const side = new Vector3().crossVectors(dir, o);
+    return [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([f, k]) => {
+      const v = vert(p.clone().addScaledVector(o, f * thick).addScaledVector(side, k * w).addScaledVector(dir, i === n - 1 ? k * slant * w : 0), paint(t, f > 0 ? 0 : 1));
+      v.n = o.clone().multiplyScalar(f).addScaledVector(side, 0.3 * k).normalize();
+      return v;
+    });
+  }));
 }
 
 /**

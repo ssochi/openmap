@@ -393,8 +393,8 @@ define('town.hallFront', {
         const S = (u, v, q, t) => sack(k, F(s * u, v, q), t);
         if (s > 0) S(5.75, 0.12, -1.05, { ry: 0.2, s: 1.2 }); S(7.6, 0.12, -0.95, { open: 1, s: 1.25, ry: 0.4 });
         S(s > 0 ? 9.75 : 11.4, 0.12, -0.85, { s: 1.65, ry: 0.5, open: +(s > 0), color: '#e0b478' });
-        k.ball(GLOW, F(s * 8.65, 2.95, -0.8), [0.34, 0.34, 0.34], '#ffd486', { sides: 8, dark: 0.96, light: 1 });
-        for (const a of arches) { k.rod(WOOD, [F(s * (a.u - 1.45), 3.05, -0.2), F(s * (a.u + 1.45), 3.05, -0.2)], 0.035, 0.035, { sides: 5, colors: OAK, caps: [false, false] }); for (const [x, l, q] of a.u > 8 ? [[-0.9, 0.9, s > 0 ? 'chilli' : 'maize']] : [[0.92, 0.95, 'maize']]) drying(k, F(s * (a.u + x), 3.05, -0.2), l, q); }
+        k.ball(GLOW, F(s * 8.65, 2.95, -0.8), [0.34, 0.34, 0.34], '#ffd486', { sides: 6, dark: 0.96, light: 1 });
+        for (const a of arches) { k.rod(WOOD, [F(s * (a.u - 1.45), 3.05, -0.2), F(s * (a.u + 1.45), 3.05, -0.2)], 0.035, 0.035, { sides: 3, colors: OAK, caps: [false, false] }); for (const [x, l, q] of a.u > 8 ? [[-0.9, 0.9, s > 0 ? 'chilli' : 'maize']] : [[0.92, 0.95, 'maize']]) drying(k, F(s * (a.u + x), 3.05, -0.2), l, q); }
       }
       for (const a of A) { voussoirs(k, F, a, BRICK, { wide: 0.3, proud: 0.07 }); if (!L) for (const q of [-1, 1]) { const m = a.u + q * (a.w / 2 + 0.17); panel(k, STONE, F, m - 0.2, m + 0.2, a.v1 - a.arch - 0.24, a.v1 - a.arch, -0.1, 0.13, CREAM, 'fudlr', 0.04); } } // the ring stands on two blocks
       if (L < 2) { const a = A[1]; panel(k, STONE, F, a.u - a.w / 2 - 0.16, a.u + a.w / 2 + 0.16, a.v0 - 0.16, a.v0 + 0.02, -0.4, 0.17, '#f0e2c4', 'fudlr', 0.04); }
@@ -422,7 +422,7 @@ define('town.hallFront', {
         if (L) rect(k, WOOD, G, -0.45, 0.45, y - 0.2, y + 1.2, 0.05, OAK[0], OAK[1]);
         else {
           frame(k, WOOD, G, -0.42, 0.42, y - 0.15, y + 1.05, 0.12, 0, 0.12, OAK[1], { inner: 0.02, bevel: 0.03 }); for (let i = 0; i < 4; i++) pillow(k, WOOD, [G(-0.42 + i * 0.21 + 0.006, y - 0.15, 0.03), G(-0.21 + i * 0.21 - 0.006, y - 0.15, 0.03), G(-0.21 + i * 0.21 - 0.006, y + 1.05, 0.03), G(-0.42 + i * 0.21 + 0.006, y + 1.05, 0.03)], mul(mix(OAK[0], OAK[1], [0.3, 0.6, 0.2, 0.5][i]), 1), facing(G)(0, 0, 1), 0.3);
-          k.beam(WOOD, G(0, h + 1.02, -0.2), G(0, h + 1.02, 1.1), 0.18, 0.22, { colors: OAK, end: '#f0cd95', r: 0.03 }); k.at(G(0, h + 0.76, 0.92), { rz: Math.PI / 2 }, () => k.turn(METAL, [[0.14, -0.05], [0.09, 0], [0.14, 0.05]], 10, CHARCOAL, { bottom: true }));
+          k.beam(WOOD, G(0, h + 1.02, -0.2), G(0, h + 1.02, 1.1), 0.18, 0.22, { colors: OAK, end: '#f0cd95', r: 0.03 }); k.at(G(0, h + 0.76, 0.92), { rz: Math.PI / 2 }, () => k.turn(METAL, [[0.14, -0.05], [0.09, 0], [0.14, 0.05]], 6, CHARCOAL, { bottom: true }));
           k.rod(CLOTH, [G(0, h + 0.7, 1.05), G(0, 3.35, 1.05)], 0.018, 0.018, { sides: 3, colors: ['#c9a468', '#ecd09a'], caps: [false, false] }); sack(k, G(0, 2.68, 1.05), { ry: 0.5, s: 0.95 });
           bare(k, G, s * 1.45, 1.2, 1.1, 0.8, '#f8cda2'); mended(k, G, -s * 1.35, 2.75, 0.8, 0.5, '#ffd6ac'); pipe(k, G, -s * (z - 0.62), 0.05, h, { r: 0.07, color: '#d9a05c' });
           panel(k, METAL, G, -s * 1.3 - 0.2, -s * 1.3 + 0.2, 1.1, 1.62, 0, 0.16, '#a9b8ae', 'fudlr', 0.03);

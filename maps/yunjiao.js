@@ -501,7 +501,8 @@ function plant(map) {
   // --- town: small trees in the gaps, blossom by the water, hedges of flowers at the walls
   const yard = (r, high) => { const ok = open(r, high); return (x, z) => +(inTown(x, z) && ok(x, z) > 0 && t.slopeAt(x, z) < 24); };
   const streets = { rect: [-118, -52, 142, 72] };
-  sow([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.blossom', weight: 0.7, params: {} }, { name: 'tree.oak', weight: 0.5, params: { leaves: OAK, spread: 2.7 } }], { area: streets, density: 0.011, spacing: 8, mask: yard(3.4, 7), scale: [0.62, 0.85], variants: 2, ...dry, seed: 61 });
+  // No crowns on the axis of the hall: from the crossing one looks straight through its gate.
+  sow([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.blossom', weight: 0.7, params: {} }, { name: 'tree.oak', weight: 0.5, params: { leaves: OAK, spread: 2.7 } }], { area: streets, density: 0.011, spacing: 8, mask: both(yard(3.4, 7), (x, z) => +(Math.abs(x - HALL.x) > 11 || z < 22)), scale: [0.62, 0.85], variants: 2, ...dry, seed: 61 });
   sow({ name: 'bush.flowering', params: {} }, { area: streets, density: 0.02, spacing: 1.8, mask: yard(0.9, 1.4), cluster: { scale: 15, threshold: 0.52, seed: 8 }, scale: [0.6, 1], variants: 2, ...dry, seed: 62 });
 
   // --- banks of the lower stream and the pond
@@ -547,7 +548,7 @@ const STREET = [
   ['stall', -68, 38, 0], ['stall', -65, 38.2, 1, { color: '#f0b23e' }], ['stall', -57.4, 38, 2, { color: '#4fae9f' }], ['stall', -13.6, -17, 0.6, { color: '#7ba65a' }], ['stall', -13.8, -23, 0.2, { color: '#d9774a' }],
   ['bench', -27, -1.4, 0], ['bench', -33, 9.4, Math.PI], ['bench', -36.2, 4, TURN], ['bench', -10, -3, 0], ['bench', 70, 20.4, Math.PI], ['bench', 78, 20.4, Math.PI], ['bench', -38, 26, TURN],
   ['bin', -7.5, 34.6, 0], ['bin', 57.5, 20, 0], ['bin', -37.6, 29, 0], ['bin', 104.6, 24, 0], ['hoop', 60.8, 11, TURN], ['hoop', 87.2, 11, -TURN],
-  ['planter', -61.4, 37, 0], ['planter', -72.4, 48, 0], ['planter', -59.4, 48, 0], ['planter', 17.6, 35, 0], ['planter', 35, 35, 0], ['planter', 44, 34.8, 0], ['planter', -27, 47.6, 0], ['planter', -20.4, 47.6, 0],
+  ['planter', -61.4, 37, 0], ['planter', -72.4, 48, 0], ['planter', -59.4, 48, 0], ['planter', 17.6, 35, 0], ['planter', 35, 35, 0], ['planter', 44, 34.8, 0], ['planter', -27, 47.6, 0],
   ['planter', -30, 28.4, 0], ['planter', -22, 28.4, 0], ['planter', -14, 28.4, 0], ['planter', 104, 27.4, 0], ['planter', 120, 27.4, 0], ['planter', 12.8, -14.6, TURN], ['planter', 18, 9.4, 0],
   ['drying', 27, -20, TURN], ['drying', 33, 4, TURN], ['drying', -24, 60.5, 0], ['drying', -20, 61.6, 0], ['drying', -57, 57, TURN], ['tub', -92, -46, 0], ['tub', -56.6, -74, 0], ['tub', -9.8, 23.4, 0], ['tub', 95.4, 196.6, 0],
 ];

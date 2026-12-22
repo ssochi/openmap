@@ -202,6 +202,7 @@ test('way signs, barriers and wind wheels: models of one common draw, every boar
   assert.equal(sign.length, 2, 'one on each side of the board');
   const away = [tx - x, tz - z]; // the board stands on the side of the post that it points to
   assert.ok((sign[0].x + sign[1].x - 2 * x) * away[0] + (sign[0].z + sign[1].z - 2 * z) * away[1] > 0);
+});
 
 const SHOPS = BUILDINGS.map((b) => HOUSES[b.id]).filter((h) => h.shop && h.style !== 'old');
 

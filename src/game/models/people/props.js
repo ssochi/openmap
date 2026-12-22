@@ -3,67 +3,73 @@
 import { Vector3 } from 'three';
 import { PolyMesh } from '../../../modeler/index.js';
 import { strap } from './wear.js';
-import { CLOTH, PLAIT, TAU, ball, flow, hoop, made, oval, pad, roundBox, shade, skin, slip, smoothstep, strand, tube, vert, wash } from './kit.js';
+import { CLOTH, PLAIT, TAU, ball, flow, hoop, made, lerp, oval, pad, roundBox, skin, slip, smoothstep, strand, tube, vert, wash } from './kit.js';
 
 /** A little temple bell that hangs from its ring at the origin. */
-function bell(color, size = 1) {
-  const st = [[0.013, -0.035], [0.0195, -0.038], [0.0175, -0.029], [0.013, -0.014], [0.0085, -0.006], [0.002, 0.002]].map(([r, y]) => [0, y * size, 0, r * size, r * size]);
-  return [
-    made('brass', tube(st, ({ i }) => wash(color, i === 0 ? -0.9 : i === 1 ? 0.35 : 0.05), { sides: 8, caps: [true, false] })),
-  ];
-}
+const bell = (color, size = 1) => made('brass', tube([[0.013, -0.035], [0.0205, -0.038], [0.0175, -0.026], [0.0115, -0.01], [0.002, 0.002]].map(([r, y]) => [0, y * size, 0, r * size, r * size]), ({ i }) => wash(color, [-0.9, 0.35, 0.05, 0.1, 0.1][i]), { sides: 7, caps: [true, false] }));
+
+/** A thin strip along points, seen from the side `out`: what is painted on a paper. */
+const strip = (pts, w, out, color) => {
+  const P = pts.map((p) => new Vector3(...p)), o = new Vector3(...out), d = new Vector3().subVectors(P[P.length - 1], P[0]).normalize(), side = d.cross(o).normalize();
+  const m = skin(P.map((p) => [-1, 1].map((k) => vert(p.clone().addScaledVector(side, k * w), color))), { closed: false });
+  return m.faces[0].areaNormal(new Vector3()).dot(o) < 0 ? m.flip(true) : m;
+};
 
 /**
- * The satchel of the heroes: a soft canvas bag behind the left hip. A piped flap with the sign of the mountain,
- * three talismans hanging out from under it, a leather tab with a brass stud, a red radio, a bell and a tassel.
+ * The satchel of the heroes, which one sees all day: a plump canvas bag behind the left hip under a thick flap with a bound,
+ * round edge and the sign of the mountain; three talismans that swing out from under it, a red radio, a bell with a tassel.
  */
 export const satchel = (c) => (ctx) => {
-  const { m, B, level } = ctx, y = m.hip.y - 0.04, x = 0.158, z = -0.118, yaw = -0.72;
-  strap(c.bag, -1, { w: 0.0185, low: y + 0.12, lift: 0.026, buckle: c.brass })(ctx);
+  const { m, B, level } = ctx, y = m.hip.y - 0.035, x = 0.158, z = -0.122, yaw = -0.72;
+  strap(c.bag, -1, { w: 0.02, low: y + 0.075, end: 0.98, lift: 0.026, buckle: c.brass })(ctx);
   const place = (mesh) => mesh.rotateY(yaw).translate(x, y, z); // built with its outer face towards -z
-  const [W, H, D] = [0.255, 0.19, 0.088], P = 0.13, on = (mesh, k = P) => B(place(mesh), () => ['legL', k]);
-  const bag = ({ t, s: si, c: co }) => wash(c.bag, 0.2 * t - 0.42 * smoothstep(0.5, 0, t) - 0.3 * smoothstep(0, 1, co));
-  on(made(CLOTH, roundBox([0, 0, 0], [W, H, D], bag, { sides: [12, 8, 4][level], rings: [4, 4, 3][level], p: level === 2 ? 40 : 4.6, q: level ? 8 : 4.2, shape: level ? null : (p) => { const k = smoothstep(0.3, -0.7, p.y / (H / 2)); p.x *= 0.965 + 0.08 * k; p.z *= 0.94 + 0.22 * k; } })));
+  const [W, H, D] = [0.25, 0.185, 0.09], P = 0.13, on = (mesh, k = P) => B(place(mesh), () => ['legL', k]);
+  const swing = (mesh, top, long) => B(place(mesh), (p) => ['legL', P + 0.34 * smoothstep(top, top - long, p.y - y)]); // free ends lag behind the bag
+  // Plump at the bottom, drawn in under the flap.
+  const bag = ({ t, c: co, p }) => wash(c.bag, 0.12 * t - 0.5 * smoothstep(0.45, 0, t) - 0.3 * smoothstep(0, 1, co) - 0.55 * smoothstep(-0.02, -0.045, p.z) * smoothstep(-0.075, -0.05, p.y));
+  on(made(CLOTH, roundBox([0, 0, 0], [W, H, D], bag, { sides: [12, 8, 4][level], rings: [5, 4, 3][level], p: level === 2 ? 40 : 3.6, q: level ? 8 : 3.8, shape: level ? null : (p) => { const k = smoothstep(0.35, -0.6, p.y / (H / 2)); p.x *= 0.96 + 0.1 * k; p.z *= 0.92 + 0.3 * k; } })));
   if (level === 2) return;
-  // Flap: over the back edge, over the top and down the front, with round corners.
-  const prof = level ? [[H / 2 + 0.004, 0.01], [H / 2 - 0.004, -D / 2 - 0.006], [-0.046, -D / 2 - 0.014]] : flow([[H / 2 - 0.012, 0.036], [H / 2 + 0.009, 0.018], [H / 2 + 0.011, -0.024], [H / 2 - 0.012, -D / 2 - 0.008], [H / 2 - 0.06, -D / 2 - 0.0135], [0, -D / 2 - 0.0165], [-0.056, -D / 2 - 0.0165]], 6), cols = level ? 3 : 7, last = prof.length - 1;
-  const half = W / 2 + 0.006, lower = (u, i) => (prof[last][0] - prof[0][0]) * -0.22 * Math.max(0, Math.abs(u) - 0.55) ** 2 * 5 * (i / last) ** 4;
-  const at = (u, i) => new Vector3(-u * half * (i > 2 || level ? 1 : 0.97), prof[i][0] + lower(u, i), prof[i][1] + 0.007 * Math.abs(u) ** 5 * (level ? 0.4 : 1));
-  const flap = skin(prof.map((_, i) => Array.from({ length: cols + 1 }, (_, k) => vert(at((k / cols) * 2 - 1, i), wash(c.bag, 0.5 - 0.42 * (i / last) - 0.2 * Math.abs((k / cols) * 2 - 1) ** 4)))), { closed: false }), q = new Vector3();
-  let sum = 0;
-  for (const f of flap.faces) sum += f.areaNormal(q).dot(f.center(new Vector3()));
-  if (sum < 0) flap.flip(true);
-  on(made(CLOTH, flap));
-  const e = level ? 2 : 1, edge = [...Array.from({ length: last - e + 1 }, (_, i) => at(-1, i + e)), ...Array.from({ length: cols - 1 }, (_, k) => at(((k + 1) / cols) * 2 - 1, last)), ...Array.from({ length: last - e + 1 }, (_, i) => at(1, last - i))];
-  on(made(CLOTH, strand(edge, 0.0062 + level * 0.007, 0.0062 + level * 0.007, [0, 0, -1], (t) => wash(c.trim, 0.15), { sides: 3, caps: [false, false] })));
-  // Sign: a round patch with the trigram of the mountain, one whole line over two broken ones.
-  const zf = -D / 2 - 0.0172, my = 0.026, R = 0.034, on2 = (u, v, l) => [-u, my + v, zf + 0.004 - l];
-  on(made(CLOTH, level ? patchOn(oval(R, R, 7), on2, 0.006, c.sign) : pad(on2, oval(R, R, 14), (r) => wash(c.sign, r ? (r === 1 ? 0.15 : -0.04) : -0.6), { h: 0.0072, bevel: 0.0035 })));
-  for (const [v, broken] of [[0.0145, false], [0, true], [-0.0145, true]]) for (const [u, w] of broken ? [[-0.0125, 0.0088], [0.0125, 0.0088]] : [[0, 0.0213]])
-    on(made(CLOTH, patchOn([[u - w, v - 0.004], [u + w, v - 0.004], [u + w, v + 0.004], [u - w, v + 0.004]], on2, level ? 0.0085 : 0.0092, c.trim)));
-  // Three talismans under the flap: long papers with a red seal line, each with its own curl.
-  for (const [i, dx] of [-0.074, -0.002, 0.07].entries()) {
-    const len = [0.115, 0.135, 0.12][i], tilt = [0.12, -0.03, -0.14][i], curl = [0.02, 0.012, 0.024][i], rows = 3;
-    const pts = Array.from({ length: rows }, (_, r) => { const t = r / (rows - 1); return [-(dx + tilt * t * len), -0.026 - t * len, -D / 2 - 0.004 - (i === 1 ? 0.003 : 0) - 0.012 * t - curl * t ** 3]; });
-    on(made('plain', strand(pts, 0.0235, 0.0016, [0, 0.1, -1], (t) => wash(c.paper, 0.3 * t - 0.5 * (1 - t) ** 3), { sides: 4, caps: [false, true] })), 0.17);
-    if (level) { on(made(CLOTH, strand(pts.map(([px, py, pz]) => [px, py, pz - 0.004]), 0.009, 0.006, [0, 0.1, -1], '#cf3a28', { sides: 3, caps: [false, false] })), 0.17); continue; }
-    const mark = (a, b, w, dz = -0.0032) => on(made(CLOTH, strand(pts.slice(a, b).map(([px, py, pz]) => [px, py, pz + dz]), w, 0.0009, [0, 0.1, -1], '#cf3a28', { sides: 3, caps: [false, false] })), 0.17);
-    mark(0, 3, 0.0042); // a red line down the paper
+  const zf = -D / 2 - 0.021;
+  if (level) {
+    const flap = skin([[H / 2 + 0.004, 0.01], [H / 2 - 0.004, -D / 2 - 0.006], [-0.05, zf + 0.002]].map(([v, w], i) => [-1, -0.4, 0.4, 1].map((u) => vert([-u * W * 0.49, v + (i === 2 ? 0.02 * (Math.abs(u) > 0.9 ? 1 : 0) : 0), w], i === 2 ? c.trim : wash(c.bag, 0.4 - 0.3 * i)))), { closed: false });
+    on(made(CLOTH, flap.faces[0].areaNormal(new Vector3()).y < 0 ? flap.flip(true) : flap));
+  } else { // [height, depth, lift, kind]: 1 = the binding, 2 = its under side; the lower corners are round
+    const r = 0.058, low = -0.06, half = W / 2 + 0.006, hem = 0.012;
+    const rows = [[H / 2 - 0.016, 0.038, 0, 0], [H / 2 + 0.008, 0.02, 0, 0], [H / 2 + 0.012, -0.02, 0, 0], [H / 2 - 0.012, -D / 2 - 0.006, 0, 0], [0.03, zf + 0.004, 0, 0], [low + r, zf, 0, 0], [low + r * 0.45, zf, 0, 0], [low + hem + 0.002, zf, 0, 0], [low + hem, zf, 0.005, 1], [low + 0.003, zf, 0.004, 1], [low, zf, -0.007, 2]];
+    const cols = [[-1, 0, -0.008, 2], [-1, 0.002, 0.003, 1], [-1, hem, 0.005, 1], [-1, hem + 0.002, 0, 0], [-0.42, 0, 0, 0], [0.42, 0, 0, 0], [1, -hem - 0.002, 0, 0], [1, -hem, 0.005, 1], [1, -0.002, 0.003, 1], [1, 0, -0.008, 2]];
+    const flap = skin(rows.map(([v, w, l, k], i) => cols.map(([u, du, dl, q]) => {
+      const drop = Math.max(0, low + r - v), wide = half - (drop > 0 ? r - Math.sqrt(Math.max(0, r * r - drop * drop)) : 0) - (i < 2 ? 0.006 : 0), X = u * wide + du, kind = Math.max(k, q), h = Math.min(l || 9, dl || 9), out = (h === 9 ? 0 : h) + 0.004 * (1 - (X / half) ** 2);
+      const p = i < 3 ? [-X, v + out, w] : [-X, v, w - out]; // away from the bag: up on top, outwards in front
+      return vert(p, kind ? wash(c.trim, kind === 2 ? -0.7 : 0.18) : wash(c.bag, 0.42 - 0.4 * (i / rows.length) - 0.18 * (X / half) ** 4));
+    })), { closed: false }), q = new Vector3();
+    on(made(CLOTH, flap.faces[Math.floor(flap.faces.length / 2)].areaNormal(q).z > 0 ? flap.flip(true) : flap));
   }
-  // Radio on the side towards the back, its aerial up.
-  on(made('paint', roundBox([-0.158, 0.004, 0.0], [0.054, 0.106, 0.074], ({ t }) => wash(c.radio, 0.3 * t - 0.15), { sides: 12, rings: 4, p: 7, q: 7 })));
+  // Sign: a round patch with the trigram of the mountain, one whole line over two broken ones.
+  const my = 0.024, R = 0.038, on2 = (u, v, l) => [-u, my + v, zf - 0.002 - l];
+  on(made(CLOTH, level ? patchOn(oval(R, R, 7), on2, 0.004, c.sign) : pad(on2, oval(R, R, 11), (k) => wash(c.sign, k ? (k === 1 ? 0.15 : -0.04) : -0.6), { h: 0.0075, bevel: 0.004 })));
+  for (const [v, broken] of [[0.0165, false], [0, true], [-0.0165, true]]) for (const [u, w] of broken ? [[-0.0135, 0.0095], [0.0135, 0.0095]] : [[0, 0.023]])
+    on(made(CLOTH, patchOn([[u - w, v - 0.0046], [u + w, v - 0.0046], [u + w, v + 0.0046], [u - w, v + 0.0046]], on2, level ? 0.0065 : 0.0092, c.trim)));
+  // Three talismans under the flap: broad papers with a red seal and a line, each with its own curl.
+  for (const [i, dx] of [-0.078, -0.004, 0.072].entries()) {
+    const len = [0.14, 0.165, 0.145][i], tilt = [0.12, -0.02, -0.13][i], curl = [0.03, 0.016, 0.036][i], top = -0.03, out = [0, 0.1, -1];
+    const pts = Array.from({ length: level ? 3 : 4 }, (_, k, n = level ? 2 : 3) => { const t = k / n; return [-(dx + tilt * t * len), top - t * len, -D / 2 - 0.008 - (i === 1 ? 0.004 : 0) - 0.01 * t - curl * t ** 3]; });
+    swing(made('plain', strand(pts, 0.0275, 0.002, out, (t) => wash(c.paper, 0.3 * t - 0.55 * (1 - t) ** 3), { sides: 4, caps: [false, true] })), top - 0.02, len);
+    const ink = (q, w, l) => swing(made(CLOTH, strip(q.map(([px, py, pz]) => [px, py, pz - l]), w, out, '#cf3a28')), top - 0.02, len);
+    ink(pts, 0.005, 0.004);
+    if (!level) ink([0.42, 0.72].map((f) => pts[1].map((v, k) => lerp(v, pts[2][k], f * 1.6 - 0.4))), 0.0165, 0.006); // the seal
+  }
+  // The red radio at the end towards the back.
+  on(made('paint', roundBox([-0.152, 0.006, 0.0], [0.056, 0.112, 0.078], ({ t }) => wash(c.radio, 0.35 * t - 0.2), { sides: 8, rings: 4, p: 5, q: 6 })));
   if (level) { on(made('leather', patchOn(slip(0.036, 0.05, 6, 4), (u, v, l) => [u, -0.05 + v, zf - 0.004 - l], 0.002, c.leather))); return; }
-  on(made('plaster', pad((u, v, l) => [-0.158 + u, -0.012 + v, -0.037 - l], slip(0.036, 0.04, 9, 4), (r) => wash('#f3e4c4', r ? 0 : -0.7), { h: 0.004, bevel: 0.003 })));
-  for (const v of [-0.02, -0.004]) on(made(CLOTH, strand([[-0.171, v, -0.0418], [-0.145, v, -0.0418]], 0.0014, 0.001, [0, 0, -1], '#8a6a4c', { sides: 3, caps: [false, false] })));
-  on(made('brass', pad((u, v, l) => [-0.17 + u, 0.034 + v, -0.037 - l], slip(0.016, 0.016, 6, 2), c.brass, { h: 0.007, bevel: 0.002 })));
-  on(made('iron', strand([[-0.166, 0.05, 0.022], [-0.176, 0.205, 0.034], [-0.1765, 0.21, 0.034]], (t) => (t > 0.4 ? 0.0052 : 0.0026) * (t === 0.5 ? 0.5 : 1), (t) => (t > 0.6 ? 0.0052 : 0.0026), [1, 0, 0], '#d9dadb', { sides: 4 })));
-  // Leather tab with a stud, rings for the strap, the bell and its tassel on the other side.
-  on(made('leather', pad((u, v, l) => [u, -0.05 + v, zf - 0.002 - l], slip(0.034, 0.05, 9, 4), (r) => wash(c.leather, r ? 0.1 : -0.6), { h: 0.008, bevel: 0.005 })));
-  on(made('brass', ball([0, -0.056, zf - 0.0105], [0.0085, 0.0085, 0.005], c.brass, { sides: 6, rings: 3 })));
-  for (const u of [1]) on(made('brass', hoop([u * (W / 2 + 0.004), H / 2 - 0.028, 0.004], 0.014, 0.0032, c.brass, { u: [0, 0, 1], v: [0, 1, 0], n: 7, sides: 3 })));
-  const hangAt = [W / 2 + 0.012, H / 2 - 0.046, -0.03], cord = '#c8452f';
-  for (const part of bell(c.brass, 1.15)) on(part.translate(...hangAt), 0.17);
-  on(made(CLOTH, strand([[hangAt[0], hangAt[1] - 0.046, hangAt[2]], [hangAt[0] + 0.002, hangAt[1] - 0.058, hangAt[2]], [hangAt[0] + 0.003, hangAt[1] - 0.1, hangAt[2] - 0.002]], (t) => 0.004 + 0.0065 * smoothstep(0, 0.5, t), (t) => 0.004 + 0.0055 * smoothstep(0, 0.5, t), [1, 0, 0], (t) => wash(cord, 0.3 * t - 0.2), { sides: 5 })), 0.17);
+  on(made('plaster', pad((u, v, l) => [-0.152 + u, -0.012 + v, -0.039 - l], oval(0.021, 0.021, 8), (k) => wash('#f3e4c4', k ? 0 : -0.7), { h: 0.005, bevel: 0.004 })));
+  on(made('brass', patchOn(slip(0.032, 0.013, 6, 4), (u, v, l) => [-0.152 + u, 0.035 + v, -0.0395 - l], 0.001, c.brass)));
+  on(made('wood', strand([[-0.171, 0.058, 0.014], [-0.171, 0.077, 0.014], [-0.133, 0.077, 0.014], [-0.133, 0.058, 0.014]], 0.0052, 0.0052, [0, 0, 1], '#8a5a34', { sides: 4, caps: [false, false] }))); // its handle
+  // Leather tab with a stud, a ring for the strap, the bell and its tassel on the other side.
+  on(made('leather', pad((u, v, l) => [u, -0.052 + v, zf - 0.002 - l], slip(0.042, 0.056, 8, 3.4), (k) => wash(c.leather, k ? 0.15 : -0.6), { h: 0.0105, bevel: 0.006 })));
+  on(made('brass', ball([0, -0.06, zf - 0.013], [0.011, 0.011, 0.006], c.brass, { sides: 6, rings: 2 })));
+  const hangAt = [W / 2 + 0.014, H / 2 - 0.046, -0.03], cord = '#c8452f';
+  swing(bell(c.brass, 1.25).translate(...hangAt), 0.1, 0.3);
+  swing(made(CLOTH, strand([[hangAt[0], hangAt[1] - 0.05, hangAt[2]], [hangAt[0] + 0.002, hangAt[1] - 0.064, hangAt[2]], [hangAt[0] + 0.003, hangAt[1] - 0.115, hangAt[2] - 0.002]], (t) => 0.004 + 0.0085 * smoothstep(0, 0.5, t), (t) => 0.004 + 0.0075 * smoothstep(0, 0.5, t), [1, 0, 0], (t) => wash(cord, 0.3 * t - 0.2), { sides: 5 })), 0.1, 0.3);
 };
 
 /** A flat piece with the outline [[u, v], ...] at a height over the surface at(u, v, lift), facing -z. */

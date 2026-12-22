@@ -5,8 +5,7 @@
 //          so leaves them where they are - but brings out what the right hand holds: once LID_TURN the brush, twice the
 //          phone (PROP). At rest these props are tiny, inside the hand.
 //   MOUTH  0.1 = calm smile, 0.5 = open, -0.25 = turned down, 0.9 = shouting, 1 = laughing: eyelids drawn as two arches
-//          grow with it out of the head and only surface at the very end. The seal of the heroes scales with it too, so
-//          it shows while they shout and stamp, and is hidden in the hand otherwise.
+//          grow with it out of the head and only surface at the very end.
 import { makeRig } from '../../../assets/animals-kit.js';
 
 export const CH = {
@@ -52,7 +51,6 @@ export function personRig(m) {
     grip: { parent: 'elbowR', pivot: palm, axis: 'scale', channel: CH.lid },
     keep: { parent: 'grip', pivot: palm, axis: 'hide', channel: CH.lid },
   };
-  if (m.sway === 'seal') bones.seal = { parent: 'elbowR', pivot: palm, axis: 'scale', channel: CH.mouth };
-  else if (m.sway) bones.sway = m.sway;
+  if (m.sway) bones.sway = m.sway;
   return makeRig(bones);
 }

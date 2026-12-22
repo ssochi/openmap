@@ -189,7 +189,7 @@ if (vOmFx.w > 0.5) {
 `;
 const GLOW_FRAGMENT = /* glsl */ `
 #include <emissivemap_fragment>
-if (vOmFx.y > 0.75) totalEmissiveRadiance += diffuseColor.rgb * (1.0 + 0.3 * sin(uTime * 5.5 + vOmLocal.x));
+if (vOmFx.y > 0.75) totalEmissiveRadiance += diffuseColor.rgb * (1.0 + 0.06 * sin(uTime * 5.5 + vOmLocal.x));
 else if (vOmFx.y > 0.25) {
   // Lamp light behind the panes: no two rooms alike, a slow breath of the flame.
   float omRoom = olHash3(floor(vOmLocal * 0.6));
