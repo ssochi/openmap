@@ -91,7 +91,7 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 - `portrait(id, { mood, size, kind, round, state, label }) -> Element|null`，`portraitHtml(同上) -> 字符串`：从真模型拍下来的半身像，透明底。id 是妖怪、镇民的 id，主角写 `mang`、`dong`；`mood`：`calm hurt happy`（人只有 `calm`）；`size` 是像素数或任何 CSS 长度。56 px 及以下默认只拍脸、裁成圆片（`kind: 'face'`，`round: false` 不裁圆，自己给底色），再大是整个半身（`kind: 'bust'`，脚下淡出，可以直接放在画面或深色板上）；`state`：`'shadow'` 没见过的黑影，`'out'` 累了。`hasPortrait(id)`，`loadPortraits()` 提前解码。
 - `loadFonts()` 在下一帧之后才开始读字体，不挡第一帧，永不失败；字体到之前用系统字。样式里写 `font-family: ${FONT.title}`（标题、名字、数字、按钮：自带 7° 斜度、自带粗细，不要再写 italic 和 bold，浏览器会再加粗一次）和 `${FONT.text}`（正文）。两种字体数字等宽；行框以汉字为中心，不必微调上下。
 - 重拍：`node tools/portraits.mjs`（改过模型以后；`--sheet out/a.png` 只看样张）。重切字体：`node tools/ui-fonts.mjs`（`tests/game-art.test.js` 说缺字的时候；多带了七百多个备用字，一般不用）。
-- 字体源自未来荧黑（SIL OFL 1.1，`ui/art/OFL.txt`）。字体 ≤ 600 KB，图 ≤ 460 KB：写进打包页会再大三分之一。
+- 字体源自未来荧黑（SIL OFL 1.1，`ui/art/OFL.txt`）。字体 ≤ 600 KB，头像 ≤ 460 KB，载入用的三张图 ≤ 18 KB（三样合起来写进页里 ≤ 1.4 MB，现在只剩几 KB）：写进打包页会再大三分之一。
 
 ## 声音 `audio/`
 

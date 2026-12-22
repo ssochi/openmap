@@ -27,10 +27,10 @@ test('characters.txt says what is in the files, and the licence lies beside them
 });
 
 test('fonts and pictures stay within what the packed page allows', () => {
-  const fonts = size('title.woff2') + size('text.woff2'), pictures = size('busts.webp') + size('faces.webp') + size('portraits.json');
+  const fonts = size('title.woff2') + size('text.woff2'), pictures = size('busts.webp') + size('faces.webp') + size('portraits.json'), loading = size('walk.webp') + size('still-tall.webp') + size('still-wide.webp');
   assert.ok(fonts <= 600 * 1024, `fonts ${fonts}`);
   assert.ok(pictures <= 460 * 1024, `pictures ${pictures}`);
-  assert.ok((fonts + pictures) * (4 / 3) <= 1.4 * 1048576, 'as text in the page');
+  assert.ok((fonts + pictures + loading) * (4 / 3) <= 1.4 * 1048576, 'as text in the page');
 });
 
 test('every creature in every mood, both heroes and everybody who speaks has a portrait of their own', () => {

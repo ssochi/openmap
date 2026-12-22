@@ -2,7 +2,7 @@
 
 三句话记住它：**世界就是界面**；**炭灰的玻璃、米白的字、一道会走的金框**；**一屏只有一样东西是最亮的**。
 
-看样子：`src/game/ui/demo.html?screen=<名>[&touch]`：`hud say call sms choose fight pact battle long duel replace trace won learned lost seal numbers`，背包 `party member swap book leaf unseen talismans settings code clear nobody pick`。标题还没重做，定稿是 `x-title`（代码在 `ui/sketch.js`）。在跑着的游戏里看定稿，后面带活的模型：
+看样子：`src/game/ui/demo.html?screen=<名>[&touch]`：`hud say call sms choose`，战斗 `fight pact battle long duel replace trace won learned lost seal numbers`，背包 `party member swap book leaf unseen talismans settings code clear nobody pick`，开场 `loading title titleSave heroes paste chapter credits nap fatal`。动手前的草稿（`x-…`，代码在 `ui/sketch.js`）在跑着的游戏里看，后面带活的模型：
 
 ```js
 (await import('/src/game/ui/sketch.js')).sketch('party', window.__game)
@@ -144,7 +144,11 @@
 
 **赢了、歇一歇、立约成了、盖印、升级**（`battle.js` 的 `big()`，已成；根类 `b-end`）。横穿活画面的一条，不是窗口：大名字、笔触、一行。立约成了时，左头让开不涂暗，`game.figure` 把新伙伴站在那里（没有渲染器时用半身像），印落在右上角。经验是下面（宽屏在右上）几道色抹，条自己涨，升级时金字跳出来，学会的招是一小条五行色。点一下先走完，再点一下过去。通关的印先是虚线方框，0.7 秒后砸下来，砸完才能过去。
 
-**标题**（定稿 `x-title`）。看着山谷的真镜头，米白的字标（`logo({ rim: true, tone: 'ivory', stacked })`），菜单是没有底的几行大字，第一行就在金框里，下面写带着谁、走了多久。竖屏居中，宽屏靠左。不用纸片山，不用卡片。选人：两个活的主角各占半屏，名字在脚下。
+**标题**（`title.js`，镜头在 `vista.js`）。看着山谷的真镜头：清晨六点半，道观的屋顶在下，镇子在中，山和云在上，镜头一分钟来回漂一小段（少动的设置下不动，只往没有树的一边漂，改了要看完整一圈）。米白的字标（`logo({ rim: true, tone: 'ivory', stacked })`，`logo.js`：四个字是自己画的笔画，道字的最后一笔就是下山的路，朱印在末尾，全屏只有这一处朱红）。菜单是没有底的几行大字，正好压在深色的瓦上，第一行就在金框里，下面写带着谁、走了多久。竖屏居中，宽屏靠左。不用纸片山，不用卡片。
+
+**选人**。道观门口，两个活的主角。名字和一句话在脚下，金框围住整个人；按钮每帧跟着人在画面里的位置走。选中的那个招手，另一个转头看。没有渲染器时用半身像。
+
+**一章结束**。`banner('第一章 完', …)` 和 `banner('道士下山', '掌勺：灶蹦　配乐：…')` 不当地名处理，而是整屏的一张：上下两条黑边，画面照走，大字，末尾的「完」盖成朱印；职务一行一个，认得的名字带头像。3.7 秒，下一张会接替上一张。
 
 **符**（已成）。台上是一张大黄纸，后面几颗玉珠是要花的炁；下面五张小的，带上的往上抽一截，角上打勾。带第四张时最早那张自己放下，小通知说一声。
 
@@ -154,7 +158,9 @@
 
 **描符**。暗下来的真画面，只有一张发光的大黄纸，成算写在下面。
 
-**载入**。留着那座画出来的山和路，它在字体和头像到之前就得出现，所以是矢量的，不用零件。
+**载入**（`road.js`，纯字符串；打包页在任何代码到之前就摆出同一张画）。底图是标题第一帧的极小照片，放大了是虚的，载完正好「对上焦」；字标和标题在同一个位置。进度是一条石阶：从道观到谷仓一级一级变金，两个人走到哪算哪，下面写还剩几级、正在做什么、一句提示。底图和走路的小人由 `node tools/title-art.mjs` 从游戏里拍（`art/still-*.webp`、`art/walk.webp`，共 ≤ 18 KB），改了标题镜头、道观或两个角色的模型要重拍。
+
+**出错、打盹**。出错：同一张底图压暗，石阶断了一截，一条米白的「重新打开」。打盹：横穿画面的一条。
 
 ## 8. 要与不要
 

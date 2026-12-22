@@ -64,7 +64,7 @@ const { P, project } = await import('../src/game/ui/hud.js');
 const { badge, brush, face, hero, icon, logo, mark, seal, slip } = await import('../src/game/ui/icons.js');
 const { pickable, reorder, toggleSlot, trade } = await import('../src/game/ui/menu.js');
 const { RING, SLIP, Tracer, VARIANT_COUNT, grade, ringAt, strokePath } = await import('../src/game/ui/stroke.js');
-const { TIPS, hills, roadPage, wayAt } = await import('../src/game/ui/road.js');
+const { STEP_COUNT, TIPS, roadPage, stairsLeft, stepsDone, wayAt } = await import('../src/game/ui/road.js');
 const { eased } = await import('../src/game/ui/frame.js');
 const { piece, rich, whose } = await import('../src/game/ui/words.js');
 const { compile, unit } = await import('../src/game/ui/style.js');
@@ -277,13 +277,15 @@ test('the way down: the walkers go from the temple to the town, and the page bef
   let last = -1;
   for (let k = 0; k <= 1.001; k += 0.01) {
     const p = wayAt(k);
-    assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1, `${k}`);
-    assert.ok(p.y >= last - 1e-9, 'never uphill, but for the turns'.concat(` ${k}`));
+    assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1 && p.s > 0.3 && p.s <= 1.01, `${k}`);
+    assert.ok(p.y >= last - 1e-9, `never uphill ${k}`);
     last = p.y;
   }
   assert.deepEqual([wayAt(-1), wayAt(2).left], [wayAt(0), false]);
-  assert.ok(wayAt(0.3).left && !wayAt(0.1).left);
-  assert.doesNotMatch(roadPage('等一等') + hills('dong'), /undefined|NaN|href|url\(/);
+  assert.ok(wayAt(0.6).left && !wayAt(0.1).left);
+  assert.deepEqual([stepsDone(0), stepsDone(1), stairsLeft(1)], [0, STEP_COUNT, 0]);
+  assert.equal(roadPage('等一等').match(/class="st"/g).length, STEP_COUNT);
+  assert.doesNotMatch(roadPage('等一等'), /undefined|NaN|href|url\(/);
   assert.ok(TIPS.length >= 10 && TIPS.every((t) => t.length <= 32 && /[。！]$/.test(t)));
 });
 
@@ -321,6 +323,47 @@ test('title: progress is read in from a code, or arrives from an earlier visit',
   s.game.restarted = false;
   s.game.store.onArrive();
   assert.ok(s.game.restarted && !old.done);
+});
+
+test('title: what waits behind the first line, two heroes to choose from, and the way back', async () => {
+  const s = setup();
+  s.game.store.load = () => ({ hero: 'dong', party: [createYao('zaobeng', 9)], seals: ['mancang'], time: 2820 });
+  const answer = s.watch(s.ui.title({ hasSave: true }));
+  assert.match(s.text(), /灶蹦 9 级，1 枚印，走了 47 分钟/);
+  s.label('从头开始').click();
+  assert.match(s.text(), /原来的进度会被盖掉/);
+  assert.deepEqual(s.all('.hero').map((b) => b.getAttribute('aria-pressed')), ['true', 'false']);
+  s.label('阿冬').click();
+  assert.deepEqual(s.all('.hero').map((b) => b.getAttribute('aria-pressed')), ['false', 'true']);
+  await s.press('Escape');
+  assert.ok(s.label('继续') && !s.all('.hero').length && !answer.done);
+  s.label('读入进度').click();
+  s.label('用这段进度').click();
+  assert.match(s.text(), /还没有贴进来/);
+  s.label('回去').click();
+  assert.ok(s.label('继续'));
+  s.game.store.load = () => { throw new Error('broken'); }; // the line is there all the same
+  s.watch(s.ui.title({ hasSave: true }));
+  await s.run(0.6);
+  assert.ok(s.label('继续') && s.all('.title').length === 1);
+});
+
+test('the end of a chapter: a card after the other over the picture, places keep their banner', async () => {
+  const s = setup();
+  s.game.mode = 'cut';
+  s.ui.banner('半山观', '镇子上头');
+  assert.equal(s.one('.card'), null);
+  s.ui.banner('第一章 完', '云脚镇，今晚睡得很安静');
+  await s.run(1);
+  assert.equal(s.one('.done').textContent, '完');
+  s.ui.banner('道士下山', '掌勺：灶蹦　配乐：一台没坏的收音机');
+  await s.run(1);
+  assert.equal(s.all('.card').length, 1);
+  assert.equal(s.one('.done'), null);
+  assert.deepEqual(s.all('.card').flatMap((c) => c.querySelectorAll('.pt')).length, 1);
+  assert.match(s.text(), /掌勺灶蹦配乐一台没坏的收音机/);
+  await s.run(4.5);
+  assert.equal(s.one('.card'), null);
 });
 
 test('an earlier visit that turns up late is offered, never forced', async () => {
