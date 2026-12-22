@@ -41,6 +41,7 @@ export class Wild {
   release(w) { this.adopt(w); if (w.actor) { w.actor.play('idle'); w.actor.mood = 'calm'; } this.sim.release(w); }
   calm(id) { this.sim.calm(id); }
   moved() { this.sim.moved(); }
+  heard(x, z) { this.sim.heard(x, z); }
 
   /** Roughly inside the picture? */
   seen(x, z) {
@@ -54,7 +55,7 @@ export class Wild {
     this.field += field ? dt : 0;
     hero.x = player.x; hero.y = player.y; hero.z = player.z;
     hero.vx = s?.vx ?? 0; hero.vz = s?.vz ?? 0;
-    hero.speed = player.speed; hero.run = player.running;
+    hero.speed = player.speed; hero.run = player.running; hero.ride = !!game.ride?.kind && player.speed > 4;
     hero.active = field && player.control !== false && game.ready !== false;
     hero.battle = game.mode === 'battle';
     const lead = state?.party?.find((y) => y.hp > 0) ?? state?.party?.[0];
@@ -90,7 +91,7 @@ export class Wild {
     if (w.state === 'fight') return;
     if (w.anim !== w.shown) { w.shown = w.anim; a.play(w.anim); }
     a.mood = w.mood;
-    a.x = w.wx = w.x; a.z = w.wz = w.z; a.y = w.y;
+    a.x = w.wx = w.x; a.z = w.wz = w.z; a.y = w.y + (w.leap > 0 ? Math.sin((1 - w.leap) * Math.PI) * 0.45 : 0);
     a.heading = a.yaw = w.yaw;
     a.speed = w.speed;
     // Eyes: on the hero, or round about.

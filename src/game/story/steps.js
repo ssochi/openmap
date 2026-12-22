@@ -52,6 +52,34 @@ async function must(s, id, reach, late) {
   s.role(id, null);
 }
 
+/** Lao Ni hands over what he has mended; `ahead`: he comes after the player, else the player spoke to him. */
+async function wheels(s, kind, ahead) {
+  const { game } = s, { player: p, audio, puffs } = game;
+  const he = ahead ? await s.overtake('laoni') : s.folk.get('laoni').actor;
+  if (ahead) s.frame(he);
+  await s.say(SCENES[kind]);
+  // Hero, Lao Ni, vehicle in a row, where there is room for it; seen from the side.
+  const far = kind === 'moto' ? 2.1 : 1.6, line = Math.atan2(he.x - p.x, he.z - p.z), free = (a) => [0.6, 1.2].every((k) => game.ground.isOpen?.(he.x + Math.sin(a) * far * k, he.z + Math.cos(a) * far * k) ?? true);
+  const way = line + ([0, 0.5, -0.5, 1, -1, 1.5, -1.5].find((a) => free(line + a)) ?? 0), x = he.x + Math.sin(way) * far, z = he.z + Math.cos(way) * far;
+  s.look({ x: x * 0.6 + he.x * 0.4, y: he.y + 0.45, z: z * 0.6 + he.z * 0.4 }, { side: 4.3, up: 1.05, seconds: 0.6 });
+  s.framed = he; s.framedAt = [he.x, he.z]; // the picture stays while he talks
+  const [cx, , cz] = s.lens, right = (a) => (cx - x) * -Math.cos(a) + (cz - z) * Math.sin(a); // its right side, where the sidecar is, to the lens
+  const it = s.extra(kind, x, z, { yaw: [way + Math.PI + 0.45, way + Math.PI - 0.45, way + 0.45, way - 0.45].sort((a, b) => right(b) - right(a))[0] });
+  it.fold = 0;
+  puffs?.pop?.(x, it.y + 0.2, z, kind === 'moto' ? 0.9 : 0.7);
+  audio.sfx('ride-on', it);
+  for (let k = 0; k <= 1; k += 0.1) { it.fold = k; await s.wait(0.03); }
+  it.fold = 1;
+  audio.sfx(kind === 'bike' ? 'bike-bell' : 'moto-horn', it);
+  await s.say(SCENES[`${kind}Here`]);
+  for (let k = 1; k >= 0; k -= 0.12) { it.fold = k; await s.wait(0.03); }
+  puffs?.pop?.(x, it.y + 0.2, z, 0.5);
+  audio.sfx('ride-off', it);
+  s.drop(it);
+  await s.say(SCENES[`${kind}Paper`]);
+  s.award(kind);
+}
+
 export const PLAY = {
   // ------------------------------------------------------------------ down the mountain
 
@@ -175,6 +203,12 @@ export const PLAY = {
       s.folk.walkHome('qingji');
     });
     s.aim('xiaoyu');
+    // On the way to the parcel Lao Ni has something: whoever hurries past his shop is called back.
+    if (!s.flags.bike) {
+      const ni = s.folk.get('laoni').actor, left = () => s.step !== 'parcel' || !!s.flags.bike;
+      s.role('laoni', () => wheels(s, 'bike', false));
+      s.until(() => left() || s.flags.licence || s.near(ni, 9) || (inTown(player.x, player.z) && player.x < ni.x + 6)).then(() => { if (!left() && !s.flags.licence) return s.scene(() => wheels(s, 'bike', true)); return undefined; }).then(() => s.role('laoni', null)).catch((e) => s.trouble(e));
+    }
     if (!inTown(player.x, player.z)) { await s.until(() => s.flags.licence || inTown(player.x, player.z)); s.note('town'); game.setHour(Math.max(game.hour, 11.5), 16); }
     await s.until(() => s.flags.licence);
     s.next('radio', 'licence');
@@ -183,6 +217,7 @@ export const PLAY = {
   async radio(s) {
     s.role('laoni', async () => {
       const { audio, player } = s.game;
+      if (!s.flags.bike) await wheels(s, 'bike', false);
       await s.say(SCENES.radio);
       s.buzz(0.5);
       await s.wait(0.7);
@@ -270,6 +305,14 @@ export const PLAY = {
 
   async explore(s) {
     const { player } = s.game;
+    if (!s.flags.moto) { // it can be heard before it is seen
+      s.aim(null);
+      const from = s.state.time;
+      await s.until(() => !s.near(SPOTS.bambooClearing, 13) || s.state.time > from + 7 || s.party.length + s.state.home.length >= 3);
+      s.game.audio.sfx('moto-horn', player);
+      await s.scene(() => wheels(s, 'moto', true));
+      s.touch(true);
+    }
     if (!s.flags.three) {
       s.aim(null);
       await s.until(() => s.party.length + s.state.home.length >= 3);

@@ -186,7 +186,7 @@ export class Menu {
     const toggle = (name, note, key) => { const on = ctx.setting(key) !== false; return h('button.b.set.sw', { type: 'button', role: 'switch', 'aria-checked': String(on), 'data-id': key, onclick: () => { ctx.sfx('ui-move'); ctx.set(key, !on); this.show('settings', key); } }, h('span', {}, name, h('small', { text: note })), h('span.sw1')); };
     const { engine } = game, quality = ctx.setting('quality') ?? 'auto';
     const levels = game.mobile ? [['auto', '自动'], ['mobile', '省电'], ['medium', '精细']] : [['auto', '自动'], ['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '极高']];
-    const keys = [['WASD', '走动'], ['Shift', '跑'], ['空格', '跳'], ['E', '说话、确定'], ['Esc', '菜单、返回'], ['1–4', '出招'], ['Z X C', '贴符'], ['R', '换伙伴'], ['F', '立约'], ['Tab', '战斗快慢']];
+    const keys = [['WASD', '走动'], ['Shift', '跑'], ['空格', '跳'], ['E', '说话、确定'], ['R', '骑车、收车'], ['T', '换一辆车'], ['Esc', '菜单、返回'], ['1–4', '出招'], ['Z X C', '贴符'], ['R', '战斗中换伙伴'], ['F', '立约'], ['Tab', '战斗快慢']];
     return [h('div.pane.scroll', { style: 'gap:6px' },
       seg('画质', 'quality', levels, levels.some(([v]) => v === quality) ? quality : 'auto', (v) => {
         if (game.mobile || !engine) { ctx.toast('下次打开时换成新的画质'); return; }

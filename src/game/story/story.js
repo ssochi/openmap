@@ -347,6 +347,7 @@ export class Story {
   /** The lens glides to a picture nearby; from far away it would fly through walls, so there it cuts. */
   shoot(from, at, fov, seconds) {
     const { rig, camera } = this.game, c = camera?.position;
+    this.lens = from;
     rig.shot({ from, at, fov, seconds: c && hypot(c.x - from[0], c.y - from[1], c.z - from[2]) > CUT ? 0 : seconds });
   }
 
@@ -393,6 +394,18 @@ export class Story {
     if (loadout.length < 3 && !loadout.includes(id)) loadout.push(id);
     if (!start) this.save();
   }
+  /** From now on `kind` ('bike' | 'moto') is in the hero's sleeve. */
+  award(kind) {
+    const { game, flags } = this, { ui, audio, player, isTouch } = game;
+    if (flags[kind]) return;
+    flags[kind] = true;
+    flags.ride = kind;
+    audio.sfx('caught', player);
+    ui.toast(WORDS.ride[kind], { kind: 'good' });
+    ui.toast(WORDS.ride[isTouch ? 'touch' : 'keys'][kind === 'bike' ? 0 : 1], { seconds: 6 });
+    game.input.newRide?.();
+  }
+
   showDeal() { this.deal.variant = this.flags.deal ?? null; this.deal.visible = DEALS.includes(this.flags.deal); }
 
   /** An evening like this is worth a level or two: whoever is nearly old enough for the next form gets there. */
@@ -792,6 +805,11 @@ export class Story {
     } else if (found && input.prompt === null) input.setPrompt(found.prompt ?? WORDS.talk);
     if (found?.actor) { const a = found.actor; n.x = a.x; n.z = a.z; n.y = a.y + a.def.height + 0.3; }
     if (found && input.pressed('act')) { this.found = null; this.act(); }
+    if (found) { this.rung = null; return; }
+    // Nothing to do, but a bell to ring. Keys are told once per ride, a button shows it all the time.
+    const { ride, isTouch } = this.game, word = ride?.kind && (isTouch || ride.time < 5) ? ride.word : null;
+    if (word !== (this.rung ?? null) || (word && input.prompt !== word)) { this.rung = word; input.setPrompt(word); }
+    if (ride?.kind && input.pressed('act')) ride.ring();
   }
 
   /** Messages wait for each other; the master writes when nothing goes forward. */

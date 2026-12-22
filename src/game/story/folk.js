@@ -10,6 +10,7 @@ const FAR = 70; // m beyond which nobody moves
 const BODY = 0.68; // m between the middle of a person and of the player
 const SITS = new Set(['write', 'sit']);
 const TREAD = 0.42, DEPTH = 1.06; // steps of the stands (assets: town.stand)
+const ROOM = 1.35, CLEAR = 6; // m: to the side of somebody who comes riding; how far he must be until one goes back
 const wrap = (a) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
 
 export class Folk {
@@ -45,19 +46,25 @@ export class Folk {
     const before = props.resolve.bind(props);
     props.folk = this;
     props.resolve = (x, z, out) => {
-      let moved = before(x, z, out);
-      const { list, solid } = props.folk;
-      for (let i = 0; i < list.length + solid.length; i++) {
-        const p = i < list.length ? list[i] : null, s = p ? p.actor : solid[i - list.length], r = p ? BODY : s.r + 0.35;
-        if (p && (p.seat || !s.visible || p.walk || s === props.folk.mover)) continue;
-        const dx = out.x - s.x, dz = out.z - s.z, d2 = dx * dx + dz * dz;
-        if (d2 >= r * r) continue;
-        const d = Math.sqrt(d2) || 1;
-        out.x = s.x + (d2 ? dx / d : 1) * r; out.z = s.z + (d2 ? dz / d : 0) * r;
-        moved = true;
-      }
-      return moved;
+      const moved = before(x, z, out);
+      return props.folk.keep(out) || moved;
     };
+  }
+
+  /** Moves the point out of people and of what is in `solid`; true if it did. */
+  keep(out) {
+    const { list, solid } = this, wheels = !!this.game.ride?.kind; // those who stroll make way for feet, not for wheels
+    let moved = false;
+    for (let i = 0; i < list.length + solid.length; i++) {
+      const p = i < list.length ? list[i] : null, s = p ? p.actor : solid[i - list.length], r = p ? BODY : s.r + 0.35;
+      if (p && (p.seat || !s.visible || (p.walk && !wheels) || s === this.mover)) continue;
+      const dx = out.x - s.x, dz = out.z - s.z, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      const d = Math.sqrt(d2) || 1;
+      out.x = s.x + (d2 ? dx / d : 1) * r; out.z = s.z + (d2 ? dz / d : 0) * r;
+      moved = true;
+    }
+    return moved;
   }
 
   /** The nearest person to talk to within `reach`, or null. */
@@ -143,6 +150,45 @@ export class Folk {
     for (const p of this.list) if (p.seat) { p.seat.cheer = (loud ? 4 : 1.6) + ((i * 0.37) % 1); if (loud && i % 3 === 0) p.actor.play('cheer', { duration: 2.6 + ((i * 0.23) % 0.6), then: 'sit' }); i++; }
   }
 
+  /** Somebody comes riding: out of his line, and back when he is past. True while that takes all of p's attention. */
+  dodge(p, dt, dx, dz, d) {
+    const { ride, ground } = this.game, a = p.actor, s = Math.sin(ride.yaw), c = Math.cos(ride.yaw);
+    const ahead = -(dx * s + dz * c), side = dz * s - dx * c; // of p, seen from the saddle; + = to his left
+    if (ride.speed > 2 && ahead > -0.5 && ahead < 2.5 + ride.speed * 0.9 && Math.abs(side) < ROOM + (ride.kind === 'moto' && side < 0 ? 0.5 : 0)) {
+      if (!p.aside) { this.stop(a); p.aside = { x: a.x, z: a.z, way: side >= 0 ? 1 : -1 }; if (a.anim !== 'idle') a.play('idle'); }
+      const { way } = p.aside, step = 4.2 * dt;
+      for (const k of [way, -way]) { // to the nearer side, if there is room
+        const x = a.x + c * k * step, z = a.z - s * k * step;
+        if (!ground.isOpen?.(x + c * k * 0.3, z - s * k * 0.3) || Math.hypot(x - p.aside.x, z - p.aside.z) > 2.6) continue;
+        a.x = x; a.z = z; a.y = ground.heightAt(x, z);
+        p.aside.way = k;
+        break;
+      }
+      a.heading = Math.atan2(dx, dz);
+      return true;
+    }
+    if (!p.aside) return false;
+    if (d < CLEAR && ahead > -CLEAR) return true;
+    if (!p.waved) { p.waved = true; p.hello = 45; a.mood = 'happy'; a.play('wave', { duration: 1.3 }); }
+    if (a.anim === 'wave') return true;
+    const { x, z } = p.aside;
+    p.aside = null; p.waved = false;
+    a.mood = 'calm';
+    if (!p.walk) this.go(a, x, z, 1.8).then(() => { if (!p.away && !p.seat && this.busy !== p.id) { a.x = x; a.z = z; a.heading = p.home.yaw; this.rest(p); } });
+    return false;
+  }
+
+  /** A bell or a horn: whoever is near looks up and waves. */
+  heard(x, z) {
+    for (const p of this.list) {
+      const a = p.actor, d = Math.hypot(a.x - x, a.z - z);
+      if (d > 14 || p.seat || p.gone || p.aside || SITS.has(a.anim) || p.id === this.busy || this.moves.some((m) => m.actor === a)) continue;
+      a.mood = 'happy';
+      a.play('wave', { duration: 1.4 });
+      p.left = Math.max(p.left, 2.5); p.pause = Math.max(p.pause, 1.4); p.hello = 20;
+    }
+  }
+
   // ------------------------------------------------------------------ every frame
 
   update(dt) {
@@ -161,8 +207,9 @@ export class Folk {
       a.look.yaw += (yaw - a.look.yaw) * k;
       a.look.pitch += ((seen ? Math.max(-0.3, Math.min(0.3, (player.y + 1.35 - a.y - a.def.height * a.scale * 0.86) / Math.max(d, 0.8))) : 0) - a.look.pitch) * k;
       if (p.id === this.busy) continue;
+      if (field && (game.ride?.kind || p.aside) && !p.away && !SITS.has(a.anim) && this.dodge(p, dt, dx, dz, d)) { a.speed = 0; continue; }
       if (p.walk) { this.stroll(p, dt, d, off); continue; }
-      if (field && d < HELLO && seen && !p.hello && !SITS.has(a.anim)) { p.hello = 45; a.mood = 'happy'; a.play('wave', { duration: 1.5 }); p.left = Math.max(p.left, 3.5); }
+      if (field && d < (game.ride?.kind ? HELLO * 1.8 : HELLO) && seen && !p.hello && !SITS.has(a.anim)) { p.hello = 45; a.mood = 'happy'; a.play('wave', { duration: 1.5 }); p.left = Math.max(p.left, 3.5); }
       if (!p.away && !SITS.has(a.anim)) { if (d < TURN && field && Math.abs(off) > 0.9) a.faceTo(player.x, player.z); else if (d > TURN + 1.5 && a.heading !== p.home.yaw) a.heading = p.home.yaw; }
       if (p.away || (p.left -= dt) > 0) continue;
       p.turn = (p.turn + 1) % p.habit.length;
