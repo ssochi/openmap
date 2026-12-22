@@ -102,13 +102,11 @@ test('MSAA only within its own pixel limit', () => {
   assert.equal(samples('ultra', 3840, 2160), 4);
 });
 
-test('targets: 32 bits a pixel where the alpha is not read, when the device can render to it', () => {
+test('targets: 32 bits a pixel for bloom and shafts when the device can render to it, never for the scene', () => {
   const extensions = ['EXT_color_buffer_float'];
-  const type = (o) => setup({ quality: 'medium', ...o }).post.sceneTarget.texture.type;
-  assert.equal(type({ extensions }), UnsignedInt101111Type);
-  assert.equal(type({ extensions: [] }), HalfFloatType);
-  assert.equal(type({ extensions, quality: 'high' }), HalfFloatType); // the mask lives in the alpha
-  const { frame } = setup({ quality: 'high', extensions });
-  const formats = frame().filter((d) => d.rt && !d.scene).map((d) => d.rt.texture);
+  const targets = (options) => setup(options).frame().filter((d) => d.rt && !d.scene).map((d) => d.rt.texture);
+  for (const quality of ['medium', 'high']) assert.equal(setup({ quality, extensions }).post.sceneTarget.texture.type, HalfFloatType); // clear skies show bands
+  assert.ok(targets({ quality: 'high' }).every((t) => t.type !== UnsignedInt101111Type));
+  const formats = targets({ quality: 'high', extensions });
   assert.ok(formats.some((t) => t.type === UnsignedInt101111Type) && formats.some((t) => t.format === RGFormat));
 });

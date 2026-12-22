@@ -19,8 +19,9 @@ FXAA（调低了子像素混合，保住卡通贴图的清晰）──► 画布
 没有描边和景深时（medium、gallery）FXAA 直接在 composite 里做（只对中心像素调色一次），省掉 ldrRT 和一次全屏 pass
 ```
 
-目标格式（设备支持 `EXT_color_buffer_float` 时；否则全部退回 HalfFloat RGBA）：不读 alpha 的目标——泛光、光束、景深副本，
-以及没有 mask 时的 sceneRT——用 `R11F_G11F_B10F`（每像素 4 字节而不是 8）；AO 用 R8，模糊后的 AO + 深度用 RG16F。
+目标格式（设备支持 `EXT_color_buffer_float` 时；否则全部退回 HalfFloat RGBA）：泛光和光束不读 alpha，
+用 `R11F_G11F_B10F`（每像素 4 字节而不是 8）；AO 用 R8，模糊后的 AO + 深度用 RG16F。sceneRT 即使不需要 alpha 也保持 HalfFloat：
+11/10 位浮点只有 6/5 位尾数，晴空的渐变上会出现色带。
 
 要点：
 

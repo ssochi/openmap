@@ -574,8 +574,9 @@ export function createPost(renderer, scene, camera, options = {}) {
     disposeTargets();
     targetKey = key;
     if (!s.post) return;
+    // Not the packed format, even where the alpha is free: its 5 and 6 bit mantissas draw bands into a clear sky.
     sceneRT = new WebGLRenderTarget(w, h, {
-      ...(!hdr ? { type: UnsignedByteType } : needMask ? { type: HalfFloatType } : packed), samples, minFilter: LinearFilter, magFilter: LinearFilter,
+      type: hdr ? HalfFloatType : UnsignedByteType, samples, minFilter: LinearFilter, magFilter: LinearFilter,
       depthBuffer: true, stencilBuffer: needMask, resolveDepthBuffer: needDepth, resolveStencilBuffer: false,
       depthTexture: needDepth ? new DepthTexture(w, h, UnsignedInt248Type) : null,
     });
@@ -593,7 +594,7 @@ export function createPost(renderer, scene, camera, options = {}) {
     }
     for (let i = 0; i < levels; i++) bloomRTs.push(target(Math.ceil(w / 2 ** (i + 2)), Math.ceil(h / 2 ** (i + 2)), packed.type, packed));
     if (s.shafts > 0) shaftRT = target(Math.ceil(w / 4), Math.ceil(h / 4), packed.type, packed);
-    if (s.dof > 0) halfRT = target(Math.ceil(w / 2), Math.ceil(h / 2), packed.type, packed);
+    if (s.dof > 0) halfRT = target(Math.ceil(w / 2), Math.ceil(h / 2), HalfFloatType);
     if (s.fxaa && !foldFxaa) ldrRT = target(w, h, UnsignedByteType);
     configureComposite();
   }
