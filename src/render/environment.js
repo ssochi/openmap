@@ -14,7 +14,7 @@ import { directionFromAngles, sceneUniforms, setSceneFromPreset } from './scene.
 import { Sky } from './sky.js';
 import { AmbientParticles } from './particles.js';
 import { applyWeather, clonePreset, fogDensityScale, lerpLook, lookAtTime } from './timeofday.js';
-import { createSun } from './shadows.js';
+import { createSun, MOBILE_SHADOWS } from './shadows.js';
 import { adoptMaterials } from './materials.js';
 
 export { PRESETS };
@@ -280,6 +280,7 @@ export class Environment {
   setShadowRange(range, far = null) {
     this.shadowRange = range;
     this.shadowFar = far ?? range * 4.3;
+    if (this.sun.shadow.mobile) this.shadowFar = Math.min(this.shadowFar, MOBILE_SHADOWS.far);
     this.sun.shadow.camera.far = this.shadowFar;
     return this;
   }
@@ -342,6 +343,7 @@ export class Environment {
     key.frame++;
     if (moved || key.frame >= this.shadowInterval || !this._shadowInit) {
       sh.needsUpdate = true;
+      sh.schedule(this.sun, camera);
       key.frame = 0;
       key.m.copy(camera.matrixWorld);
       key.p.copy(camera.projectionMatrix);

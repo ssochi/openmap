@@ -405,6 +405,7 @@ export class WorldMap {
     }
 
     group.add(this.scatterer.build());
+    if (env) this.scatterer.attachShadow(env.sun.shadow);
 
     // Tree cover darkens the ground (and the grass blades) below the crowns.
     const crown = new Map();

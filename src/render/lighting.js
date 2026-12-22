@@ -22,7 +22,7 @@
 // Programs also carry the shader tier and flags of tier.js (defineBlock / shaderKey).
 import { Color, ShaderChunk, Vector2, Vector4 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from './scene.js';
-import { CASCADES, shadowUniforms } from './shadows.js';
+import { cascadeCount, shadowUniforms } from './shadows.js';
 import { defineBlock, shaderKey } from './tier.js';
 
 export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5 };
@@ -158,6 +158,12 @@ vec3 olPointLight(vec3 lv, vec3 color, float range, vec3 n) {
 /** Procedural albedo variation so vertex-coloured models look hand-painted. */
 vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   if (mode < 0.5 || k <= 0.0) return albedo;
+#ifdef OM_MOBILE
+  // Phones: one noise per pixel, stretched per material (bark along the trunk, wood across the grain).
+  vec3 m = mode < 1.5 ? vec3(2.2) : mode < 2.5 ? vec3(1.7) : mode < 3.5 ? vec3(7.0, 1.2, 7.0) : vec3(3.0, 12.0, 3.0);
+  float b = olNoise3(p * m) - 0.5;
+  return albedo * mix(vec3(1.0), (1.0 + b * 0.2) * (vec3(1.0) + b * vec3(0.05, 0.0, -0.05)), k);
+#else
   float v = 0.0;
   vec3 hue = vec3(1.0);
   if (mode < 1.5) {
@@ -191,6 +197,7 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     v = (w - 0.5) * 0.08 + (olNoise3(p * 3.0) - 0.5) * 0.08;
   }
   return albedo * mix(vec3(1.0), hue * (1.0 + v), k);
+#endif
 }
 
 #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
@@ -210,6 +217,28 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     s += olShadowTap(vec3(c.xy + vec2(0.35 * r.x, -r.y), c.z));
     return s / 6.0;
   }
+#ifdef OM_MOBILE
+  /** Phones: near cascade 3 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
+  float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
+    if (!receiveShadow) return 1.0;
+    float slope = 0.4 + 0.6 * (1.0 - abs(dot(wn, uSunDir)));
+    vec4 c0 = sunShadowCascade[0], c1 = sunShadowCascade[1];
+    float s0 = 1.0, s1 = 1.0;
+    if (viewDepth < c0.y) {
+      vec3 p = (sunShadowMatrix[0] * vec4(wp + wn * (c0.w * uOmShadowBias.x * slope) + uSunDir * (c0.w * uOmShadowBias.y), 1.0)).xyz;
+      vec2 r = 1.1 / sunLightShadows[0].shadowMapSize;
+      s0 = (olShadowTap(vec3(p.xy + vec2(r.x, 0.3 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.7 * r.x, 0.8 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.3 * r.x, -r.y), p.z))) * 0.3333;
+    }
+    if (viewDepth >= c0.z && viewDepth < c1.y) {
+      vec3 p = (sunShadowMatrix[1] * vec4(wp + wn * (c1.w * uOmShadowBias.x * slope) + uSunDir * (c1.w * uOmShadowBias.y), 1.0)).xyz;
+      // The far box is the right half of the atlas; fade out towards its edge and the shadow distance.
+      vec2 e = abs(vec2(p.x * 4.0 - 3.0, p.y * 2.0 - 1.0));
+      float edge = max(e.x, e.y);
+      if (edge < 0.985 && p.z < 1.0) s1 = mix(olShadowTap(p), 1.0, max(smoothstep(0.85, 0.98, edge), smoothstep(c1.z, c1.y, viewDepth)));
+    }
+    return smoothstep(0.1, 0.9, mix(s0, s1, smoothstep(c0.z, c0.y, viewDepth)));
+  }
+#else
   /** Cascaded sun shadow: 1 = lit. Bias and softness scale with each cascade's texel size. */
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
     if (!receiveShadow) return 1.0;
@@ -230,6 +259,7 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur.
     return smoothstep(0.1, 0.9, shadow);
   }
+#endif
 #else
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) { return 1.0; }
 #endif
@@ -253,7 +283,11 @@ const LIT_LIGHTS = /* glsl */ `
   } else {
     vec3 L = uSunDir;
     float ndl = dot(olN, L);
+    #ifdef OM_MOBILE
+    float wobble = 0.0;
+    #else
     float wobble = (olNoise3(vOmLocal * 2.3 + vOmOrigin * 0.37) - 0.5) * uOmShade.w * 2.0;
+    #endif
     float band = olDiffuse(ndl + wobble, uOmShade.x, uOmShade.y, uOmShade.z);
     float shadow = olSunShadow(vOmWorld, olN, vViewPosition.z);
     float cloud = vOmCloud;
@@ -318,7 +352,7 @@ const LIT_FADE = /* glsl */ `
 #ifdef OM_FADE
 if (uOmFade.x > 0.0) {
   // Screen-door fade near the draw distance (per instance, so whole plants dissolve together).
-  float olDist = distance(cameraPosition.xz, vOmOrigin.xz);
+  float olDist = distance(cameraPosition, vOmOrigin);
   float olA = 1.0 - smoothstep(uOmFade.x - uOmFade.y, uOmFade.x, olDist);
   float olIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (olA < 0.999 && olA <= olIgn) discard;
@@ -337,12 +371,12 @@ diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, vec3(
 `;
 
 const LIT_FOG = /* glsl */ `
-outgoingLight = omFog(outgoingLight, vOmWorld, cameraPosition);
+outgoingLight = omGrade(omFog(outgoingLight, vOmWorld, cameraPosition));
 #include <opaque_fragment>
 `;
 
-// three's shadow declarations, with our cascade count (shadows.js renders CASCADES viewports).
-const SHADOW_PARS = ShaderChunk.shadowmap_pars_fragment.replace('#define SUN_LIGHT_CASCADES 2', `#define SUN_LIGHT_CASCADES ${CASCADES}`);
+// three's shadow declarations, with the cascade count of the shader tier (shadows.js).
+const shadowPars = () => ShaderChunk.shadowmap_pars_fragment.replace('#define SUN_LIGHT_CASCADES 2', `#define SUN_LIGHT_CASCADES ${cascadeCount()}`);
 
 function replaceOrThrow(src, search, replacement, what) {
   if (!src.includes(search)) throw new Error(`lighting: cannot find ${search} in ${what} shader`);
@@ -376,7 +410,7 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     vs = replaceOrThrow(vs, '#include <common>', `${SCENE_GLSL}\n#include <common>`, 'vertex');
     vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}\nvoid main() {\n  vOmLocal = position;`);
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
-    fs = fs.replace('#include <shadowmap_pars_fragment>', SHADOW_PARS);
+    fs = fs.replace('#include <shadowmap_pars_fragment>', shadowPars());
     fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\nvoid main() {`);
     if (isFaded(material)) fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
     fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');

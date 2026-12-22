@@ -1,35 +1,11 @@
 // Placing assets on the terrain: rule-based scattering and GPU instancing.
-import { Color, Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { Noise, clamp, rng } from '../modeler/math.js';
-import { assetInfo, assetParts } from '../assets/index.js';
-import { fadedMaterial } from '../render/materials.js';
+import { assetInfo } from '../assets/index.js';
+import { ScatterBatches } from './scatterBatches.js';
 import { makeBrush } from './Terrain.js';
 
 const UP = new Vector3(0, 1, 0);
-const CHUNK = 64;
-
-/** Default draw distance by asset footprint: small plants vanish sooner than trees. */
-function defaultDrawDistance(name) {
-  const info = assetInfo(name);
-  if (info.drawDistance) return info.drawDistance;
-  const cat = info.category;
-  if (cat === 'tree') return 2000;
-  if (cat === 'rock') return info.radius > 0.8 ? 1500 : 220;
-  if (cat === 'bush') return 420;
-  return 170; // flowers, ferns, mushrooms ...
-}
-
-/** Distance beyond which a chunk of instances switches to the low-detail mesh (0 = never). */
-function defaultLodDistance(name) {
-  const info = assetInfo(name);
-  if (info.lod === false) return 0;
-  if (info.lodDistance !== undefined) return info.lodDistance;
-  const cat = info.category;
-  if (cat === 'tree') return 150;
-  if (cat === 'rock') return info.radius > 0.8 ? 130 : 0;
-  if (cat === 'bush') return 70;
-  return 0;
-}
 
 export class Scatter {
   constructor(map) {
@@ -189,66 +165,30 @@ export class Scatter {
     return placed;
   }
 
-  /** Build the instanced meshes. Returns a Group; call updateVisibility(camera) each frame. */
+  /** Build the instanced batches (scatterBatches.js). Returns a Group; call updateVisibility(camera) each frame. */
   build() {
-    const root = new Group();
-    root.name = 'scatter';
-    const groups = new Map();
-    for (const inst of this.instances) {
-      const cx = Math.floor(inst.x / CHUNK), cz = Math.floor(inst.z / CHUNK);
-      const key = `${inst.name}|${inst.variant}|${JSON.stringify(inst.params)}|${cx}|${cz}`;
-      let g = groups.get(key);
-      if (!g) groups.set(key, (g = { name: inst.name, variant: inst.variant, params: inst.params, cx, cz, list: [] }));
-      g.list.push(inst);
-    }
-    const m = new Matrix4(), p = new Vector3(), s = new Vector3(), c = new Color();
-    this.chunks = [];
-    for (const g of groups.values()) {
-      const opts = { seed: g.variant, ...(g.params || {}) };
-      const drawDistance = defaultDrawDistance(g.name);
-      const lodDistance = this.lod === false ? 0 : defaultLodDistance(g.name);
-      const center = new Vector3((g.cx + 0.5) * CHUNK, 0, (g.cz + 0.5) * CHUNK);
-      // Full detail up to lodDistance, the decimated version beyond it (per chunk).
-      const levels = [{ parts: assetParts(g.name, opts), near: 0, far: drawDistance }];
-      if (lodDistance > 0 && lodDistance < drawDistance) {
-        levels[0].far = lodDistance;
-        levels.push({ parts: assetParts(g.name, opts, 1), near: lodDistance, far: drawDistance });
-        // Trees are visible for kilometres: a third, very light level far away.
-        if (lodDistance * 2.8 < drawDistance) {
-          levels[1].far = lodDistance * 2.8;
-          levels.push({ parts: assetParts(g.name, opts, 2), near: lodDistance * 2.8, far: drawDistance });
-        }
-      }
-      for (const level of levels) for (const part of level.parts) {
-        // Small things dissolve (screen-door) before their draw distance instead of popping.
-        const material = drawDistance < 1000 ? fadedMaterial(part.material, drawDistance) : part.material;
-        const im = new InstancedMesh(part.geometry, material, g.list.length);
-        g.list.forEach((inst, i) => {
-          im.setMatrixAt(i, m.compose(p.set(inst.x, inst.y, inst.z), inst.quaternion, s.setScalar(inst.scale)));
-          if (inst.tint !== null) im.setColorAt(i, c.setScalar(inst.tint));
-        });
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        im.computeBoundingSphere();
-        // Everything casts: small plants only exist near the camera, where cascade 0 gives crisp contact shadows.
-        im.castShadow = part.desc.castShadow !== false;
-        im.receiveShadow = true;
-        if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
-        root.add(im);
-        // The outermost level reaches a chunk further so nothing disappears inside its draw distance.
-        this.chunks.push({ mesh: im, center, drawDistance, near: level.near, far: level === levels[levels.length - 1] ? level.far + CHUNK : level.far });
-      }
-    }
-    this.object = root;
-    return root;
+    this.batches = new ScatterBatches(this.instances, { lod: this.lod !== false });
+    this.object = this.batches.object;
+    return this.object;
+  }
+
+  /** Let a sun shadow (shadows.js) pull its casters from the batches. */
+  attachShadow(shadow) {
+    shadow.casters.push((cascade, frustum, camera) => this.batches.cullCasters(cascade, frustum, camera));
   }
 
   updateVisibility(camera) {
-    if (!this.chunks) return;
-    for (const ch of this.chunks) {
-      const d = Math.hypot(ch.center.x - camera.position.x, ch.center.z - camera.position.z);
-      ch.mesh.visible = d >= ch.near && d < ch.far;
-    }
+    this.batches?.cull(camera);
+  }
+
+  /** Geometry knob 0.6..1: shorter level and draw distances (dynamic quality on phones). */
+  setDetailScale(scale) {
+    this.batches?.setDetailScale(scale);
+  }
+
+  /** Materials of the small plants, for the post pipeline's outline mask. */
+  smallMaterials() {
+    return this.batches ? this.batches.smallMaterials() : [];
   }
 
   counts() {

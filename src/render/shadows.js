@@ -6,11 +6,25 @@
 //   cascade 0  ~0 .. 28 m    crisp contact shadows (grass, flowers, trunks)
 //   cascade 1  ~28 .. 105 m  trees and rocks around the player
 //   cascade 2  ~105 .. far   tree and mountain shadows out to `far` (default 600 m), faded out at the end
+//
+// Phones (shader tier 'mobile') get two cascades of 1024 texels: a near one fitted to the first 35 m, and a
+// far one centred a little ahead of the camera that is redrawn only when the camera has moved away from
+// where it was fitted, the sun moved, or something asks for it (refreshFar). The atlas region of a cascade
+// that is not redrawn is kept by scissoring the clear.
+//
+// Each cascade renders layer 0 plus its own caster layer (order.js SHADOW_LAYERS); `casters` callbacks fill
+// those lists (Scatter) right after a cascade is fitted.
 import { Matrix4, OrthographicCamera, PCFShadowMap, Vector3, Vector4, Frustum } from 'three';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightShadow } from 'three/addons/lights/SunLightShadow.js';
+import { isMobileTier } from './tier.js';
 
 export const CASCADES = 3;
+export const MOBILE_CASCADES = 2;
+/** Cascades of the current shader tier (the lit shaders are compiled for this count). */
+export const cascadeCount = () => (isMobileTier() ? MOBILE_CASCADES : CASCADES);
+/** Phones: end of the near cascade, longest shadow distance (m), texels per cascade. */
+export const MOBILE_SHADOWS = Object.freeze({ near: 35, far: 220, mapSize: 1024 });
 
 /** Shadow settings read by every lit material (see lighting.js). */
 export const shadowUniforms = {
@@ -38,10 +52,21 @@ export function cascadeSplits(near, far, count = CASCADES, lambda = 0.9) {
   return out;
 }
 
-/** SunLightShadow with three cascades; cascade data .w carries the texel size in metres. */
+const _fwd = new Vector3();
+
+/** SunLightShadow with three cascades (two on phones); cascade data .w carries the texel size in metres. */
 export class CascadedSunShadow extends SunLightShadow {
-  constructor() {
+  constructor({ mobile = isMobileTier() } = {}) {
     super();
+    const CASCADES = mobile ? MOBILE_CASCADES : 3;
+    this.mobile = mobile;
+    this.count = CASCADES;
+    /** (cascade index, Frustum, view camera) => void: fill the caster lists of a cascade about to render. */
+    this.casters = [];
+    this._draw = CASCADES; // cascades redrawn by the next shadow pass (always the nearest ones)
+    this._farPose = null; // where the far phone cascade was fitted
+    this._refreshFar = true;
+    this.camera.layers.mask = 0b11;
     while (this._cameras.length < CASCADES) {
       this._cameras.push(new OrthographicCamera());
       this._matrices.push(new Matrix4());
@@ -58,8 +83,61 @@ export class CascadedSunShadow extends SunLightShadow {
     this.depthStart = 0; // view depth where the first cascade starts (> near for cameras high above the ground)
   }
 
+  /** Redraw the far phone cascade with the next pass (new objects, changed detail ...). */
+  refreshFar() {
+    this._refreshFar = true;
+  }
+
+  /** Phones, before each shadow pass: decide whether the far cascade is drawn again. */
+  schedule(light, viewCamera) {
+    if (!this.mobile) return;
+    const e = viewCamera.matrixWorld.elements, far = this.camera.far;
+    // Horizontal view direction; looking straight down, the camera's up vector.
+    _fwd.set(-e[8], 0, -e[10]);
+    if (_fwd.lengthSq() < 0.02) _fwd.set(e[4], 0, e[6]);
+    _fwd.normalize();
+    const x = e[12] + _fwd.x * far * 0.35, z = e[14] + _fwd.z * far * 0.35;
+    const p = this._farPose || (this._farPose = { x: NaN, y: 0, z: 0, far: 0, sun: new Vector3(), tiles: null });
+    const moved = !(Math.hypot(x - p.x, e[13] - p.y, z - p.z) < far * 0.06) || p.far !== far || p.sun.angleTo(light.position) > 0.004;
+    if (!moved && !this._refreshFar && this.map && p.tiles === this.map && this.map.width === this.mapSize.x * 2) { this._draw = 1; return; }
+    this._draw = 2;
+    this._refreshFar = false;
+    p.x = x; p.y = e[13]; p.z = z; p.far = far;
+    p.sun.copy(light.position);
+  }
+
+  getViewportCount() {
+    return this._draw;
+  }
+
+  getCamera(cascade = 0) {
+    // three reads this mask per object while it renders the cascade: layer 0 plus the cascade's own casters.
+    this.camera.layers.mask = 1 | (2 << cascade);
+    return this._cameras[cascade];
+  }
+
+  _keepUndrawn() {
+    // The atlas is cleared through the target's scissor: cascades that are not redrawn keep their depth.
+    if (!this.map) return;
+    this.map.scissorTest = true;
+    this.map.scissor.set(0, 0, this.mapSize.x * this._draw, this.mapSize.y);
+    if (this._farPose) this._farPose.tiles = this.map;
+  }
+
+  _fillCasters(count, viewCamera) {
+    for (const fill of this.casters) for (let i = 0; i < count; i++) fill(i, this._frustums[i], viewCamera);
+  }
+
   updateMatrices(light, viewCamera) {
     if (viewCamera === undefined) return;
+    const CASCADES = this.count, draw = this._draw;
+    this._keepUndrawn();
+    this._fit(light, viewCamera, CASCADES, draw);
+    this._fillCasters(draw, viewCamera);
+    this._draw = CASCADES; // the light uniforms always see every cascade
+  }
+
+  _fit(light, viewCamera, CASCADES, draw) {
     const pad = Math.ceil(Math.max(this.radius, 3)) + 1;
     const insetX = Math.min(0.25, pad / this.mapSize.x), insetY = Math.min(0.25, pad / this.mapSize.y);
     for (let i = 0; i < CASCADES; i++) this._viewports[i].set(i + insetX, insetY, 1 - 2 * insetX, 1 - 2 * insetY);
@@ -70,7 +148,7 @@ export class CascadedSunShadow extends SunLightShadow {
     const camNear = viewCamera.near;
     const camFar = Math.max(camNear + 1e-6, Math.min(camera.far, viewCamera.far));
     const start = Math.min(Math.max(camNear, this.depthStart), camFar * 0.9);
-    const splits = cascadeSplits(start, camFar, CASCADES, this.lambda);
+    const splits = this.mobile ? [start, Math.min(Math.max(MOBILE_SHADOWS.near, start * 1.35), camFar * 0.6), camFar] : cascadeSplits(start, camFar, CASCADES, this.lambda);
     this._cascadeSplits = splits;
 
     _lightDir.setFromMatrixPosition(light.matrixWorld).negate().normalize();
@@ -97,6 +175,10 @@ export class CascadedSunShadow extends SunLightShadow {
 
     for (let i = 0; i < CASCADES; i++) {
       const last = i === CASCADES - 1;
+      if (this.mobile && last) {
+        this._fitFar(splits, camFar, camNear, draw > i, maxZ, resX, resY);
+        break;
+      }
       const cNear = i === 0 ? splits[0] : this._cascadeData[i - 1].z;
       const cFar = splits[i + 1];
       const fadeStart = cFar - (last ? this.fadeOut : this.blend) * (cFar - splits[i]);
@@ -137,21 +219,57 @@ export class CascadedSunShadow extends SunLightShadow {
       this._updateMatrix(cam, this._matrices[i], this._frustums[i], this._viewports[i]);
     }
   }
+
+  /**
+   * Far cascade of the phones: a fixed-size box around a point ahead of the camera, so turning on the spot
+   * keeps it valid. The depth range it serves follows the camera every frame; the box only when redrawn.
+   */
+  _fitFar(splits, camFar, camNear, redraw, maxZ, resX, resY) {
+    const i = 1, data = this._cascadeData[i];
+    const near = this._cascadeData[0].z;
+    const radius = Math.ceil(camFar * 0.72);
+    const texel = (2 * radius) / Math.min(resX, resY);
+    data.set(near, camFar, camFar - 0.22 * (camFar - splits[1]), texel);
+    if (!redraw) return;
+    const p = this._farPose;
+    if (p && Number.isFinite(p.x)) _center.set(p.x, p.y, p.z);
+    else _center.set(0, 0, 0);
+    _center.applyMatrix4(_viewToLight.copy(_lightOrientation).transpose());
+    const sx = (2 * radius) / resX, sy = (2 * radius) / resY, z = _center.z;
+    _center.x = Math.round(_center.x / sx) * sx;
+    _center.y = Math.round(_center.y / sy) * sy;
+    const top = z + radius + camFar;
+    _center.z = top;
+    _center.applyMatrix4(_lightOrientation);
+    const cam = this._cameras[i];
+    cam.position.copy(_center);
+    cam.quaternion.setFromRotationMatrix(_lightOrientation);
+    cam.left = -radius; cam.right = radius; cam.top = radius; cam.bottom = -radius;
+    cam.near = 0;
+    cam.far = top - z + radius * 1.6;
+    cam.coordinateSystem = this.camera.coordinateSystem;
+    cam._reversedDepth = this.camera.reversedDepth;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld();
+    this._updateMatrix(cam, this._matrices[i], this._frustums[i], this._viewports[i]);
+  }
 }
 
 /**
  * The key light (sun by day, moon by night) with cascaded shadows.
  *   far      shadow distance from the camera in metres (>= 500 for full maps)
- *   mapSize  texels per cascade (the atlas is 3 x mapSize wide)
+ *   mapSize  texels per cascade (the atlas is 3 x mapSize wide; phones: 2 x at most 1024)
  */
 export function createSun({ far = 600, mapSize = 2048, castShadow = true } = {}) {
   const sun = new SunLight(0xffffff, 0);
   sun.name = 'sun';
   sun.shadow.dispose();
-  sun.shadow = new CascadedSunShadow();
-  sun.shadow.mapSize.set(mapSize, mapSize);
+  const mobile = isMobileTier();
+  const size = mobile ? Math.min(mapSize, MOBILE_SHADOWS.mapSize) : mapSize;
+  sun.shadow = new CascadedSunShadow({ mobile });
+  sun.shadow.mapSize.set(size, size);
   sun.shadow.camera.near = 1;
-  sun.shadow.camera.far = far;
+  sun.shadow.camera.far = mobile ? Math.min(far, MOBILE_SHADOWS.far) : far;
   // Biases are applied in the lighting shader in texel units per cascade (shadowUniforms).
   sun.shadow.bias = 0;
   sun.shadow.normalBias = 0;

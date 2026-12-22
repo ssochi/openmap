@@ -6,10 +6,9 @@
 // (drawn last at the far plane with depthTest on, so it only shades pixels nothing else covered).
 // Transparent objects (water, particles) keep three's back-to-front sorting inside their own list.
 //
-// SHADOW_LAYERS name the object layers that sun shadow lights render. Every object stays on layer 0 for
-// the main camera; casters also enable the layer of each shadow light they belong to (near: small and
-// close casters, far: trees, big rocks, terrain), so a light can refresh its own caster set on its own
-// schedule.
+// SHADOW_LAYERS name the object layers the sun shadow cascades render besides layer 0 (nearest cascade
+// first; phones have two, layers 1 and 2). An object on layer 0 is drawn by the camera and casts into every
+// cascade; one that is only on a cascade's layer is a shadow-only caster for that cascade.
 
 export const RENDER_ORDER = Object.freeze({
   grass: 0,
@@ -23,5 +22,6 @@ export const RENDER_ORDER = Object.freeze({
 
 export const SHADOW_LAYERS = Object.freeze({
   near: 1,
-  far: 2,
+  mid: 2,
+  far: 3,
 });

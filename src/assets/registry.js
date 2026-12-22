@@ -68,6 +68,7 @@ export function buildAsset(name, opts = {}) {
 //               L2 = 6 blobs (<= 250 tris, 1 draw)
 //   'conifer'   needles, underside and trunk merged into one opaque material and decimated (1 draw)
 //   'spire'     conifer proxy: stacked cones fitted to the needles (<= 250 tris, 1 draw)
+//               L3 (trees beyond ~1 km, phones ~310 m) = 2 blobs or 2 cones, <= 44 tris
 //   'blobs'     leafy mass as a few opaque blobs (bushes, <= 120 tris, 1 draw)
 // Defaults: tree.* with a crown and >= 1,000 triangles -> crown / crown (broadleaf) or conifer / spire
 // (needles); bush.* with opaque foliage -> decimate / blobs; everything else -> decimate.
@@ -95,12 +96,14 @@ export const LOD_RECIPES = {
     }
     return lodMesh(poly, { ratio: ratio ** ctx.level, cards: cards ** ctx.level, ...o });
   },
-  crown: (poly, o, ctx) => crownProxy(poly, ctx.level <= 1
+  crown: (poly, o, ctx) => crownProxy(poly, ctx.level >= 3
+    ? { k: 2, detail: 0, scale: 2.1, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
+    : ctx.level <= 1
     ? { k: 9, detail: 1, scale: 1.75, wrap: 0.5, rim: 0.15, rimGrow: 1, wood: 0.12, budget: 750, seed: ctx.seed, ...o }
     : { k: 10, detail: 0, scale: 1.9, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),
-  conifer: (poly, o, ctx) => boughProxy(poly, ctx.level <= 1
+  conifer: (poly, o, ctx) => (ctx.level >= 3 ? spireProxy(poly, { tiers: 2, segments: 5, wood: 0, budget: 40, ...o }) : boughProxy(poly, ctx.level <= 1
     ? { under: true, wood: 0.12, budget: 750, ...o }
-    : { under: false, kite: true, spread: 1.35, heart: 0.3, wood: 0.06, budget: 250, ...o }),
+    : { under: false, kite: true, spread: 1.35, heart: 0.3, wood: 0.06, budget: 250, ...o })),
   spire: (poly, o) => spireProxy(poly, { tiers: 7, segments: 7, budget: 250, ...o }),
   blobs: (poly, o, ctx) => blobProxy(poly, { k: 4, detail: 0, wood: 0, budget: 120, seed: ctx.seed, ...o }),
 };
@@ -181,7 +184,8 @@ export function lodCastShadow(name, level, desc = {}) {
  * Renderable parts ([{ geometry, material, desc }]) for an asset, cached and shared.
  * lod = 1, 2 give the low-detail versions for distant instances (assetLod). Their desc carries the
  * per-level metadata (castShadow false where the level does not cast; see lodCastShadow); the
- * materials are the same as the descriptors' own.
+ * materials are the same as the descriptors' own (desc.casts = the part casts at level 0: shadow-only
+ * batches in Scatter pick their own level).
  */
 export function assetParts(name, opts = {}, lod = 0) {
   const def = assetInfo(name);
@@ -192,7 +196,7 @@ export function assetParts(name, opts = {}, lod = 0) {
     parts = polyToParts(assetLod(name, opts, lod));
     if (lod) {
       parts = parts.map((part) => (lodCastShadow(name, lod, part.desc) || part.desc.castShadow === false
-        ? part : { ...part, desc: { ...part.desc, castShadow: false } }));
+        ? part : { ...part, desc: { ...part.desc, castShadow: false, casts: true } }));
     }
     partsCache.set(key, parts);
   }
