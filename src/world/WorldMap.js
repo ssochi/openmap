@@ -24,6 +24,8 @@ import { Scatter } from './Scatter.js';
 import { assetParts } from '../assets/index.js';
 import { createBackdrop } from './Backdrop.js';
 import { createLightShafts } from './LightShafts.js';
+import { createAtmosphere } from './Atmosphere.js';
+import { createSoundscape } from './Soundscape.js';
 import * as features from './features.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
@@ -308,6 +310,27 @@ export class WorldMap {
    */
   layer(build) {
     this.layerBuilders.push(build);
+    return this;
+  }
+
+  /**
+   * Moving air and water life (Atmosphere.js): wind streaks, seeds and pollen, falling leaves, fireflies, mist, rain in a
+   * storm, spray at falls, foam at stones, rings and sparkles. Picks by itself; every option is a multiplier:
+   *   atmosphere({ mist: 1.4, streaks: 0.5, leaves: 0, falls: [...] })
+   */
+  atmosphere(options = {}) { return this._life('atmosphere', createAtmosphere, options); }
+
+  /** Synthesised ambient sound (Soundscape.js), silent until world.start(): sound({ volume: 0.7, birds: 1, wind: 1, ... }). */
+  sound(options = {}) { return this._life('sound', createSoundscape, options); }
+
+  /** One layer per name; later calls add options. */
+  _life(name, create, options) {
+    const known = (this.lifeOptions ||= {})[name];
+    if (known) Object.assign(known, options);
+    else {
+      this.lifeOptions[name] = { ...options };
+      this.layer((ctx) => create(ctx, this.lifeOptions[name]));
+    }
     return this;
   }
 

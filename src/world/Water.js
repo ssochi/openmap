@@ -139,7 +139,7 @@ void main() {
   // Normal: the mipmaps calm the ripples with distance; a gentle lake swell keeps its calm patches.
   vec4 rp = river ? wRunning(p) : wRipples(p);
   float calm = 0.55 + 0.45 * smoothstep(0.35, 0.65, rp.w);
-  vec3 n = normalize(vec3(-rp.xy * (river ? 0.09 : 0.055 * calm), 1.0)).xzy;
+  vec3 n = normalize(vec3(-rp.xy * (river ? 0.05 : 0.055 * calm), 1.0)).xzy;
   float ndv = max(dot(n, v), 0.0);
   float cs = omCloudShadow(vWorld);
   float sunUp = smoothstep(-0.05, 0.12, uSunDir.y);
