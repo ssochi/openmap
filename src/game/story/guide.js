@@ -54,6 +54,9 @@ export class Guide {
     this.fly(dt, field);
   }
 
+  /** Far enough from the lens: a grain right before it would be a moon. */
+  beyond(a) { const c = this.game.camera?.position; return !c || Math.hypot(a.x - c.x, a.z - c.z) > 8.5; }
+
   fly(dt, field) {
     const { actor: a, game, v } = this, { player: p, ground, rig } = game, want = this.on && field ? 1 : 0;
     if (Math.hypot(a.x - p.x, a.z - p.z) > 34) this.size = 0; // he is somewhere else altogether
@@ -83,7 +86,7 @@ export class Guide {
     const speed = Math.hypot(v.x, v.z), was = a.heading;
     if (speed > 0.7) a.heading = Math.atan2(v.x, v.z); else if (next) a.heading = Math.atan2(next.x - a.x, next.z - a.z);
     a.speed = 0;
-    if ((this.trail = (this.trail ?? 0) + speed * dt) > GRAIN) { this.trail = 0; game.puffs?.grain?.(a.x - Math.sin(a.heading) * 0.8, a.y + 0.45, a.z - Math.cos(a.heading) * 0.8); }
+    if ((this.trail = (this.trail ?? 0) + speed * dt) > GRAIN) { this.trail = 0; if (this.beyond(a)) game.puffs?.grain?.(a.x - Math.sin(a.heading) * 0.8, a.y + 0.45, a.z - Math.cos(a.heading) * 0.8); }
     a.bank = (a.bank ?? 0) + (Math.max(-0.5, Math.min(0.5, -wrap(a.heading - was) / Math.max(dt, 1e-3) * 0.12)) - (a.bank ?? 0)) * k;
     a.nose = Math.max(-0.4, Math.min(0.5, v.y * 0.16));
     a.flap = 0.55 + Math.min(0.45, speed * 0.06 + Math.max(0, v.y) * 0.3);

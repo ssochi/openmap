@@ -133,6 +133,7 @@ export class Story {
     this.extras.length = 0;
     this.goal.on = false;
     this.guide.reset();
+    game.ui.menu?.close?.(); // starting over is asked for from inside it
     game.ui.reset?.(); // speech, questions and titles that nobody waits for any more
     game.player.stop?.();
     game.input.setPrompt(null);
@@ -396,7 +397,8 @@ export class Story {
     const spot = { x: old.x, z: old.z, yaw: atan2(p.x - old.x, p.z - old.z) };
     this.face(old.x, old.z);
     old.faceTo(p.x, p.z);
-    this.look({ x: old.x, y: old.y + 0.55, z: old.z }, { from: [old.x + sin(spot.yaw + 1.05) * 2.7, 1.15, old.z + cos(spot.yaw + 1.05) * 2.7], seconds: 0.9, fov: 38 });
+    const mx = old.x + (p.x - old.x) * 0.3, mz = old.z + (p.z - old.z) * 0.3; // both in the picture
+    this.look({ x: mx, y: old.y + 0.75, z: mz }, { from: [mx + sin(spot.yaw + 1.15) * 3.4, 1.2, mz + cos(spot.yaw + 1.15) * 3.4], seconds: 0.9, fov: 40 });
     old.play('happy');
     audio.sfx('heal', old);
     await this.say(SCENES.grow);

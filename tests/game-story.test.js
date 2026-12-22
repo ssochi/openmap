@@ -190,6 +190,16 @@ test('jump() starts every step with a party, an objective and something to do', 
   }
 });
 
+test('starting over from the menu puts the menu away before the title comes up', async () => {
+  const game = await start({ query: 'step=explore' }), seen = [];
+  game.setMode('menu');
+  game.ui.menu = { close() { seen.push(game.mode); game.setMode('field'); } };
+  const title = game.ui.title;
+  game.ui.title = (o) => { seen.push(game.mode); return title(o); };
+  game.restart();
+  assert.deepEqual(seen, ['menu', 'title']);
+});
+
 test('everybody has something to say in every step, and nothing breaks', async () => {
   for (const { id } of STEPS.slice(3)) {
     if (id === 'seal') continue; // one long scene

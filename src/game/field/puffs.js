@@ -99,7 +99,7 @@ void main() {
   }
 
   /** One grain of the trail behind something that flies. */
-  grain(x, y, z) { const { r } = this; this.one(x, y, z, r.range(-0.12, 0.12), r.range(-0.05, 0.1), r.range(-0.12, 0.12), 0.1, r.range(0.15, 0.22), r.range(2.4, 3.2), GOLD, 0.95); }
+  grain(x, y, z) { const { r } = this; this.one(x, y, z, r.range(-0.12, 0.12), r.range(-0.05, 0.1), r.range(-0.12, 0.12), 0.1, r.range(0.14, 0.2), r.range(1.6, 2.1), GOLD, 0.95); }
 
   update(dt) {
     this.alive -= dt;

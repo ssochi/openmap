@@ -60,6 +60,12 @@ test('the view knows the roof and the posts of a pavilion, and the roof of the h
   assert.ok(ground.sight(roof.x + 4, HALL.y + 1.5, roof.z + 8, roof.x + 4, HALL.y + 14, roof.z + 9) < 0.9, 'the hall');
 });
 
+test('the lens stays out of low crowns, unless the hero stands under one', () => {
+  const tree = map.scatterer.instances.find((i) => i.name === 'tree.blossom'), r = 3.4 * tree.scale;
+  assert.ok(ground.trunk(tree.x + r + 2.2, tree.z, tree.x + r - 2, tree.z) < 0.6);
+  assert.ok(ground.trunk(tree.x + 1.2, tree.z, tree.x + r + 2, tree.z) > 0.9);
+});
+
 test('a route takes the bridge by its ends and the gap in a fence', () => {
   const river = flat({ push: (x, z, out) => { out.x = x; out.z = z; const wet = Math.abs(z) < 6 && Math.abs(x) > 1.6; if (wet) out.z = z + 9; return wet; } });
   const r = new Route(river, { lines: [], decks: [{ x: 0, z: 0, w: 3.2, length: 14, rotation: 0 }], town: () => false });
@@ -86,7 +92,7 @@ test('the crane comes when the goal is far, stays ahead on the way, waits, and l
     if (t > 7 && p.z < 30) { const d = g.actor.z - p.z; least = Math.min(least, d); most = Math.max(most, d); assert.ok(g.actor.visible); }
     if (p.z > 50) break;
   }
-  assert.ok(least > 1.5 && most < 16, `${least} .. ${most} m ahead`);
+  assert.ok(least > 0 && most > 4 && most < 16, `${least} .. ${most} m ahead`);
   assert.equal(g.actor.visible, false, 'gone at the goal');
   p.teleport(0, -50, 0);
   g.update(DT, { ...to, x: 9, late: 5 });

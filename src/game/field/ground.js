@@ -22,6 +22,7 @@ const BIG = 0.75; // circles at least this wide block the view (m); thin trunks 
 const RAMP = 1.2; // a deck meets the ground around its ends over this length (m)
 const LENS = 0.28; // room a tree must leave around the lens (m)
 const LIMBS = 1.3; // the lens is this far above a walker's body: limbs from 1.65 to 3.25 m (m)
+const LOW = { 'tree.blossom': 3.4 }; // crowns that hang down to the lens: radius at that height (m)
 const RAIL = 0.12; // half thickness of the railings along a deck
 
 const solid = (i) => !(i.name.startsWith('town.') && PASS.has(i.name.slice(5)));
@@ -184,8 +185,13 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   const trees = instances.filter((i) => i.name.startsWith('tree.'));
   const stems = new PropGrid(trees.flatMap((i) => { const r = (i.params?.trunk ?? assetInfo(i.name).params.trunk ?? 0) * (i.scale ?? 1); return r > 0.1 ? [i.x, i.z, r * 1.1] : []; }).concat(pillars), base.size, { body: LENS });
   const limbs = new PropGrid(wide(propCircles(only(map, trees.map((i) => ({ ...i, y: i.y - LIMBS })))), 0.11).concat(pillars), base.size, { body: LENS });
+  const crowns = new PropGrid(trees.flatMap((i) => (LOW[i.name] ? [i.x, i.z, LOW[i.name] * (i.scale ?? 1)] : [])), base.size, { body: LENS });
   const trunk = (ax, az, bx, bz) => {
     const dx = bx - ax, dz = bz - az, len = Math.sqrt(dx * dx + dz * dz);
+    if (len > 1.7 && !within(crowns, ax + (dx / len) * 1.5, az + (dz / len) * 1.5)) for (let d = 1.7; d < len; d += 0.25) if (within(crowns, ax + (dx / len) * d, az + (dz / len) * d)) return Math.min(trunks(ax, az, dx, dz, len), d / len);
+    return trunks(ax, az, dx, dz, len);
+  };
+  const trunks = (ax, az, dx, dz, len) => {
     for (let d = 0.5; d < len + LENS; d += 0.25) if (within(d < 1.7 ? stems : limbs, ax + (dx / len) * d, az + (dz / len) * d)) return Math.min(1, d / len);
     return 1;
   };
