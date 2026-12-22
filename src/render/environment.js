@@ -4,7 +4,10 @@
 //
 //   const env = new Environment(scene, { preset: 'day', time: 9.5, shadowRange: 140 });
 //   env.setTime(18.5);  env.setPreset('overcast');  env.addLight({ position: [x, y, z], color: '#ffa040', intensity: 8, distance: 12 });
-//   env.update(camera)  // every frame
+//   env.update(camera)  // every frame; the world passes (camera, focus, { dir, altitude })
+//
+// update() never walks the scene: stock toon materials are adopted (openmap lighting) once for what
+// is in the scene when the environment is created and for what is added to the scene later.
 import { Color, Fog, PointLight, Vector2, Vector3 } from 'three';
 import { PRESETS } from './presets.js';
 import { directionFromAngles, sceneUniforms, setSceneFromPreset } from './scene.js';
@@ -17,6 +20,36 @@ import { adoptMaterials } from './materials.js';
 export { PRESETS };
 
 const _dir = new Vector3();
+
+/** Metres above the ground (terrain or water) under the camera below which the camera is never "high". */
+export const HIGH_CAMERA = 40;
+
+/**
+ * Shadow distance and cascade start for the camera (pure; Environment.update feeds it every frame).
+ *   altitude     metres above the ground (terrain or water) right under the camera
+ *   dirY         y of the unit view direction
+ *   groundDepth  nearest view depth at which the view frustum reaches the ground plane under the camera
+ *                (Infinity when it cannot, e.g. looking up)
+ * A camera high above the ground (top views, high flights) needs the cascades to reach the ground
+ * (far) and wastes nothing on the air in front of it (depthStart); anything at walking or low flying
+ * height starts them at the camera. depthStart never exceeds 2 x altitude or the nearest visible ground.
+ */
+export function shadowSpan({ altitude, dirY, groundDepth = Infinity, shadowFar, cameraFar = Infinity }) {
+  const alt = Math.max(0, altitude);
+  const groundDist = alt / Math.max(-dirY, 0.15);
+  const high = alt > HIGH_CAMERA && groundDist > shadowFar * 0.6;
+  if (!high) return { high, far: shadowFar, depthStart: 0 };
+  return { high, far: Math.min(groundDist * 1.3, cameraFar), depthStart: Math.min(groundDist * 0.8, groundDepth * 0.8, alt * 2) };
+}
+
+/** Nearest view depth at which a perspective camera's frustum reaches the plane `altitude` below it. */
+function groundDepth(camera, altitude) {
+  if (!camera.isPerspectiveCamera) return Infinity;
+  const e = camera.matrixWorld.elements; // world y of the right (e[1]), up (e[5]) and backward (e[9]) axes
+  const tanV = Math.tan((camera.fov * Math.PI) / 360) / (camera.zoom || 1);
+  const drop = e[9] + Math.abs(e[1]) * tanV * camera.aspect + Math.abs(e[5]) * tanV; // per metre of view depth
+  return drop > 1e-4 ? Math.max(0, altitude) / drop : Infinity;
+}
 
 /** Deep-assign a partial look (same shape as a preset) onto a look. */
 const _ca = new Color(), _cb = new Color();
@@ -96,6 +129,18 @@ export class Environment {
     this.options = {};
     this._apply();
     this.setShadowRange(o.shadowRange, o.shadowFar);
+
+    // Stock toon materials get the openmap lighting: what the scene holds now, then whatever is added to it
+    // (adopted on the next update). Objects added deeper in the graph later: env.adopt(object).
+    this._adopt = [...scene.children];
+    this._onChildAdded = (e) => this._adopt.push(e.child);
+    scene.addEventListener('childadded', this._onChildAdded);
+  }
+
+  /** Give stock MeshToonMaterials under `root` (default: the whole scene) the openmap lighting now. */
+  adopt(root = this.scene) {
+    adoptMaterials(root);
+    return this;
   }
 
   // ------------------------------------------------------------------ look
@@ -307,18 +352,26 @@ export class Environment {
     }
   }
 
-  /** Every frame: time of day, cloud drift, lights, sky, adoption of stock materials. */
-  update(camera, focus = null) {
+  /**
+   * Every frame: time of day, cloud drift, lights, sky, shadow range; adopts stock materials added since
+   * the last call. `view` = { dir, altitude } from the world: the camera's unit view direction and its
+   * height above the ground (terrain or water) under it. Without it: the camera's own direction and the
+   * height above focus.y (or y = 0).
+   */
+  update(camera, focus = null, view = null) {
     const u = sceneUniforms;
+    if (this._adopt.length) {
+      for (const o of this._adopt) if (o.parent) adoptMaterials(o);
+      this._adopt.length = 0;
+    }
     // Cascades follow the camera; a camera high above the ground (top view) needs them to reach further.
-    camera.getWorldDirection(_dir);
-    const groundY = focus ? focus.y : 0;
-    const groundDist = Math.max(0, camera.position.y - groundY) / Math.max(-_dir.y, 0.15);
-    const high = groundDist > this.shadowFar * 0.6;
-    const far = high ? Math.min(groundDist * 1.3, camera.far) : this.shadowFar;
-    // Nothing but air in front of a high camera: start the cascades near the ground.
-    this.sun.shadow.depthStart = high ? groundDist * 0.8 : 0;
-    if (this.sun.shadow.camera.far !== far) this.sun.shadow.camera.far = far;
+    let dir = view?.dir;
+    if (dir) camera.updateMatrixWorld();
+    else dir = camera.getWorldDirection(_dir); // also brings camera.matrixWorld up to date
+    const altitude = view?.altitude ?? camera.position.y - (focus ? focus.y : 0);
+    const span = shadowSpan({ altitude, dirY: dir.y, groundDepth: groundDepth(camera, altitude), shadowFar: this.shadowFar, cameraFar: camera.far });
+    this.sun.shadow.depthStart = span.depthStart;
+    if (this.sun.shadow.camera.far !== span.far) this.sun.shadow.camera.far = span.far;
     const now = u.uTime.value;
     const dt = this._lastTime === null ? 0 : now - this._lastTime;
     if (this._lastTime === null) u.uCloudOffset.value.copy(this._cloudSpeed).multiplyScalar(now);
@@ -339,6 +392,5 @@ export class Environment {
     }
     this.sky.update(camera, dt);
     for (const p of this.particles) p.update(camera, dt);
-    adoptMaterials(this.scene);
   }
 }

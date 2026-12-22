@@ -8,6 +8,7 @@
 //   const world = map.build(scene);   // -> three.js objects; world.update(camera, dt) every frame
 import { Group, Mesh, Vector3 } from 'three';
 import { Environment } from '../render/environment.js';
+import { RENDER_ORDER } from '../render/order.js';
 import { smoothstep, lerp, Noise } from '../modeler/math.js';
 import { Terrain } from './Terrain.js';
 import {
@@ -21,6 +22,14 @@ import { Scatter } from './Scatter.js';
 import { buildAsset } from '../assets/index.js';
 import { createBackdrop } from './Backdrop.js';
 import * as features from './features.js';
+
+// Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
+// once: three recomposes the matrix of every object with matrixAutoUpdate on every frame.
+const freeze = (o) => {
+  o.matrixAutoUpdate = false;
+  o.updateMatrix();
+};
+const freezeAdded = (e) => e.child.traverse(freeze);
 
 export class WorldMap {
   /**
@@ -381,6 +390,8 @@ export class WorldMap {
     terrainMesh.name = 'terrain';
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = true;
+    // After grass and scattered objects (they fill the depth buffer cheaply), before the backdrop and the sky.
+    terrainMesh.renderOrder = RENDER_ORDER.terrain;
     group.add(terrainMesh);
 
     if (this.waters.length) {
@@ -433,28 +444,38 @@ export class WorldMap {
       group.add(grass.object);
     }
 
+    group.traverse(freeze);
+    // Grass tiles stream in and out: freeze them as they arrive.
+    if (grass) for (const g of [grass.object, grass.near?.object]) g?.addEventListener('childadded', freezeAdded);
     scene.add(group);
+    const sea = this.waters.find((w) => w.kind === 'sea');
+    const seaLevel = sea ? sea.level : -Infinity;
     const focus = new Vector3();
     const dir = new Vector3();
+    const view = { dir, altitude: 0 };
     const world = {
       group, env, grass, terrainMesh, map: this,
       info: this.describe(),
       /** Per-frame upkeep: grass streaming, draw-distance culling, sky + shadows. */
       update: (camera, dt = 0, { grassBudget = 2 } = {}) => {
-        // Keep the camera out of the ground.
-        if (terrain.inBounds(camera.position.x, camera.position.z)) {
-          const floor = Math.max(terrain.heightAt(camera.position.x, camera.position.z), this.waterLevelAt(camera.position.x, camera.position.z)) + 0.4;
-          if (camera.position.y < floor) camera.position.y = floor;
-        }
+        const p = camera.position;
+        // Ground under the camera: terrain or water (outside the map: the border height or the sea).
+        let groundY;
+        if (terrain.inBounds(p.x, p.z)) {
+          groundY = Math.max(terrain.heightAt(p.x, p.z), this.waterLevelAt(p.x, p.z));
+          // Keep the camera out of the ground.
+          if (p.y < groundY + 0.4) p.y = groundY + 0.4;
+        } else groundY = Math.max(terrain.heightAt(p.x, p.z), seaLevel);
         if (grass) grass.update(camera, grassBudget);
         this.scatterer.updateVisibility(camera);
         if (env) {
-          // Centre the shadow area on the ground ahead of the camera.
+          // Centre the shadow area on the ground ahead of the camera (direction computed once per frame).
           camera.getWorldDirection(dir);
           const reach = env.shadowRange * 0.75;
-          focus.copy(camera.position).addScaledVector(dir, reach);
+          focus.copy(p).addScaledVector(dir, reach);
           if (terrain.inBounds(focus.x, focus.z)) focus.y = terrain.heightAt(focus.x, focus.z);
-          env.update(camera, focus);
+          view.altitude = p.y - groundY;
+          env.update(camera, focus, view);
         }
       },
       /** Build everything needed for a still frame right now. */

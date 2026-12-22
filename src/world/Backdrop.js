@@ -5,10 +5,18 @@
 // Each layer is a coarse ring-shaped height field (a few thousand triangles) with its own
 // two-tone lighting, cloud shadows and a per-layer haze, so layers separate cleanly even though
 // the regular distance fog has long reached its maximum out there.
-import { BufferAttribute, BufferGeometry, Color, Group, Mesh, ShaderMaterial } from 'three';
+//
+// Draw order (RENDER_ORDER.backdrop, after the terrain, before the sky): near to far, the ground
+// ring first, and inside each layer the nearest rows first, so the depth test rejects what is
+// hidden before it is shaded. Geometry beyond the far plane is clamped to one depth; there the
+// strict depth test (LessDepth) lets the first fragment win, which is exactly the one that won
+// under the old far-to-near order with LEQUAL.
+import { BufferAttribute, BufferGeometry, Color, Group, LessDepth, Mesh, ShaderMaterial } from 'three';
 import { Noise, clamp, lerp, smoothstep } from '../modeler/math.js';
 import { benches, dome, lobes } from './relief.js';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
+import { RENDER_ORDER } from '../render/order.js';
+import { defineBlock, shaderKey } from '../render/tier.js';
 
 export const BACKDROP_DEFAULTS = {
   layers: 3,
@@ -70,6 +78,14 @@ void main() {
   gl_FragColor = vec4(g * g, 1.0);
   #include <colorspace_fragment>
 }`;
+
+/** Shader tier / flags (tier.js) for the backdrop program. */
+function withTier(shader) {
+  const defines = defineBlock();
+  shader.vertexShader = defines + shader.vertexShader;
+  shader.fragmentShader = defines + shader.fragmentShader;
+}
+const backdropKey = () => `om-backdrop|${shaderKey()}`;
 
 const lin = (hex) => new Color(hex);
 
@@ -170,6 +186,16 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
     nrm.setXYZ(a, nx / l, ny / l, nzv / l);
     nrm.setXYZ(b, nx / l, ny / l, nzv / l);
   }
+  // Rows were built from the outside in; draw the triangles in exactly the reverse order (inner rows first,
+  // front to back). With the strict depth test, ties resolve as before (see the header).
+  const tris = index.length;
+  const reversed = new Array(tris);
+  for (let t = 0; t < tris; t += 3) {
+    reversed[tris - 3 - t] = index[t];
+    reversed[tris - 2 - t] = index[t + 1];
+    reversed[tris - 1 - t] = index[t + 2];
+  }
+  geo.setIndex(reversed);
   const c = new Color();
   for (let k = 0; k < count; k++) {
     const x = pos[k * 3], z = pos[k * 3 + 2], h = hs[k];
@@ -215,18 +241,24 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   };
   const group = new Group();
   group.name = 'backdrop';
-  const add = (geo, haze, order, name, minFog = 0.9) => {
+  // Near to far: the ground ring (rank 0), then range 0 (nearest) .. range n - 1, all below the sky.
+  const order = (rank) => RENDER_ORDER.backdrop + rank / (n + 1);
+  const add = (geo, haze, rank, name, minFog = 0.9) => {
     const material = new ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
       uniforms: { ...sceneUniforms, uHaze: { value: haze }, uMinFog: { value: minFog } },
       fog: false,
+      depthFunc: LessDepth,
     });
+    material.onBeforeCompile = withTier;
+    material.customProgramCacheKey = backdropKey;
     const mesh = new Mesh(geo, material);
     mesh.name = name;
     mesh.frustumCulled = false;
-    mesh.renderOrder = order;
+    mesh.renderOrder = order(rank);
     mesh.matrixAutoUpdate = false;
+    mesh.updateMatrix();
     group.add(mesh);
   };
   const layers = [];
@@ -247,11 +279,11 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
       haze: lerp(o.haze[0], o.haze[1], t),
     });
   }
-  // Far layers first: drawn back to front, the depth buffer sorts the rest.
+  // Built far to near (children keep that order); drawn near to far through renderOrder.
   for (let i = n - 1; i >= 0; i--) {
     const layer = layers[i];
     const geo = ringGeometry(o, layer, (x, z) => rangeHeight(nz, o, layer, x, z), colors, nz, 26);
-    add(geo, layer.haze, -900 - i, `backdrop-range-${i}`, lerp(1.02, 1.22, n === 1 ? 0 : i / (n - 1)));
+    add(geo, layer.haze, i + 1, `backdrop-range-${i}`, lerp(1.02, 1.22, n === 1 ? 0 : i / (n - 1)));
   }
   if (o.ground ?? !hasSea) {
     // Rolling land from the map border (matching its heights) out past the first range.
@@ -271,7 +303,7 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
     const rows = 28;
     // Rows bunch up near the map border, where the land is seen from close by.
     const geo = ringGeometry({ ...o, segments: 128 }, { ...flat, ease: 2.6 }, heightFn, colors, nz, rows);
-    add(geo, 0, -890, 'backdrop-ground', 0);
+    add(geo, 0, 0, 'backdrop-ground', 0);
   }
   group.userData.layers = layers;
   return group;

@@ -32,6 +32,7 @@ import {
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
 import { sceneUniforms } from './scene.js';
 import { applyLighting } from './lighting.js';
+import { defineBlock, shaderKey } from './tier.js';
 
 /** Global wind state: the same uniform objects as sceneUniforms (see scene.js). */
 export const windUniforms = {
@@ -184,14 +185,18 @@ const windPatch = (scale) => ({
 
 const FOLIAGE_PATCH = [['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);']];
 
-/** Wind for non-lit materials (the depth material used for shadows). */
+/** Wind for non-lit materials (the depth material used for shadows). Carries the shader tier like the lit ones. */
 function patchWind(material, scale) {
   const p = windPatch(scale);
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, p.uniforms);
     for (const [a, b] of p.vertex) shader.vertexShader = shader.vertexShader.replace(a, b);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `${WIND_UNIFORMS}#include <common>`);
+    const defines = defineBlock();
+    shader.vertexShader = defines + shader.vertexShader;
+    shader.fragmentShader = defines + shader.fragmentShader;
   };
+  material.customProgramCacheKey = () => `om-depth-w|${shaderKey()}`;
 }
 
 /** Default procedural detail for a part, from the asset category and the descriptor. */
@@ -238,7 +243,7 @@ const _depthCache = new Map();
  * features: { vertexColors, wind } what the geometry provides,
  *           { category } asset category (picks the default detail),
  *           { fadeFar } draw distance for the screen-door fade (set by Scatter).
- * Materials differ only in uniforms; programs are shared by (wind, foliage) + three's flags.
+ * Materials differ only in uniforms; programs are shared by (wind, foliage, fade) + three's flags.
  */
 export function makeMaterial(desc = {}, features = {}) {
   const lit = litSettings(desc, features);
@@ -266,11 +271,13 @@ export function makeMaterial(desc = {}, features = {}) {
   const windScale = features.wind ? (desc.wind ?? 1) : 0;
   const wind = windScale ? windPatch(windScale) : null;
   applyLighting(mat, {
+    // Faded materials get their own program (key suffix -fade, defines.OM_FADE): only they contain the discard.
     key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}`,
     lit,
     uniforms: wind ? wind.uniforms : {},
     vertex: wind ? wind.vertex : [],
     fragment: desc.foliage ? FOLIAGE_PATCH : [],
+    fade: lit.fadeFar > 0,
   });
 
   // Matching depth material so shadows follow the wind and the cut-outs.
@@ -281,7 +288,6 @@ export function makeMaterial(desc = {}, features = {}) {
       depth = new MeshDepthMaterial();
       if (desc.alpha) { depth.map = mat.map; depth.alphaTest = mat.alphaTest; }
       patchWind(depth, windScale);
-      depth.customProgramCacheKey = () => 'om-depth-w';
       _depthCache.set(dkey, depth);
     }
     mat.userData.depthMaterial = depth;
@@ -292,7 +298,10 @@ export function makeMaterial(desc = {}, features = {}) {
   return mat;
 }
 
-/** Same material with a screen-door fade at `fadeFar` metres (shares the shader program). */
+/**
+ * Same material with a screen-door fade at `fadeFar` metres. The faded variant compiles its own program
+ * (defines.OM_FADE, cache key suffix -fade): the fade's discard never reaches the other programs.
+ */
 export function fadedMaterial(material, fadeFar) {
   const desc = material.userData.desc;
   if (!desc || desc.fade === false || !fadeFar) return material;
@@ -301,7 +310,8 @@ export function fadedMaterial(material, fadeFar) {
 
 /**
  * Give stock MeshToonMaterials found under `root` (e.g. a plain ground disc) the openmap
- * lighting. Cheap enough to call every frame: materials are flagged once adopted.
+ * lighting. Materials are flagged once adopted. It traverses `root`: call it after building and
+ * for objects added later, not every frame (Environment adopts what is added to its scene).
  */
 export function adoptMaterials(root) {
   const soft = ramps().soft;

@@ -15,11 +15,15 @@
 //   point lights three's PointLights (campfires, lanterns) with a stepped toon falloff
 //   atmosphere   omFog (scene.js) instead of three's fog chunks
 //
-// Per-material state lives in a few vec4 uniforms (no defines), so the number of shader
-// programs stays small: one per (base shader, wind, foliage, three's own feature flags).
+// Per-material state lives in a few vec4 uniforms, so the number of shader programs stays small:
+// one per (base shader, wind, foliage, screen-door fade, three's own feature flags). The only
+// define of our own is OM_FADE: the fade's `discard` is compiled into faded programs only, every
+// other program stays free of it (a discard anywhere in a program costs early depth testing).
+// Programs also carry the shader tier and flags of tier.js (defineBlock / shaderKey).
 import { Color, ShaderChunk, Vector2, Vector4 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from './scene.js';
 import { CASCADES, shadowUniforms } from './shadows.js';
+import { defineBlock, shaderKey } from './tier.js';
 
 export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5 };
 
@@ -107,13 +111,20 @@ varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
 varying float vOmCloud;
 
-float olHash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+// Integer lattice hash, uniform in [0, 1): no sin(), so it is the same on every GPU and stays random far
+// from the origin. olLat takes a lattice point already multiplied by OL_K (noise corners then only add).
+#define OL_K uvec3(1597334673u, 3812015801u, 2798796415u)
+float olLat(highp uvec3 q) { return float(((q.x ^ q.y ^ q.z) * 1597334673u) >> 8u) * (1.0 / 16777216.0); }
+/** Hash of an integer-valued point (a lattice cell). */
+float olHash3(vec3 p) { return olLat(uvec3(ivec3(p)) * OL_K); }
 float olNoise3(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
+  highp uvec3 a = uvec3(ivec3(i)) * OL_K;
+  highp uvec3 b = a + OL_K;
   return mix(
-    mix(mix(olHash3(i), olHash3(i + vec3(1, 0, 0)), f.x), mix(olHash3(i + vec3(0, 1, 0)), olHash3(i + vec3(1, 1, 0)), f.x), f.y),
-    mix(mix(olHash3(i + vec3(0, 0, 1)), olHash3(i + vec3(1, 0, 1)), f.x), mix(olHash3(i + vec3(0, 1, 1)), olHash3(i + vec3(1, 1, 1)), f.x), f.y),
+    mix(mix(olLat(a), olLat(uvec3(b.x, a.y, a.z)), f.x), mix(olLat(uvec3(a.x, b.y, a.z)), olLat(uvec3(b.x, b.y, a.z)), f.x), f.y),
+    mix(mix(olLat(uvec3(a.x, a.y, b.z)), olLat(uvec3(b.x, a.y, b.z)), f.x), mix(olLat(uvec3(a.x, b.y, b.z)), olLat(b), f.x), f.y),
     f.z);
 }
 float olLuma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -301,8 +312,10 @@ const LIT_LIGHTS = /* glsl */ `
 }
 `;
 
+// Only injected into faded programs (material.defines.OM_FADE, see applyLighting's `fade`).
 const LIT_FADE = /* glsl */ `
 #include <clipping_planes_fragment>
+#ifdef OM_FADE
 if (uOmFade.x > 0.0) {
   // Screen-door fade near the draw distance (per instance, so whole plants dissolve together).
   float olDist = distance(cameraPosition.xz, vOmOrigin.xz);
@@ -310,6 +323,7 @@ if (uOmFade.x > 0.0) {
   float olIgn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   if (olA < 0.999 && olA <= olIgn) discard;
 }
+#endif
 `;
 
 const LIT_EMISSIVE = /* glsl */ `
@@ -335,6 +349,8 @@ function replaceOrThrow(src, search, replacement, what) {
   return src.replace(search, replacement);
 }
 
+const isFaded = (material) => material.defines?.OM_FADE !== undefined;
+
 /**
  * Turn a MeshToonMaterial into an openmap lit material.
  *   key        program cache key (materials with the same key + three features share a program)
@@ -342,13 +358,16 @@ function replaceOrThrow(src, search, replacement, what) {
  *   uniforms   extra uniforms for the hooks
  *   vertex / fragment   [[search, replace], ...] applied BEFORE the lighting patch
  *   lightHook  GLSL run after the key light (can read olSunVis, olKey, olN, olV, albedo)
+ *   fade       compile the screen-door fade (defines.OM_FADE, its own program; lit.fadeFar sets the distance)
  * Returns the material; its uniforms are material.userData.lit (see setLitUniforms).
+ * The program carries the shader tier / flags (tier.js) that are set when it compiles.
  */
-export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {}, vertex = [], fragment = [], lightHook = '' } = {}) {
+export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {}, vertex = [], fragment = [], lightHook = '', fade = false } = {}) {
   const u = createLitUniforms(lit);
   material.fog = false; // omFog replaces three's fog
   material.userData.lit = u;
   material.userData.omLit = true;
+  if (fade) material.defines = { ...material.defines, OM_FADE: '' };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, sceneUniforms, shadowUniforms, u, uniforms);
     let vs = shader.vertexShader, fs = shader.fragmentShader;
@@ -359,17 +378,18 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
     fs = fs.replace('#include <shadowmap_pars_fragment>', SHADOW_PARS);
     fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\nvoid main() {`);
-    fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
+    if (isFaded(material)) fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
     fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');
     fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', LIT_DETAIL, 'fragment');
     fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', LIT_LIGHTS.replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
     fs = fs.replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '');
     fs = replaceOrThrow(fs, '#include <opaque_fragment>', LIT_FOG, 'fragment');
     fs = fs.replace('#include <fog_fragment>', '');
-    shader.vertexShader = vs;
-    shader.fragmentShader = fs;
+    const defines = defineBlock();
+    shader.vertexShader = defines + vs;
+    shader.fragmentShader = defines + fs;
   };
-  material.customProgramCacheKey = () => key;
+  material.customProgramCacheKey = () => `${key}${isFaded(material) ? '-fade' : ''}|${shaderKey()}`;
   material.needsUpdate = true;
   return material;
 }
