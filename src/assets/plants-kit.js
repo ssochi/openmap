@@ -251,9 +251,9 @@ export function pointAlong(pts, t) {
 
 /**
  * A fern frond along a spine: a bare stalk, then pairs of tapering leaflets (one triangle each) that
- * shorten towards the tip, sweep forwards and droop a little. color(u, tip): u along the frond, tip 0 | 1.
+ * shorten towards the tip, sweep forwards (`sweep` x their length) and droop a little (`sag`). color(u, tip): u along the frond, tip 0 | 1.
  */
-export function frond(spine, { pairs, width, side, color, sag = 0.12, bare = 0.16 }) {
+export function frond(spine, { pairs, width, side, color, sag = 0.12, bare = 0.16, sweep = 0.42 }) {
   const m = new PolyMesh();
   const n = spine.length - 1;
   const at = (u) => { const f = clamp(u) * n, i = Math.min(n - 1, Math.floor(f)); return spine[i].clone().lerp(spine[i + 1], f - i); };
@@ -262,7 +262,7 @@ export function frond(spine, { pairs, width, side, color, sag = 0.12, bare = 0.1
   const across = (p, u, s, w) => {
     const T = at(u + 0.05).sub(at(u - 0.05)).normalize();
     const S = side.clone().addScaledVector(T, -side.dot(T)).normalize();
-    return p.addScaledVector(S, s * w).addScaledVector(T, w * 0.42).add(v3(0, -w * sag, 0));
+    return p.addScaledVector(S, s * w).addScaledVector(T, w * sweep).add(v3(0, -w * sag, 0));
   };
   for (let i = 0; i < pairs; i++) {
     const u = lerp(bare, 0.93, (i + 0.5) / pairs), k = (i + 0.5) / pairs;

@@ -30,7 +30,7 @@ function toUnit(p, k) {
 }
 
 /** 1 on the surface of the clump, less inside. */
-function depthIn(p, k) {
+export function depthIn(p, k) {
   const u = toUnit(p, k);
   if (k.pow === 2) return u.length();
   return (Math.abs(u.x) ** k.pow + Math.abs(u.y) ** k.pow + Math.abs(u.z) ** k.pow) ** (1 / k.pow);
