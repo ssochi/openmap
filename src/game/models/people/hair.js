@@ -61,7 +61,7 @@ function columns(n, level, closed, seed = 0) {
  */
 function comb(ctx, o, { n = 11, line, loop = null, knot = [Math.PI, 0.98], to = 0.94, puff = 0.03, root = 0.004, depth = 0.007, tips = 0, seed = 0, end = 0.022, bone = 'head', swirl = 0 }) {
   const { face, B, level, m, s } = ctx, hu = m.hu, paint = dye(o.color, o.light), way = loop ?? ((u) => [u * TAU, line(from0(u * TAU))]);
-  const K = face.at(...knot).sub(face.c).normalize(), steps = [tips ? [0, 0.13, 0.3, 0.48, 0.66, 0.84, 1].slice(0, s.hat ? 4 : 7) : m.fine ? [0, 0.07, 0.21, 0.39, 0.58, 0.78, 1] : [0, 0.08, 0.28, 0.52, 0.76, 1], [0, 0.12, 0.4, 0.72, 1], [0, 0.4, 1]][level], cols = columns(n, level, true, seed), q = new Vector3();
+  const K = face.at(...knot).sub(face.c).normalize(), steps = [tips ? [0, 0.13, 0.3, 0.48, 0.66, 0.84, 1].slice(0, s.hat ? 5 : 7) : m.fine ? [0, 0.07, 0.21, 0.39, 0.58, 0.78, 1] : [0, 0.08, 0.28, 0.52, 0.76, 1], [0, 0.12, 0.4, 0.72, 1], [0, 0.4, 1]][level], cols = columns(n, level, true, seed), q = new Vector3();
   const rows = steps.map((f) => cols.map((c) => {
     const [a0, t00] = way(c.u), t0 = t00 - (tips ? 0 : 0.022 * c.tip * (1 - smoothstep(0, 0.3, f))), t = t0 - tips * (s.hat ? 0.4 : 1) * (c.tip * (0.8 + 0.45 * jag(c.i, seed)) - 0.35) * (1 - smoothstep(0, 0.4, f)), a = a0 + (tips && f === 0 && c.mid !== undefined && c.tip ? 0.55 * (way(c.mid)[0] - a0) : 0);
     const p0 = face.at(a, t).sub(face.c).normalize(), w = Math.acos(clamp(p0.dot(K), -1, 1)), g = f * to;
@@ -71,7 +71,7 @@ function comb(ctx, o, { n = 11, line, loop = null, knot = [Math.PI, 0.98], to = 
     let lift = lerp((typeof root === 'function' ? root(from0(a0)) : root) + (tips ? 0.006 * jag(c.i, seed + 1) : 0), end, f) + (puff - end * f) * Math.sin(Math.PI * clamp(f * 1.02)) ** (tips ? 0.7 : 0.85) + relief;
     const here = face.ray(q, 0), T = (here.y - m.chin) / m.hh;
     if (level === 2 && !s.hat) lift += 0.016;
-    if (s.hat) lift = lerp(lift, Math.min(lift, 0.007), smoothstep(0.52, 0.64, T));
+    if (s.hat) lift = lerp(lift, Math.min(lift, 0.007), smoothstep(s.hatLow ?? 0.52, (s.hatLow ?? 0.52) + 0.12, T));
     return vert(face.ray(q, Math.max(0.0015, lift) * hu), paint(T, tips ? 1 - f : 0.45, c.k * (tips ? 1 : lerp(0.75, 1, smoothstep(0, 0.2, f))), 0.075 * jag(c.i, seed + 2)));
   }));
   B(made(HAIR, soften(skin(rows, { caps: [false, !(s.hat && tips && !level)], dome: 0.002 }), face.c)), bone);
@@ -190,7 +190,7 @@ function fringe(ctx, list, o) {
     if (s.hat && t > 0.62) l = 0.006;
     return vert(face.at(A, t, l * hu), paint(t, 0.15 + 0.85 * f, c.k * lerp(0.6, 1, f), 0.07 * jag(c.i, 6)));
   }));
-  B(made(HAIR, soften(outwards(skin(rows, { closed: false })), face.c, 0.45)), 'head');
+  B(made(HAIR, soften(outwards(skin(rows, { closed: false })), face.c, s.hat ? 0.9 : 0.45)), 'head'); // pressed flat under a hat
 }
 export const heroGirl = (color, light, pin, ribbon) => ({ color, make(ctx) {
   const o = { color, light };
@@ -219,11 +219,11 @@ export const heroBoy = (color, light, pin, ribbon) => ({ color, make(ctx) {
 
 // ---------------------------------------------------------------- townspeople: each returns { color, make(ctx) }
 
-/** Combed back into a bun; up, back = place of the bun in head units from the middle of the skull, r its size. */
+/** Combed back into a bun; up, back = place of the bun in head units from the middle of the skull, r its size (0: under a cloth). */
 export const combedBun = (color, { light, up = 0.05, back = 0.17, r = 0.06, fringe: f = [], pin = null } = {}) => ({ color, make(ctx) {
   const { m, B, level, s } = ctx, o = { color, light }, c = [0, m.chin + m.hh * 0.5 + up * m.hu, -back * m.hu], to = clamp(0.5 + up / 0.3, 0.2, 0.9);
   comb(ctx, o, { n: s.hat ? 5 : 8, swirl: 0.25, seed: 3, line: smoothLine(EDGE), knot: [Math.PI, to], puff: 0.03, depth: 0.0105, end: 0.016 });
-  bun(ctx, c, r, color, light, { dir: [0, 0.35, -1], strands: 4, squash: 0.8 });
+  if (r) bun(ctx, c, r, color, light, { dir: [0, 0.35, -1], strands: 4, squash: 0.8 });
   if (f.length) fringe(ctx, f, o);
   for (const x of [1, -1]) lock(ctx, [[x * 1.12, 0.58, 0.014], [x * 1.24, 0.42, 0.026], [x * 1.18, 0.28, 0.03]], { ...o, width: 0.012, thick: 0.007, across: 2 });
   if (pin && level < 2) B(made('wood', strand([[-0.1 * m.hu, c[1] + 0.024, c[2] - 0.01], [0.085 * m.hu, c[1] - 0.012, c[2] - 0.01], [0.1 * m.hu, c[1] - 0.015, c[2] - 0.01]], (t) => (t > 0.4 ? 0.0095 : 0.0055), (t) => (t > 0.4 ? 0.0095 : 0.0055), [0, 0, -1], pin, { sides: 5 })), 'head');
@@ -232,10 +232,10 @@ export const combedBun = (color, { light, up = 0.05, back = 0.17, r = 0.06, frin
 /** Two bunches at the sides that swing on the bone `sway` (rig: around the head's long axis). */
 export const twinTails = (color, { light, tie = '#e0503c' } = {}) => ({ color, make(ctx) {
   const { m, B, level } = ctx, o = { color, light }, hu = m.hu;
-  // Parted down the middle; each half is combed to its bunch, along the hair line and along the parting.
-  const line = smoothLine(EDGE);
+  // Parted down the middle; each half is combed to its bunch, along the hair line and along the parting, where the halves overlap a little.
+  const line = smoothLine(EDGE), lap = level ? 0.32 : 0.14;
   for (const x of [1, -1]) {
-    const loop = (u) => (u < 0.62 ? [x * lerp(0, Math.PI, u / 0.62), line(lerp(0, Math.PI, u / 0.62))] : [u < 0.81 ? Math.PI * x : 0, u < 0.81 ? lerp(0.1, 0.985, (u - 0.62) / 0.19) : lerp(0.985, 0.74, (u - 0.81) / 0.19)]);
+    const loop = (u) => (u < 0.62 ? [x * lerp(-0.1, Math.PI + lap, u / 0.62), line(Math.min(Math.PI, Math.abs(lerp(-0.1, Math.PI + lap, u / 0.62))))] : [u < 0.81 ? (Math.PI + lap) * x : -0.1 * x, u < 0.81 ? lerp(0.1, 0.985, (u - 0.62) / 0.19) : lerp(0.985, 0.74, (u - 0.81) / 0.19)]);
     comb(ctx, o, { n: 4, loop, knot: [x * 1.62, 0.72], to: 0.9, puff: 0.028, root: 0.006, depth: 0.0075, end: 0.02, seed: x + 1 });
   }
   fringe(ctx, [[0.62, 0.9, 1.02, 0.5, 0.036], [0.32, 0.93, 0.56, 0.6, 0.042], [0.05, 0.95, 0.08, 0.57, 0.044], [-0.32, 0.93, -0.5, 0.61, 0.042], [-0.62, 0.9, -1.0, 0.52, 0.036]], o);
@@ -261,12 +261,12 @@ export const bob = (color, { light, len = 0.05, part = 0.25, tips = 0.012, fring
 export const crop = (color, { light, spiky = 0, sweep = 0.4, edge = SHORT, lift = 0.015, long = 0 } = {}) => ({ color, make(ctx) {
   const o = { color, light };
   const line = smoothLine(edge);
-  comb(ctx, o, { n: ctx.s.hat ? 5 : 7, line: (a) => line(a) - (0.02 + long) * smoothstep(0.9, 1.4, a), knot: [Math.PI, 0.93], tips: 0.1, root: 0.012, puff: lift + 0.017, depth: 0.0095, end: 0.02, seed: 2 });
+  comb(ctx, o, { n: ctx.s.hat ? 5 : 7, line: (a) => line(a) - (0.02 + long) * smoothstep(0.9, 1.4, a), knot: ctx.s.hat ? [0, 0.98] : [Math.PI, 0.93], tips: 0.1, root: 0.012, puff: lift + 0.017, depth: 0.0095, end: 0.02, seed: 2 });
   if (spiky) {
     for (const [i, [a, t, w]] of [[0.7, 0.78, 0.034], [0.36, 0.81, 0.038], [0, 0.82, 0.04], [-0.36, 0.81, 0.038], [-0.7, 0.78, 0.034], [0.95, 0.86, 0.036], [0.5, 0.9, 0.04], [0, 0.92, 0.042], [-0.5, 0.9, 0.04], [-0.95, 0.86, 0.036]].entries()) lock(ctx, [[a, t - 0.09, 0.008], [a * 0.97, t, 0.032], [a * 0.9, t + 0.035, 0.03 + 0.05 * spiky], [a * 0.8 - 0.1, t + 0.04, 0.036 + 0.085 * spiky]], { ...o, width: w, thick: 0.019, n: 5, main: i % 2 === 0, tone: (i % 3 - 1) * 0.07 });
     if (!ctx.level) for (const a of [1.6, 2.4, 3.1, -2.4, -1.6]) lock(ctx, [[a, 0.8, 0.02], [a, 0.92, 0.05], [a + 0.2, 0.99, 0.03 + 0.05 * spiky]], { ...o, width: 0.034, thick: 0.017, n: 5 });
   } else {
-    fringe(ctx, [[0.55, 0.92, 0.6 + sweep, 0.57 - long, 0.036], [0.3, 0.95, 0.3 + sweep, 0.61 - long, 0.038], [0.02, 0.96, 0 + sweep, 0.64 - long, 0.038], [-0.25, 0.95, -0.36 + sweep * 0.9, 0.62 - long, 0.038], [-0.5, 0.92, -0.75 + sweep * 0.6, 0.6 - long, 0.036], [-0.72, 0.88, -1.08 + sweep * 0.2, 0.54 - long, 0.032]], o);
+    fringe(ctx, [[0.52, 0.92, 0.6 + sweep, 0.55 - long, 0.038], [0.2, 0.95, 0.24 + sweep, 0.625 - long, 0.046], [-0.12, 0.96, -0.12 + sweep, 0.575 - long, 0.046], [-0.44, 0.93, -0.58 + sweep * 0.8, 0.63 - long, 0.042], [-0.72, 0.88, -1.05 + sweep * 0.2, 0.52 - long, 0.034]], o);
   }
   for (const x of [1, -1]) lock(ctx, [[x * 1.1, 0.68, 0.016], [x * 1.27, 0.5, 0.024], [x * 1.31, 0.33, 0.01]], { ...o, width: 0.027, thick: 0.012, n: 5 });
 } });

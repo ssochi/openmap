@@ -86,7 +86,7 @@ export const CAST = {
   },
   // Food courier: helmet, bright vest with a light strip, box on the back.
   mashangdao: {
-    hat: true, height: 1.73, head: 1.07, skin: '#ecbd92', hair: crop('#2c2625', { sweep: 0.1 }), eyes: { color: '#4a382c', h: 0.88, flick: 0.4 }, brows: { h: 1.3 }, jaw: 1.08, nose: 1.15,
+    hat: true, hatLow: 0.16, height: 1.73, head: 1.07, skin: '#ecbd92', hair: crop('#2c2625', { sweep: 0.1 }), eyes: { color: '#4a382c', h: 0.88, flick: 0.4 }, brows: { h: 1.3 }, jaw: 1.08, nose: 1.15,
     top: { color: '#4a525e', hem: 0.545, cuff: '#343a44' }, legs: { color: '#343a44', end: 0.092 }, shoes: sneakers('#3a3f48', '#f2c81e'),
     wear: [over('#f4cf1c', { gap: 0.12, hem: 0.56, lift: 0.016, trim: '#d9a80e', collar: 0, bands: [[0.63, '#f1f3f0', 0.018], [0.8, '#f1f3f0', 0.018]] }), cap('#f7f4ea', { edge: 0.69, back: 0.24, lift: 0.054, trim: '#e0572f', stripe: '#e0572f', brim: 0.035, shell: true, chinStrap: '#343a44' }), backpack('#2f8f86', { size: [0.34, 0.34, 0.24], y: 0.82, lift: 0.032, trim: '#23685f', box: true, pocket: '#f4cf1c' }), whistle('#343a44', null, { card: '#f7f4ea' })],
     habit: 'wrist', habitEvery: 5, gait: { arms: 1.15 },
@@ -100,7 +100,7 @@ export const CAST = {
   },
   // Sells talisman paper in the corner of the shop: indigo apron and kerchief, a little mill.
   monainai: {
-    busy: true, hat: true, height: 1.5, head: 1.04, skin: '#eec7a2', hair: combedBun('#a39f9a', { up: -0.02, back: 0.13, r: 0.044 }), eyes: { ...OLD, color: '#4a3f38' }, brows: { color: '#98938c', h: 1 }, girth: 1.06,
+    busy: true, hat: true, hatLow: 0.26, height: 1.5, head: 1.04, skin: '#eec7a2', hair: combedBun('#a39f9a', { up: -0.02, r: 0 }), eyes: { ...OLD, color: '#4a3f38' }, brows: { color: '#98938c', h: 1 }, girth: 1.06,
     top: { color: '#c9c0ae', hem: 0.5, sleeve: 'rolled', lining: '#b5ab98' }, legs: { color: '#4a4650', end: 0.1 }, shoes: { color: '#2f3f66', sole: '#efe8da', h: 0.75, flat: true, surface: 'velvet', sock: '#e8e2d2' },
     wear: [apron('#2f3f66', { hem: 0.34, top: 0.87, tie: '#22304f', pocket: '#3a4c78', dots: '#5a6c98' }), kerchief('#2f3f66', '#e8e2d2'), millstone(), age(1.1)],
     posture: { lean: 0.13, nod: -0.06, elbowL: 1.15, armL: 0.1, knee: 0.006 }, gait: { stride: 0.75, arms: 0.4 }, habit: 'back', spry: 0.5,
@@ -109,7 +109,7 @@ export const CAST = {
   xiaozhou: {
     height: 1.72, head: 1.09, skin: '#fad6b6', hair: crop('#2f2a2c', { sweep: -0.15, long: 0.045, lift: 0.024 }), eyes: { color: '#4a3c34', h: 0.86, flick: 0.2 }, brows: { h: 1.0, w: 0.95 }, girth: 0.95,
     top: { color: '#e9e5da', hem: 0.545, cuff: '#e2e0d8' }, legs: { color: '#5a5f68', end: 0.09 }, shoes: sneakers('#2f5a48', '#f4f1ea'),
-    wear: [over('#2f6a50', { gap: 0.3, hem: 0.56, lift: 0.014, trim: '#234f3c', collar: 0 }), shirtCollar('#fbfaf5', { drop: 0.045 }), plate('#f2c84a', 1, { lift: 0.022 }), glasses('#46607c', { r: 0.034, round: 4 })],
+    wear: [over('#2f6a50', { gap: 0.3, hem: 0.56, lift: 0.014, trim: '#234f3c', collar: 0, up: 0.006 }), shirtCollar('#efece2', { drop: 0.04, lift: 0.021 }), plate('#f2c84a', 1, { lift: 0.022 }), glasses('#46607c', { r: 0.034, round: 4 })],
     habit: 'scratch', posture: { nod: 0.03 },
   },
   // The master's grandmother: small, bent, a basket of peanuts.

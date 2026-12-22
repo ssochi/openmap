@@ -116,19 +116,20 @@ function torso(s, m, B, level, T) {
   for (const y of mid) if (y > hemY + 0.022) list.push([y, 0, 0]);
   for (const b of level < 2 ? t.breaks ?? [] : []) list.push([m.chin * b - 0.001, 0, 0], [m.chin * b + 0.001, 0, 0]); // rows on both sides of a change of colour
   const edge = list.filter((q) => q[0] <= hemY + 0.05 && (q[2] || q[0] <= hemY + 0.0165)), rest = list.filter((q) => !edge.includes(q)).sort((a, b) => a[0] - b[0]);
-  const deep = [0, 0.007, 0][level]; // the caster of the shadows lies below the folds of level 0
+  const deep = (y) => (level === 1 ? 0.007 * smoothstep(m.hip.y, m.waist, y) * smoothstep(up + 0.02 * k, up - 0.05 * k, y) : 0); // the caster of the shadows lies below the folds of level 0
   const mesh = skin([...edge, ...rest].map(([y, lift, kind]) => Array.from({ length: sides }, (_, i) => {
-    const a = (i / sides) * TAU, down = smoothstep(belt, hemY, y), d = level ? 0 : fold(a, y, i), y1 = y - tail(a) * down, p = new Vector3(...T.at(a, y, lift - deep + (kind ? 0 : blouse(y, a)) - d + tail(a) * down * 0.25));
+    const a = (i / sides) * TAU, down = smoothstep(belt, hemY, y), d = level ? 0 : fold(a, y, i), y1 = y - tail(a) * down, p = new Vector3(...T.at(a, y, lift - deep(y) + (kind ? 0 : blouse(y, a)) - d + tail(a) * down * 0.25));
     p.y = y1;
     if (p.z > 0) p.y += 0.014 * down * smoothstep(0.08, 0, Math.abs(p.x)); // the middle hangs while the sides ride on the legs
     if (kind === 2) return vert(p, shade(t.lining ?? t.color, lift < -0.02 ? 1 : 0.6));
     const under = smoothstep(0.72, 1, Math.abs(Math.sin(a))) * smoothstep(m.waist, up - 0.05, y) * smoothstep(up + 0.01, up - 0.05, y);
-    const c = kind === 1 ? t.trim : t.paint ? t.paint({ a, y: y / m.chin, p }) : t.color;
+    const c = kind === 1 ? t.trim : t.paint ? t.paint({ a, y: level === 2 && t.breaks?.length === 2 ? 1 : y / m.chin, p }) : t.color; // no belt in the distance
     return vert(p, wash(c, 0.4 * smoothstep(up - 0.1 * k, up, y) - 0.42 * under - 0.3 * down - clamp(d * 46, -0.22, 0.6) - (t.cinch ? 0.16 * Math.exp(-(((y - belt) / 0.03) ** 2)) : 0)));
   })).concat([[0.957, 0.0095, 0.35], [0.962, 0.004, 0.1], [0.945, -0.012, -0.9]].slice(0, level === 2 ? 1 : 3).map(([y, l, w]) => Array.from({ length: sides }, (_, i) => { // a neckline with a rolled edge
     const a = (i / sides) * TAU, g = m.g ** 0.4;
     return vert([Math.sin(a) * (0.0625 + l) * g, m.chin * y, -0.008 + Math.cos(a) * (0.06 + l) * g], wash(t.neck ?? (t.paint ? t.paint({ a, y, p: new Vector3(0, m.chin * y, 0) }) : t.color), w));
   }))), { caps: [false, level === 2] });
+  T.cloth = mesh.clone(); // what is printed on the garment lies on these very faces (wear.js: sprinkle)
   B(made(what, mesh), onTorso(m));
 }
 
@@ -155,6 +156,7 @@ function legs(s, m, B, level) {
     if (bare) st.splice(0, st.length, ...st.filter((r) => r[1] > end + 0.02), row(end + 0.012, 0.069 * q * (end > knee ? 1.06 : 1), 0.076 * q * (end > knee ? 1.06 : 1)), row(end, 0.066 * q * (end > knee ? 1.06 : 1), 0.073 * q * (end > knee ? 1.06 : 1)), row(end + 0.006, 0.056 * q, 0.063 * q));
     if (m.long && !level && !bare) st.splice(0, 3, st[1]);
     const use = level === 1 ? st.filter((_, i) => (bare ? i % 2 === 0 || i === st.length - 1 : [1, 3, 5, 6, 8, 10].includes(i) || i === 0)) : level === 2 ? [st[0], ...(bare || m.long ? [] : [st[1]]), st[Math.floor(st.length / 2)], bare ? st[st.length - 1] : row(ankle - 0.01, 0.056, 0.06)] : st;
+    if (level === 1) for (const r of use) if (r[1] >= crotch - 0.001) for (const i of [3, 4, 5]) r[i] *= 0.88; // the plain shirt of level 1 has no room to spare
     const crease = (p, a) => { // the cloth breaks at the knee, more behind than in front, and piles up over the cuff; the rings lean
       const e = (p.y - knee) / k + 0.008 * Math.sin(a + x), g = (p.y - end) / k - 0.036;
       return 0.0052 * Math.cos((e - 0.018) * 90) * Math.exp(-(((e - 0.015) / 0.05) ** 2)) * (0.7 - 0.3 * Math.cos(a)) + (bare ? 0 : 0.0045 * Math.cos(g * 135) * Math.exp(-((g / 0.035) ** 2)) * (0.85 + 0.35 * Math.cos(a + x * 0.8)));
