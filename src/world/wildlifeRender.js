@@ -11,11 +11,12 @@ import { compactGeometry } from '../render/build.js';
 import { applyLighting } from '../render/lighting.js';
 import { litSettings } from '../render/materials.js';
 import { RENDER_ORDER } from '../render/order.js';
+import { occlusion, surfaceId } from '../render/surfaces.js';
 
 export const MAX_BONES = 20;
 
 export const RIG_GLSL = /* glsl */ `
-attribute vec4 aRig;  // bone + 1, weight x 255
+attribute vec4 aRig;  // bone + 1, weight x 255, surface (render/surfaces.js), occlusion x 255
 attribute mat4 aPose; // 16 channels
 uniform vec4 uBoneA[${MAX_BONES}]; // pivot, gain
 uniform vec4 uBoneB[${MAX_BONES}]; // parent + 1, channel, axis (0 x, 1 y, 2 z, 3 scale, 4 scale by 1 - value), weight shared with the parent
@@ -76,23 +77,29 @@ export function rigUniforms(rig) {
   return { uBoneA: { value: A }, uBoneB: { value: B } };
 }
 
-/** Model -> compact geometry with the aRig attribute. */
+/** Model -> compact geometry with the aRig attribute. Surfaces come from the materials of its faces. */
 export function creatureGeometry(mesh) {
-  // The corner uv carries bone and weight through toGeometry().
-  for (const f of mesh.faces) f.uv = f.v.map((v) => [v.g?.bone ?? 0, v.g?.bw ?? 0]);
+  // The corner uv carries bone, surface and weight through toGeometry(): corners of two surfaces are split.
+  const surfaces = mesh.materials.map((m) => surfaceId(m?.surface));
+  for (const f of mesh.faces) f.uv = f.v.map((v) => [(v.g?.bone ?? 0) + 64 * (surfaces[f.mat] ?? 0), v.g?.bw ?? 0]);
   const raw = mesh.toGeometry(), uv = raw.attributes.uv, n = uv.count;
   raw.deleteAttribute('uv');
   const g = compactGeometry(raw);
   const rig = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) { rig[i * 4] = Math.round(uv.getX(i)); rig[i * 4 + 1] = Math.round(uv.getY(i) * 255); }
+  const ao = surfaces.some(Boolean) ? occlusion({ position: raw.attributes.position.array, normal: raw.attributes.normal.array, index: raw.index?.array }) : null;
+  for (let i = 0; i < n; i++) {
+    const id = Math.round(uv.getX(i));
+    rig[i * 4] = id % 64; rig[i * 4 + 1] = Math.round(uv.getY(i) * 255); rig[i * 4 + 2] = id >> 6; rig[i * 4 + 3] = ao ? Math.round(ao[i] * 255) : 255;
+  }
+  g.userData.surfaces = !!ao;
   g.setAttribute('aRig', new BufferAttribute(rig, 4));
   return g;
 }
 
-function litMaterial(rig, fadeFar) {
+function litMaterial(rig, fadeFar, surfaces) {
   const m = new MeshToonMaterial({ color: '#ffffff', vertexColors: true, side: DoubleSide });
   applyLighting(m, {
-    key: 'om-fauna', lit: litSettings(PELT, { category: 'animal', fadeFar }), uniforms: rig, fade: true,
+    key: surfaces ? 'om-actor' : 'om-fauna', surface: surfaces ? 'vertex' : 0, lit: litSettings(PELT, { category: 'animal', fadeFar }), uniforms: rig, fade: true,
     vertex: [
       ['#include <common>', `#include <common>\n${RIG_GLSL}`],
       ['#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 omPosed = position;\nomRig(omPosed, objectNormal);'],
@@ -178,7 +185,7 @@ export class CreatureSpecies {
     this.detail = 1;
     const small = name === 'small', model = build ?? ((l) => (small ? smallLifeModel(l) : animalModel(`animal.${name}`, l)));
     const models = levels.map(model), rig = rigUniforms(models[0].rig), geometries = models.map((m) => creatureGeometry(m.mesh));
-    this.material = litMaterial(rig, far);
+    this.material = litMaterial(rig, far, geometries.some((g) => g.userData.surfaces));
     this.levels = geometries.map((g) => new CreatureMesh(g, this.material, capacity));
     this.reach = mobile ? [7 * size, 24 * size + 6] : [15 * size + 5, 45 * size + 12];
     if (levels.length < 3) this.reach = [mobile ? 6 : 14];

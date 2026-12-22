@@ -23,6 +23,7 @@
 import { Color, ShaderChunk, Vector2, Vector4 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from './scene.js';
 import { cascadeCount, shadowUniforms } from './shadows.js';
+import { SURFACE_LIGHT, SURFACE_PARS, SURFACE_VERTEX_PARS, surfaceUniforms, surfaceVertex } from './surfaces.js';
 import { defineBlock, shaderKey } from './tier.js';
 
 export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5, leafy: 6 };
@@ -382,6 +383,8 @@ const LIT_LIGHTS = /* glsl */ `
       reflectedLight.directDiffuse += uSunColor * uOmLight.z * smoothstep(0.42, 0.58, sp) * olKey * 0.25;
     }
 
+    // OM_SURFACE
+
     // Point lights (view space): toon falloff, wrapped for translucent surfaces.
     #if NUM_POINT_LIGHTS > 0
     vec3 olGeo = -vViewPosition;
@@ -422,15 +425,21 @@ const LIT_EMISSIVE = /* glsl */ `
 if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uOmPulse.y + olHash3(floor(vOmOrigin * 4.0)) * 6.2832);
 `;
 
+const LIT_PAINT = 'diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y);';
+// Patterns of a surface stay on the resting model: they must not slide over somebody who walks.
+const LIT_SURFACE_PAINT = `diffuseColor.rgb = vOmSurface == 0
+  ? olDetail(diffuseColor.rgb, vOmLocal, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y)
+  : olSurfacePaint(diffuseColor.rgb, vOmLocal * OL_PATTERN_SCALE, normalize(cross(dFdx(vOmLocal), dFdy(vOmLocal))));
+if (vOmSurface == 0) { olSurfA = olSurfB = olSurfC = vec4(0.0); }`;
 const LIT_DETAIL = /* glsl */ `
-diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y);
+${LIT_PAINT}
 if (olRelief != 0.0) {
 #ifdef OM_MOBILE
   float olNear = 1.0 - smoothstep(8.0, OL_NEAR_DETAIL * 0.7, vViewPosition.z);
 #else
   float olNear = 1.0 - smoothstep(12.0, 34.0, vViewPosition.z);
 #endif
-  if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear * vOmScale);
+  if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear * OL_RELIEF_SCALE);
 }
 #include <lights_toon_fragment>
 `;
@@ -457,12 +466,14 @@ const isFaded = (material) => material.defines?.OM_FADE !== undefined;
  *   uniforms   extra uniforms for the hooks
  *   vertex / fragment   [[search, replace], ...] applied BEFORE the lighting patch
  *   lightHook  GLSL run after the key light (can read olSunVis, olKey, olN, olV, albedo)
+ *   surface    'vertex' (aRig.z / .w, creatures) or the number of a surface (surfaces.js): what the thing is made of
  *   fade       compile the screen-door fade (defines.OM_FADE, its own program; lit.fadeFar sets the distance)
  * Returns the material; its uniforms are material.userData.lit (see setLitUniforms).
  * The program carries the shader tier / flags (tier.js) that are set when it compiles.
  */
-export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {}, vertex = [], fragment = [], lightHook = '', fade = false } = {}) {
+export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {}, vertex = [], fragment = [], lightHook = '', surface = 0, fade = false } = {}) {
   const u = createLitUniforms(lit);
+  if (surface) Object.assign(u, surfaceUniforms, { uOmSurface: { value: surface === 'vertex' ? 0 : surface } });
   material.fog = false; // omFog replaces three's fog
   material.userData.lit = u;
   material.userData.omLit = true;
@@ -473,14 +484,14 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     for (const [a, b] of vertex) vs = replaceOrThrow(vs, a, b, 'vertex');
     for (const [a, b] of fragment) fs = replaceOrThrow(fs, a, b, 'fragment');
     vs = replaceOrThrow(vs, '#include <common>', `${SCENE_GLSL}\n#include <common>`, 'vertex');
-    vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}\nvoid main() {\n  vOmLocal = position;`);
+    vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}${surface ? SURFACE_VERTEX_PARS : ''}\nvoid main() {\n  vOmLocal = position;${surface ? surfaceVertex(surface === 'vertex') : ''}`);
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
     fs = fs.replace('#include <shadowmap_pars_fragment>', shadowPars());
-    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\nvoid main() {`);
+    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\n#define OL_RELIEF_SCALE ${surface ? '1.0' : 'vOmScale'}\n#define OL_PATTERN_SCALE ${surface === 'vertex' ? '1.0' : 'vOmScale'}\n${surface ? SURFACE_PARS : ''}\nvoid main() {`);
     if (isFaded(material)) fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
     fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');
-    fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', LIT_DETAIL, 'fragment');
-    fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', LIT_LIGHTS.replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', surface ? LIT_DETAIL.replace(LIT_PAINT, LIT_SURFACE_PAINT) : LIT_DETAIL, 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', LIT_LIGHTS.replace('// OM_SURFACE', surface ? SURFACE_LIGHT : '').replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
     fs = fs.replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '');
     fs = replaceOrThrow(fs, '#include <opaque_fragment>', LIT_FOG, 'fragment');
     fs = fs.replace('#include <fog_fragment>', '');

@@ -19,6 +19,8 @@
 //   detail: 'painterly'     'none' | 'painterly' | 'rock' | 'bark' | 'wood' | 'fabric' | 'leafy' (procedural albedo
 //                           variation); default picked from the asset category (rock / tree trunk ...)
 //   detailStrength: 1
+//   surface: 'enamel'       what it is made of (surfaces.js: fur, cloth, iron, enamel, clay, wood ...): highlights,
+//                           mirrored sky, nap, its own pattern; takes the place of detail and specular
 //   emissive: '#fff', emissiveIntensity: 1, pulse: 0 | { amount, speed }   glow, optionally pulsing
 //   fade: true              screen-door fade before the draw distance (scattered instances); false
 //                           disables, a number sets the fade band width in metres
@@ -32,6 +34,7 @@ import {
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
 import { sceneUniforms } from './scene.js';
 import { applyLighting } from './lighting.js';
+import { surfaceId } from './surfaces.js';
 import { defineBlock, isMobileTier, shaderKey } from './tier.js';
 
 /** Global wind state: the same uniform objects as sceneUniforms (see scene.js). */
@@ -324,9 +327,11 @@ export function makeMaterial(desc = {}, features = {}) {
   }
   const windScale = features.wind ? (desc.wind ?? 1) : 0;
   const wind = windScale ? windPatch(windScale) : null;
+  const surface = surfaceId(desc.surface);
   applyLighting(mat, {
+    surface,
     // Faded materials get their own program (key suffix -fade, defines.OM_FADE): only they contain the discard.
-    key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}${desc.foliage && desc.alpha ? '-c' : ''}`,
+    key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}${desc.foliage && desc.alpha ? '-c' : ''}${surface ? '-s' : ''}`,
     lit,
     uniforms: wind ? wind.uniforms : {},
     vertex: wind ? wind.vertex : [],
