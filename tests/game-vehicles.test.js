@@ -174,7 +174,7 @@ test('every now and then it hangs out at the side of the basket, on both sides, 
 });
 
 test('the interface has a picture for each', () => {
-  const pictures = ['bike', 'moto', 'ride'].map(icon);
+  const pictures = ['bike', 'moto', 'bell'].map(icon);
   assert.equal(new Set([...pictures, icon('nothing')]).size, 4);
   for (const p of pictures) assert.ok(p.startsWith('<svg') && p.endsWith('</svg>') && !/NaN|undefined|[\u4e00-\u9fff]/.test(p));
 });
