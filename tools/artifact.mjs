@@ -32,6 +32,7 @@ const TITLE = 'openmap 地图漫游';
 const SEARCH = 'openmap 地图漫游：用 three.js 实时渲染的 3D 风格化地形漫游页面。'
   + '可以步行、飞行或环绕观察，在手绘卡通风格的草甸、湖泊、山脉和森林之间自由穿行，并调节时间、天气和粒子效果。'
   + '也可称为 3D 地图漫游、第一人称探索或风格化地形演示（real-time 3D stylised landscape explorer）。';
+const SOURCE_URL = 'https://github.com/ssochi/openmap';
 const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
 
 const rel = (p) => relative(process.cwd(), p) || '.';
@@ -286,6 +287,8 @@ const BOOT_CSS = `
 #om-boot.om-boot-failed .omu-l-bar, #om-boot.om-boot-failed .omu-l-pct { display: none; }
 #om-boot.om-boot-failed .omu-l-meta { justify-content: center; margin-top: 22px; }
 #om-boot.om-boot-failed .omu-l-step { white-space: normal; overflow: visible; color: #ffd9cc; -webkit-user-select: text; user-select: text; }
+#om-boot .om-boot-retry { height: 44px; margin-top: 20px; padding: 0 26px; border: 0; border-radius: 999px; background: #e0b66e; color: #1b1f24; font: 600 14px/1 ${FONT}; letter-spacing: .12em; cursor: pointer; }
+#om-boot .om-boot-retry:focus-visible { outline: 2px solid #f4efe6; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) {
   #om-boot .omu-l-fill { animation: none; width: 100%; transform: none !important; opacity: .45; }
 }`;
@@ -300,9 +303,9 @@ const bootMaps = Object.fromEntries(MAPS.map((m) => [m.id, thumbs[m.id] ? [m.tit
 
 // Runs before the bundle: shows the title and thumbnail of the map main.js is going to load (same
 // rule as main.js: a fresh window.name hand-over from a map switch, else a valid #<mapId>, else the
-// touch / desktop default), and turns the splash into an error message if the module script cannot
-// start (CDN unreachable, syntax error, ...). main.js removes #om-boot as soon as its own loading
-// overlay is up; from then on this does nothing.
+// touch / desktop default), and turns the splash into an error message with a 重新加载 button if the
+// module script cannot start (CDN unreachable or silent, syntax error, ...). main.js removes #om-boot as
+// soon as its own loading overlay is up; from then on this does nothing.
 const BOOT = `(function () {
   var boot = document.getElementById('om-boot');
   if (!boot) return;
@@ -311,11 +314,9 @@ const BOOT = `(function () {
   var step = boot.querySelector('.omu-l-step');
   var id = '';
   try { // a map picked just before a reload (main.js reads and clears it; only read it here)
-    if (String(window.name).indexOf('{"openmapMap"') === 0) {
-      var pending = JSON.parse(window.name);
-      if (Date.now() - pending.at < 20000) id = String(pending.openmapMap);
-    }
-  } catch (e) { id = ''; }
+    var state = JSON.parse(window.name).openmap; // written by perf.js writeSession()
+    if (state && Date.now() - state.at < (state.bench ? 600000 : 20000)) id = String(state.map);
+  } catch (e) { id = ''; } // no hand-over: the frame's own name, or none
   if (!id) try { id = decodeURIComponent(location.hash.replace(/^#/, '')); } catch (e) { id = ''; }
   if (!known(id)) {
     var touch = false;
@@ -334,10 +335,16 @@ const BOOT = `(function () {
     boot.className += ' om-boot-failed';
     boot.removeAttribute('aria-busy');
     if (step) step.textContent = text;
+    var retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'om-boot-retry';
+    retry.textContent = '重新加载';
+    retry.onclick = function () { location.reload(); };
+    (boot.querySelector('.omu-l-in') || boot).appendChild(retry);
   }
   window.addEventListener('error', function (e) {
     var t = e.target;
-    if (t && t.tagName === 'SCRIPT') fail('无法加载 3D 引擎（three.js 来自 cdn.jsdelivr.net）。请检查网络后刷新页面。');
+    if (t && t.tagName === 'SCRIPT') fail('无法加载 3D 引擎（three.js 来自 cdn.jsdelivr.net）。请检查网络后重试。');
     else if (e.message) fail('启动失败：' + String(e.message).replace(/^Uncaught\\s+/, ''));
   }, true);
   window.addEventListener('unhandledrejection', function (e) {
@@ -347,10 +354,27 @@ const BOOT = `(function () {
   setTimeout(function () {
     if (!failed && step && document.getElementById('om-boot')) step.textContent = '正在从 cdn.jsdelivr.net 下载 three.js…';
   }, 12000);
+  // A connection that neither answers nor fails never fires 'error'. If the script does arrive later the
+  // page starts normally: main.js removes the splash, whatever it says.
+  setTimeout(function () {
+    fail('three.js 迟迟没有下载完（来自 cdn.jsdelivr.net）。可以继续等待，或检查网络后重试。');
+  }, 45000);
 })();`;
 
 const thumbsJson = json(thumbs);
+// The bundler drops comments, so the licence notice is part of the page itself.
+const NOTICE = `<!--
+  openmap explorer. SPDX-License-Identifier: GPL-3.0-or-later
+  Copyright (C) 2026 the openmap contributors.
+  Source code: ${SOURCE_URL}
+  Parts of the modelling library re-implement algorithms of Blender (Blender Authors, GPL-2.0-or-later).
+  three.js (MIT) is loaded from ${CDN}
+  This program is free software: you can redistribute it and/or modify it under the terms of the GNU General
+  Public License as published by the Free Software Foundation, either version 3 of the License, or (at your
+  option) any later version. It comes with ABSOLUTELY NO WARRANTY. See https://www.gnu.org/licenses/
+-->`;
 const html = `<!DOCTYPE html>
+${NOTICE}
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">

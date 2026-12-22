@@ -213,6 +213,49 @@ export class FramePacer {
   }
 }
 
+// ------------------------------------------------------------------ automatic desktop level
+
+/**
+ * Automatic quality of the desktop levels. push() takes the interval of every rendered frame (ms) and the
+ * GPU time when known; it returns the new level when it changes. Below ~27 fps over 3 s: one level down (a
+ * display capped at 30 fps is left alone). Above 50 fps with GPU headroom: one level up, at most to 'high'
+ * and never again after a step down.
+ */
+export class AutoLevel {
+  constructor(level = 'medium', { slow = 37, fast = 20, gpuRoom = 10, window = 3000, top = 'high' } = {}) {
+    Object.assign(this, { level, slow, fast, gpuRoom, window, top });
+    this.steppedDown = false;
+    this._wait = 0;
+    this._reset();
+  }
+  _reset() { this._sum = 0; this._n = 0; this._worst = 0; }
+  /** Ignore the next ms milliseconds (loading, a teleport, a level change). */
+  hold(ms) {
+    this._wait = Math.max(this._wait, ms);
+    this._reset();
+  }
+  push(interval, gpuMs = null) {
+    if (!(interval > 0)) return null;
+    if (this._wait > 0) { this._wait -= interval; return null; }
+    this._sum += interval;
+    this._n++;
+    this._worst = Math.max(this._worst, interval);
+    if (this._sum < this.window || this._n < 3) return null;
+    // One hitch (a shader compile, a garbage collection) is not a slow machine.
+    const mean = this._n >= 10 ? (this._sum - this._worst) / (this._n - 1) : this._sum / this._n;
+    this._reset();
+    const i = DESKTOP_LEVELS.indexOf(this.level);
+    if (mean > this.slow && i > 0) {
+      this.steppedDown = true;
+      this.level = DESKTOP_LEVELS[i - 1];
+    } else if (mean < this.fast && !this.steppedDown && i < DESKTOP_LEVELS.indexOf(this.top) && !(gpuMs > this.gpuRoom)) {
+      this.level = DESKTOP_LEVELS[i + 1];
+    } else return null;
+    this.hold(2000);
+    return this.level;
+  }
+}
+
 // ------------------------------------------------------------------ dynamic resolution
 
 export const DRS_DEFAULTS = Object.freeze({

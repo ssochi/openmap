@@ -1,6 +1,8 @@
 // Map mode of the viewer: runs a map script from maps/ and shows the world.
 import { Vector3 } from 'three';
 import { WorldMap } from '../world/WorldMap.js';
+import { GRASS_DEFAULTS } from '../world/Grass.js';
+import { MOBILE, lightGrass } from '../explore/perf.js';
 
 const maps = import.meta.glob('../../maps/*.js');
 
@@ -19,8 +21,13 @@ export async function showMap(ctx, name) {
   const top = params.get('view') === 'top';
   if (top) map.grass(false).environment({ fogNear: 1e5, fogFar: 2e5, shadowRange: map.size * 0.75 });
   if (params.has('shadow')) map.environment({ shadowRange: Number(params.get('shadow')) });
+  if (ctx.mobile) { // as src/explore/main.js builds its 'mobile' level
+    if (!top) map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
+    map.environment({ shadowMapSize: 1024 });
+  }
   const t1 = performance.now();
   const world = map.build(scene);
+  if (ctx.mobile && !top) world.env.setShadowRange(world.env.shadowRange, Math.min(world.env.shadowFar, MOBILE.shadowFar));
   const t2 = performance.now();
 
   const size = map.size;
@@ -76,10 +83,7 @@ export async function showMap(ctx, name) {
   ctx.environment = world.env; // for the control panel / colour grade (setPreset, setTime, grade)
   ctx.world = world;
   // Grass and small plants have noisy depth: keep outlines off them and AO faint (see post.setMask).
-  const chunks = map.scatterer.chunks || [];
-  const big = new Set(chunks.filter((c) => c.drawDistance > 170).map((c) => c.mesh.material));
-  const small = chunks.filter((c) => c.drawDistance <= 170 && !big.has(c.mesh.material)).map((c) => c.mesh.material);
-  ctx.post?.setMask([world.grass?.material, ...small]);
+  ctx.post?.setMask([world.grass?.material, world.grass?.near?.material, ...(map.scatterer.smallMaterials?.() ?? [])]);
   // The map's own post wishes; anything given in the URL wins.
   if (map.postOptions && ctx.post) {
     const wishes = Object.fromEntries(Object.entries(map.postOptions).filter(([k]) => !params.has(k)));

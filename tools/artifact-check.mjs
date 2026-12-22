@@ -10,7 +10,8 @@
 // eye ~1.7 m above the ground; a start in water is retried from the map's walk viewpoint and reported
 // as WARN), 2 + Space (fly up), 1 (walk), ] (time +0.5 h), and no errors / CSP violations / stray
 // requests; the first map also switches to the second (__explore.switchMap). Then a phone pass
-// (390x844 touch): start, #touch widgets, a drag in the lower left moves the camera.
+// (390x844 touch): the 'mobile' level with its render scale, start, #touch widgets, no blurred element over
+// the moving scene, a drag in the lower left moves the camera.
 // Keys are held until enough frames were rendered: SwiftShader can take seconds per frame, so a
 // full run takes ~10 minutes; --smoke ~1-2 minutes.
 //
@@ -570,8 +571,22 @@ async function mobilePass() {
   const media = (r.ok && await evaluate(frame, () => ({ coarse: matchMedia('(pointer: coarse)').matches, fine: matchMedia('(pointer: fine)').matches, touchPoints: navigator.maxTouchPoints, w: innerWidth, h: innerHeight }))) || {};
   row(`mobile ${id}: ready`, r.ok ? 'PASS' : 'FAIL', r.ok ? `${f1(r.secs)} s, quality ${r.state.quality}, ${media.w}x${media.h}, pointer ${media.coarse ? 'coarse' : media.fine ? 'fine' : '?'}, ${media.touchPoints} touch points` : `not ready after ${f1(r.secs)} s`);
   if (r.ok) {
+    const p = await evaluate(frame, () => {
+      const v = window.__explore.perf;
+      return v && { ...v, canvas: [document.querySelector('#app > canvas').width, document.querySelector('#app > canvas').height], w: innerWidth, h: innerHeight };
+    });
+    const sized = p && [p.w, p.h].every((v, i) => Math.abs(p.canvas[i] - v * p.scale) <= 1);
+    row(`mobile ${id}: level`, p && p.level === 'mobile' && sized && p.scale >= 0.7 && p.scale <= 1.25 ? 'PASS' : 'FAIL',
+      p ? `level ${p.level}, drawing buffer ${p.canvas.join('x')} at scale ${p.scale}, detail ${p.detail}` : 'no __explore.perf');
     const s = await startExplore(page, frame, { tap: true });
     row(`mobile ${id}: start`, s.ok ? (s.how.startsWith('__explore') ? 'WARN' : 'PASS') : 'FAIL', s.how);
+    await sleep(700); // the start card fades out
+    const blurred = await evaluate(frame, () => [...document.querySelectorAll('#app *')].filter((el) => {
+      const cs = getComputedStyle(el);
+      const f = cs.backdropFilter || cs.webkitBackdropFilter;
+      return f && f !== 'none' && el.getClientRects().length && cs.visibility !== 'hidden';
+    }).map((el) => String(el.className || el.tagName)));
+    row(`mobile ${id}: no backdrop blur`, blurred && !blurred.length ? 'PASS' : 'FAIL', blurred ? `${blurred.length} blurred elements during play` : 'not measured', (blurred || []).slice(0, 5));
     const widgets = await evaluate(frame, () => {
       const layer = document.getElementById('touch');
       if (!layer) return null;
