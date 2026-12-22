@@ -85,12 +85,14 @@ export class Front {
       const button = (cls, text, onclick, sign) => h(`button.b.${cls}`, { type: 'button', onclick }, sign && h('span', { html: icon(sign) }), text);
       const shut = this.close = () => {
         this.close = null;
+        off?.();
         if (store) store.onArrive = null;
         step = 'done';
         ctx.layers.remove(layer);
         el.classList.add('go');
         ctx.clock.after(0.4, () => el.remove());
       };
+      const off = ctx.game.on?.('mode', ({ from }) => { if (from === 'title' && step !== 'done') shut(); }); // the game went on without an answer (story.jump)
       const done = (fresh) => {
         if (step === 'done') return;
         ctx.sfx('ui-ok');

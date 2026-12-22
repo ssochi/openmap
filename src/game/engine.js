@@ -202,13 +202,13 @@ export class Engine {
 
   /** Draws every object that shows (and those of the fights) once, a few at a time, into a corner of the picture. */
   async warm(onProgress, each) {
-    const { renderer, post, scene, camera } = this, was = new Map(), objects = [], textures = new Set();
+    const { renderer, post, scene, camera } = this, was = new Map(), objects = [], textures = new Set(), materials = new Set();
     const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
     scene.traverse((o) => {
       if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
       was.set(o, [o.visible, o.frustumCulled]);
       if (shown(o)) objects.push(o);
-      for (const m of [o.material].flat()) for (const t of texturesOf(m)) textures.add(t);
+      for (const m of [o.material].flat()) if (!materials.has(m)) { materials.add(m); for (const t of texturesOf(m)) textures.add(t); }
     });
     const list = [...textures].filter((t) => !t.isRenderTargetTexture && t.image && (t.isDataTexture || t.isCanvasTexture || t.source?.dataReady !== false));
     const total = list.length + objects.length;

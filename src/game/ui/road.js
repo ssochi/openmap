@@ -66,7 +66,7 @@ export const hills = (id) => `<div class="hills"><svg viewBox="0 0 1200 420" pre
 <path d="M0 96Q180 40 380 92 560 128 700 84 900 26 1200 84V420H0Z" fill="#fbf3df"/><path d="M0 104Q180 48 380 100 560 136 700 92 900 34 1200 92V420H0Z" fill="#5d9a63"/>
 ${spread.map(([x, y, s]) => fir(x, y - 26, s * 0.8, '#3f7d5c')).join('')}
 <path d="M0 172Q240 96 520 158 760 204 1200 128V420H0Z" fill="#fbf3df"/><path d="M0 180Q240 104 520 166 760 212 1200 136V420H0Z" fill="${PINE}"/>
-<path d="M560 176Q660 206 712 240 776 284 758 330 746 372 790 420" stroke="#f3e4c4" stroke-width="15" stroke-linecap="round" opacity=".9"/><path d="M560 176Q660 206 712 240 776 284 758 330 746 372 790 420" stroke="${PINE}" stroke-width="15" stroke-dasharray="2.4 11" opacity=".55"/>
+<g class="trail"><path d="M560 176Q660 206 712 240 776 284 758 330 746 372 790 420" stroke="#f3e4c4" stroke-width="15" stroke-linecap="round" opacity=".9"/><path d="M560 176Q660 206 712 240 776 284 758 330 746 372 790 420" stroke="${PINE}" stroke-width="15" stroke-dasharray="2.4 11" opacity=".55"/></g>
 ${fir(446, 236, 1.7, '#173d39')}${fir(486, 262, 1.2, '#173d39')}${fir(764, 262, 1.8, '#173d39')}${fir(808, 290, 1.3, '#173d39')}${fir(300, 230, 2.2, '#173d39')}${fir(900, 250, 2.4, '#173d39')}${fir(150, 260, 2.6, '#173d39')}${fir(1060, 250, 2.8, '#173d39')}</svg><div class="duet">${pair(id)}</div></div>`;
 
 /** True things, said kindly. One per visit to begin with, the next one every few seconds. */

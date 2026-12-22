@@ -49,6 +49,9 @@ export class Menu {
     this.el = h('div.shade.m', { onclick: (e) => { if (e.target === this.el) this.close(); } },
       h('div.menu.card', { role: 'dialog', 'aria-label': '菜单' }, h('div.tabs', {}, this.tabs, h('button.b', { type: 'button', 'aria-label': '关上', onclick: () => this.close() }, h('span', { html: icon('close') }), '关上')), this.view));
     ctx.root.append(this.el);
+    // What was being said on top would lie on the menu: it waits until the menu is closed; new notes go below.
+    ctx.root.classList.add('in-menu');
+    for (const e of [...(ctx.notes?.children ?? [])]) e.classList.add('later');
     this.closed = new Promise((resolve) => {
       this.leave = () => { this.leave = null; if (mine && game.mode === 'menu') game.setMode?.('field'); resolve(); };
     });
@@ -71,6 +74,8 @@ export class Menu {
     this.ctx.layers.remove(this.layer);
     this.el.remove();
     this.el = null;
+    this.ctx.root.classList.remove('in-menu');
+    for (const e of [...(this.ctx.notes?.children ?? [])]) e.classList.remove('later');
     this.leave();
   }
 

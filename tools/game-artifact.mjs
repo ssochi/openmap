@@ -39,7 +39,7 @@ if (/<\/script|<!--/i.test(chunk.code)) die('the code contains "</script" or "<!
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 // What is worth its bytes goes along finished (ms of generating saved per KiB, on this machine); the names of all parts go
 // along in any case, so that the page makes them ahead, a few at a time (engine.js: warmAssets).
-const WORTH = 0.4;
+const WORTH = 0.15;
 const pack = packed && { version: packed.version, assets: {}, plan: { full: [], mobile: [] } };
 for (const [name, a] of Object.entries(packed?.assets ?? {})) {
   for (const tier of ['full', 'mobile']) pack.plan[tier].push(...Object.keys(a.keys[tier]));
