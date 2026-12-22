@@ -8,7 +8,7 @@ import {
 test('ui.js imports without a DOM', () => {
   assert.equal(typeof globalThis.document, 'undefined');
   assert.deepEqual(Object.keys(MODE_LABELS), ['walk', 'fly', 'orbit']);
-  assert.deepEqual(Object.keys(QUALITY_LABELS), ['auto', 'low', 'medium', 'high', 'ultra']);
+  assert.deepEqual(Object.keys(QUALITY_LABELS), ['auto', 'mobile', 'low', 'medium', 'high', 'ultra']);
 });
 
 test('formatHour: HH:MM, floored like a clock, wrapped, 24 kept at the slider end', () => {
