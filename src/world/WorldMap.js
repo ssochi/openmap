@@ -29,6 +29,8 @@ import { createSoundscape } from './Soundscape.js';
 import * as features from './features.js';
 import { dress } from './dress.js';
 import { createWildlife } from './Wildlife.js';
+import * as settle from './Settle.js';
+import { lampLight, settleLayer } from './settleLayer.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
 // once: three recomposes the matrix of every object with matrixAutoUpdate on every frame.
@@ -55,7 +57,8 @@ export class WorldMap {
     this.palette = {};
     this.waterPalette = {};
     this.viewOptions = null;
-    this.layerBuilders = []; // see layer()
+    this.layerBuilders = [settleLayer]; // see layer(); the first one draws the villages
+    this.smokes = []; // see smoke()
     this._waterDist = null;
   }
 
@@ -317,6 +320,21 @@ export class WorldMap {
   wildlife(options = {}) { return this.layer((ctx) => createWildlife(ctx, options)); }
 
   /**
+   * A hamlet on the terrain as it is: houses round a common place and along a lane, with yards, props, lamps, smoke.
+   *   hamlet({ x, z, radius: 34, houses: 5, seed, rotation, mill, farm, jetty })   (docs/world.md; before the trees)
+   */
+  hamlet(opts) { return settle.hamlet(this, opts); }
+
+  /** Field of crop rows with a barn, hay and a scarecrow: farm({ x, z, size: [24, 14], crops, rotation, barn, seed }). */
+  farm(opts) { return settle.farm(this, opts); }
+
+  /** Plume of smoke that bends with the wind: smoke({ x, z, y | above: 0, height, width, strength, life, tone }). */
+  smoke({ x = 0, z = 0, y = null, above = 0, ...opts } = {}) {
+    this.smokes.push({ x, y: y ?? this.terrain.heightAt(x, z) + above, z, ...opts });
+    return this;
+  }
+
+  /**
    * Add something that lives on top of the finished world (animals, smoke, sound ...). `build(ctx)` runs at the end of
    * map.build() with { map, terrain, env, group, mobile, groundAt(x, z), waterAt(x, z) } and returns null or a layer:
    *   { name, object, update(camera, dt, view), start(), setDetail(0.6..1), dispose() }     (all optional)
@@ -407,8 +425,8 @@ export class WorldMap {
 
   /**
    * A warm local light without shadows (camp fire, lantern), flickering unless flicker is 0:
-   *   light({ x, z, height: 0.9, color: '#ff9a4c', intensity: 5, range: 13, flicker: 0.22 })
-   * Every light costs all lit pixels a little: a few per map (phones use the first two).
+   *   light({ x, z, height: 0.9, color: '#ff9a4c', intensity: 5, range: 13, flicker: 0.22, night: false })
+   * night: true lights it only in the dark. Every light costs all lit pixels a little: a few per map (phones use the first two).
    */
   light(options = {}) {
     (this.lightOptions ||= []).push({ x: 0, z: 0, height: 0.9, color: '#ff9a4c', intensity: 5, range: 13, flicker: 0.22, ...options });
@@ -536,9 +554,11 @@ export class WorldMap {
       if (beams) group.add(beams);
     }
 
+    const nightLights = [];
     if (env) {
       for (const o of (this.lightOptions || []).slice(0, isMobileTier() ? 2 : 8)) {
-        env.addLight({ position: [o.x, o.y ?? terrain.heightAt(o.x, o.z) + o.height, o.z], color: o.color, intensity: o.intensity, distance: o.range, flicker: o.flicker });
+        const light = env.addLight({ position: [o.x, o.y ?? terrain.heightAt(o.x, o.z) + o.height, o.z], color: o.color, intensity: o.intensity, distance: o.range, flicker: o.flicker });
+        if (o.night) nightLights.push({ om: light.userData.om, full: o.intensity });
       }
     }
 
@@ -584,6 +604,7 @@ export class WorldMap {
           focus.copy(p).addScaledVector(dir, reach);
           if (terrain.inBounds(focus.x, focus.z)) focus.y = terrain.heightAt(focus.x, focus.z);
           view.altitude = p.y - groundY;
+          if (nightLights.length) { const k = lampLight(); for (const l of nightLights) l.om.intensity = l.full * k; }
           env.update(camera, focus, view);
         }
       },

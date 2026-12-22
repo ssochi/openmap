@@ -6,5 +6,6 @@ import './trees-extra.js';
 import './rocks-extra.js';
 import './props.js';
 import './animals.js';
+import './village.js';
 
 export * from './registry.js';

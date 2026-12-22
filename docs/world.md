@@ -170,6 +170,33 @@ map.dress({
 路面、水面和 `keep` 内不会长东西；同一参数每次结果相同。已经用 `map.forest({ undergrowth: 0 })` 种好乔木再 `dress`，
 就不会和配方自带的林下植物重复。每种植物只用一个变体，一种植物通常只增加 1～3 次绘制。
 
+## 村庄与人烟
+
+一行代码搭出一个小村、一块农田或一缕炊烟。模型在 `village.*`（见 `docs/assets.md`，`src/assets/village.js`），布局在 `src/world/Settle.js`。
+**在雕完地形、放好水体之后，种树种花之前调用**：配方按当时的地形选址，并把房屋、院子、小路登记为占用区，之后的 `forest / meadow / scatter` 会自动让开。
+
+```js
+const v = map.hamlet({ x: 0, z: 10, houses: 6, radius: 34, seed: 2 });
+map.farm({ x: -90, z: 60, size: [24, 14], rotation: 0.6, crops: ['wheat', 'cabbage', 'wheat', 'leek'] });
+map.smoke({ x: 12, z: -4, above: 0.7, height: 6 });          // 篝火上的烟；有烟囱的房子自己会冒烟
+map.place('village.cottage', { x: 40, z: 40, rotation: 2, params: { walls: 'boards', leanTo: -1 } }); // 单独放一座房子也可以
+```
+
+- `map.hamlet({ x, z, radius: 34, houses: 5, rotation, mill, farm, jetty, fire, seed })`：沿最平缓的方向铺一条小路，中间是公共空地（水井、摊位、旗帜、彩旗、篝火、长凳），
+  房屋先围着空地、再沿路两侧，门朝空地或小路；每座房子有平整过的地基、门前小径和一个带篱笆的后院（菜畦、晾衣绳、蜂箱或草垛）。
+  `mill` 默认 4 户以上才有风车，`farm` 默认 5 户以上才有农田，`jetty` 在附近有够深的水时放一座小码头和一条船；找不到干燥、平缓的位置就少放，不会报错。
+  `rotation` 指定小路方向（弧度，0 = 沿 Z）。返回 `{ x, z, common, lane, houses, lamps, mill, farm, jetty }`（放置记录），可用来摆相机、接别的路。
+- `map.farm({ x, z, size: [24, 14], rotation, crops, barn: true, access, seed })`：一垄一垄的作物（`wheat / cabbage / leek / soil`）、石墙、木门、篱笆、稻草人和谷仓；`access: [x, z]` 是谷仓小路要接到的点。
+- `map.smoke({ x, z, y 或 above, height: 9, width: 0.42, strength: 0.6, life: 13, tone: 0.92 })`：随风弯曲的烟柱。用 `village.cottage` 时不需要；某座房子不想冒烟：`map.place(...).smoke = false`。
+- `map.light({ ..., night: true })`：只在天黑后亮的灯。配方只用两盏真正的夜灯加一处篝火，其余灯笼和窗户靠自发光与光晕，不占灯光数量。
+
+**会动的部分全在 GPU 上**：风车叶片、随水起伏的船、旗帜与晾着的衣物、烟。天黑（或黄昏）时窗户、门灯、灯笼自动点亮。
+
+**开销**（`src/world/settleLayer.js`）：资产定义里有 `settle: true` 的实例不进入散布批次，而是全部烘焙进一个顶点缓冲，每帧一次绘制；
+三级细节按距离选取，只有相机移动 1.5 m 或转动约 6° 才重拼索引。整个村子：主画面 1 次 + 烟与光晕 1 次 + 阴影（手机 2~3 次、桌面 3~6 次），新增 2 个着色器程序。
+给村庄加新模型：在 `src/assets/village.js` 里用 `define(name, { build(kit, params, rng) })`，`kit.level` 是细节级别；材质描述里可以写 `glow: 'night'`（夜里发光）、
+`move: { kind: 'spin' | 'rock', pivot, axis, speed | amp }`（转动或摇摆，每张地图最多 16 处），定义里可以写 `anchors(params)`（烟囱口与灯的位置）。
+
 ## 草地
 
 草是围绕相机按区块流式生成的实例化草叶，带风浪动画，根部颜色与地面一致。

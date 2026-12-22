@@ -228,3 +228,46 @@
 | `animal.butterfly` | Butterfly, 0.2 m, wings flat; wing colour is a param. | 0.2 × 0.0 | 0.1 | 50 | `wing: "#ffffff"` |
 | `animal.dragonfly` | Dragonfly, 0.2 m long with four clear wings. | 0.2 × 0.0 | 0.1 | 56 | `body: "#3fa7b8"`<br/>`eye: "#8a3b2c"`<br/>`wing: "#cfeaf0"` |
 | `animal.fish` | Fish, 0.48 m: dark back, pale side, orange fins (lies on y = 0.1). | 0.5 × 0.2 | 0.1 | 80 | `back: "#5c7f8c"`<br/>`side: "#b9d3d2"`<br/>`belly: "#fff3df"`<br/>`fin: "#e08a4f"` |
+
+### village
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `village.cottage` | Thatched cottage (~6.4 x 4.8 m, 7 m high), door towards +Z: rough stone foot, crooked timber frame with lime plaster, steep sagging roof that swells over a round-topped door, crossed gable boards, stone chimney (chimney: 1 | -1 | 0), shutters and flower boxes, windows and door lamp glowing at night. leanTo: 1 | -1 adds a shed with firewood. | 8.4 × 7.9 | 3.6 | 3149 | `width: 6.4`<br/>`depth: 4.8`<br/>`wall: 2.55`<br/>`pitch: 1.36`<br/>`walls: "plaster"`<br/>`door: 0.9`<br/>`doorX: -0.8`<br/>`double: 0`<br/>`chimney: 1`<br/>`windows: 1`<br/>`leanTo: 0`<br/>`hoist: 0`<br/>`plaster: "#e6d6b4"`<br/>`timber: ["#5a4938","#86705a"]`<br/>`thatch: ["#80693f","#c2a263"]`<br/>`moss: "#6f8440"`<br/>`mossAmount: 0.45`<br/>`paint: "#4f7a76"` |
+| `village.barn` | Thatched barn (~8 x 6.2 m, 8 m high) with walls of upright boards, a wide round-topped double door towards +Z and loft hatches with a hoist beam in the gables. | 10.3 × 8.7 | 4.4 | 3201 | `width: 8`<br/>`depth: 6.2`<br/>`wall: 2.75`<br/>`pitch: 1.3`<br/>`walls: "boards"`<br/>`door: 2.1`<br/>`doorX: 0`<br/>`double: 1`<br/>`chimney: 0`<br/>`windows: 0`<br/>`leanTo: 0`<br/>`hoist: 1`<br/>`plaster: "#e6d6b4"`<br/>`timber: ["#5a4938","#86705a"]`<br/>`thatch: ["#80693f","#c2a263"]`<br/>`moss: "#6f8440"`<br/>`mossAmount: 0.45`<br/>`paint: "#7d4b36"` |
+| `village.shed` | Small thatched shed (~3.4 x 2.8 m, 4.6 m high) of upright boards with a round-topped door towards +Z. | 5.4 × 6.1 | 1.9 | 2151 | `width: 3.4`<br/>`depth: 2.8`<br/>`wall: 2.15`<br/>`pitch: 1.3`<br/>`walls: "boards"`<br/>`door: 0.95`<br/>`doorX: 0`<br/>`double: 0`<br/>`chimney: 0`<br/>`windows: 0`<br/>`leanTo: 0`<br/>`hoist: 0`<br/>`plaster: "#e6d6b4"`<br/>`timber: ["#5a4938","#86705a"]`<br/>`thatch: ["#80693f","#c2a263"]`<br/>`moss: "#6f8440"`<br/>`mossAmount: 0.45`<br/>`paint: "#5d6b4a"` |
+| `village.windmill` | Small windmill (~10 m, sails 9 m across) facing +Z: a tapering tower of rough stone and timbered plaster under a leaning thatched cap, with six leaf-shaped cloth sails that turn slowly; lit windows at night. sails: speed in radians per second. | 8.5 × 13.5 | 3.2 | 2825 | `height: 8`<br/>`radius: 2.3`<br/>`speed: 0.55`<br/>`cloth: ["#e6d8b6","#b4583d"]`<br/>`plaster: "#e6d6b4"`<br/>`timber: ["#5a4938","#86705a"]`<br/>`paint: "#4f7a76"` |
+| `village.well` | Village well (~1.7 m wide, 3 m high): a round kerb of rough stones, two posts with a windlass, bucket on a rope, under a small thatched roof. | 2.3 × 3.3 | 1.1 | 574 | `radius: 0.72`<br/>`timber: ["#5a4938","#86705a"]` |
+| `village.stall` | Market stall (~2.8 m wide, 2.5 m high) open towards +Z: a counter of planks with crates of vegetables, pots and loaves under a striped awning whose scalloped hem moves in the wind. | 2.9 × 2.9 | 1.6 | 852 | `width: 2.6`<br/>`stripes: ["#b7523c","#ead9b4"]`<br/>`timber: ["#5a4938","#86705a"]` |
+| `village.lantern` | Lantern post (~2.5 m): a crooked post wedged by stones with a curved arm carrying a lantern that glows at night. | 0.9 × 2.9 | 0.35 | 302 | `height: 2.45`<br/>`timber: ["#5a4938","#86705a"]` |
+| `village.banner` | Banner pole (~4.6 m): a long swallow-tailed cloth with a leaf emblem on a crossbar, moving in the wind. cloth, trim: colours. | 1.1 × 5.3 | 0.4 | 190 | `height: 4.6`<br/>`cloth: "#3f6f73"`<br/>`trim: "#e2c98f"`<br/>`timber: ["#5a4938","#86705a"]` |
+| `village.bunting` | String of small coloured pennants between two poles (6 m along X, 3 m high), fluttering in the wind. | 6.2 × 3.4 | 0.4 | 117 | `length: 6`<br/>`height: 3`<br/>`colors: ["#b7523c","#ead9b4","#4f7f80","#d3a24a"]` |
+| `village.bench` | Rough bench (~1.6 m): a thick split log seat on two stub legs. | 1.6 × 0.9 | 0.7 | 115 | `length: 1.6` |
+| `village.goods` | Household heap (~1.8 m wide): a hooped barrel, clay pots, a crate and a sack, arranged differently per seed. | 1.6 × 0.8 | 0.95 | 570 | `barrel: ["#75614b","#a48d70"]`<br/>`clay: "#a8694a"` |
+| `village.fence` | Yard fence bay (3 m along X, ~1 m high): uneven split pales on two rails between posts, one or two leaning or missing. Bays join end to end; end: 1 adds the closing post. | 3.1 × 1.5 | 1.4 | 148 | `length: 3`<br/>`height: 0.95`<br/>`end: 0`<br/>`wood: ["#75614b","#a48d70"]` |
+| `village.wall` | Bay of dry stone wall (3 m along X, ~0.9 m high): two uneven courses with flat cap stones and moss. Bays join end to end. | 3.0 × 1.2 | 1.5 | 336 | `length: 3`<br/>`height: 0.88`<br/>`moss: 0.35` |
+| `village.gate` | Wooden yard gate (2.4 m along X): two stout posts and a braced leaf of rails standing ajar. | 2.5 × 1.9 | 1.3 | 164 | `width: 2.2`<br/>`open: 0.9`<br/>`wood: ["#75614b","#a48d70"]` |
+| `village.haystack` | Haystack (~2.6 m wide, 2.9 m high): a sagging dome of straw round a centre pole, combed downwards, with loose stalks at its foot. | 3.0 × 3.1 | 1.35 | 278 | `radius: 1.25`<br/>`height: 2.6`<br/>`straw: ["#97763c","#d2b06a"]` |
+| `village.cart` | Two-wheeled hand cart (~2.9 m long with its shafts, along X): plank box with raked sides on big spoked wheels, resting on its shafts, loaded with hay (load: 0 for empty). | 2.8 × 1.5 | 1.3 | 575 | `load: 1`<br/>`wood: ["#75614b","#a48d70"]` |
+| `village.hives` | Three straw beehives (skeps) on a low plank bench under a slanted board roof, facing +Z (~2.2 m wide, 1.5 m high). | 2.3 × 1.7 | 1.1 | 558 | `count: 3`<br/>`straw: ["#97763c","#d2b06a"]` |
+| `village.bed` | Vegetable bed (~2.6 x 1.3 m): dark soil framed by boards with rows of cabbages, carrot tops and a pole of beans. | 2.7 × 0.6 | 1.3 | 448 | `width: 2.6`<br/>`depth: 1.3` |
+| `village.washing` | Washing line (~4.2 m along X) between two forked posts: sheets, a shirt and coloured cloths that swing in the wind. | 4.4 × 2.4 | 1.9 | 276 | `length: 4.2`<br/>`height: 1.95`<br/>`cloths: ["#f0e6cf","#a8553f","#5b8790","#ead9ac","#7f8f5a"]` |
+| `village.scarecrow` | Scarecrow (~2 m): a ragged coat stuffed with straw on a cross of poles, a sack head under a wide straw hat; sleeves and hem move in the wind. | 1.8 × 2.2 | 0.5 | 478 | `coat: "#7a5a48"`<br/>`scarf: "#b4583d"` |
+
+### bridge
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `bridge.jetty` | Small landing stage (6 m along Z, 1.5 m wide): uneven planks on round piles, deck 0.55 m above y = 0 (place it at the water level, shore at -Z), mooring posts and a coil of rope. | 6.0 × 3.4 | 2.6 | 576 | `length: 6`<br/>`width: 1.5`<br/>`deck: 0.55`<br/>`depth: 2.2` |
+
+### village
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `village.boat` | Rowing boat (3.2 m along X): clinker planks, pointed at both ends, two thwarts and a pair of oars. Place it on the water: it rocks slowly. | 3.2 × 0.7 | 1.4 | 332 | `length: 3.2`<br/>`paint: "#4f7a76"`<br/>`wood: ["#75614b","#a48d70"]` |
+
+### plant
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `plant.croprow` | Row of a field (3 m along X): a ridge of turned soil with a crop. crop: "wheat" (0.9 m, sways), "cabbage", "leek" or "soil" (bare). | 3.2 × 1.0 | 1.4 | 258 | `crop: "wheat"`<br/>`length: 3` |
