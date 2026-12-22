@@ -118,7 +118,8 @@ export class Layers {
   /** The chosen thing of the topmost window. quiet: no tick. */
   focus(e, quiet = false) {
     const { top, frame } = this, mine = !!e && !!top?.framed && e.classList?.contains('b');
-    e?.focus?.({ preventScroll: this.root.dataset.keys !== '1' });
+    // A page inside a page may not take the focus before it has been touched (the browser complains); the frame shows the thing all the same.
+    if (document.hasFocus?.() !== false || globalThis.navigator?.userActivation?.isActive) e?.focus?.({ preventScroll: this.root.dataset.keys !== '1' });
     if (mine) top.last = e;
     if (frame?.to(mine ? e : null) && mine && !quiet) this.onMove?.();
   }
@@ -132,7 +133,7 @@ export class Layers {
     if (typing(e)) { if (e.code === 'Escape') e.target.blur(); return; }
     e.preventDefault();
     this.root.dataset.keys = '1';
-    const now = document.activeElement, inside = now && now !== document.body && layer.el.contains(now) ? now : null;
+    const now = document.activeElement, inside = now && now !== document.body && layer.el.contains(now) ? now : layer.framed && layer.last && layer.el.contains(layer.last) ? layer.last : null;
     if (!e.repeat && layer.key?.(e.code, e)) return;
     const dir = ARROWS[e.code];
     if (dir) {

@@ -4,7 +4,7 @@
 import { talisman, allSpecies, element, move, species } from './data.js';
 import { h } from './dom.js';
 import { Frame } from './frame.js';
-import { glyph, logo } from './icons.js';
+import { glyph } from './icons.js';
 import { beads, disc, health, hints, ico, key, pic, round, rule, seal, slip, tabs } from './kit.js';
 import { compile } from './style.js';
 
@@ -57,11 +57,6 @@ export const SKETCH_CSS = `
 @media (min-width: 1000px) and (min-height: 600px) { .xp .k-band { top: 34%; height: 210u; } .xp .who { left: 15%; } .xp .txt { left: calc(15% + 300u); top: 30u; } .xp .txt h2 { font-size: 62t; } .xp .stamp { right: 17%; } .xp .gains { top: calc(34% + 232u); } .xp .gain { width: 330u; padding-left: 26u; } }
 
 /* ---------------------------------------------------------------- title */
-.xt { background: linear-gradient(rgba(20,21,26,.16), transparent 34%, transparent 54%, rgba(20,21,26,.62)); } .xt .logo { position: absolute; left: 50%; top: calc(var(--st) + 62u); width: 250u; margin-left: -125u; filter: drop-shadow(0 3u 12u rgba(20,21,26,.35)); }
-.xt .lines { position: absolute; left: 50%; bottom: calc(var(--sb) + 74u); width: 236u; margin-left: -118u; display: grid; gap: 4u; } .xt .lines .b { min-height: 50u; padding: 6u 14u 7u; text-align: center; font: 700 23t/1.4 var(--ui-title); transition: transform .14s var(--pop); } .xt .lines .b small { display: block; font: 500 14t/1.4 var(--ui-text); color: #f0e6cc; } .xt .lines .b.here { transform: scale(1.03); }
-.xt .law { position: absolute; left: 20u; right: 20u; bottom: calc(var(--sb) + 18u); text-align: center; font-size: 13t; line-height: 1.5; text-wrap: balance; } .xt .broad { display: none; }
-@media (min-width: 760px) { .xt { background: linear-gradient(90deg, rgba(20,21,26,.6), rgba(20,21,26,.28) 34%, transparent 58%); } .xt .high { display: none; } .xt .broad { display: block; } .xt .logo { left: calc(var(--sl) + 7vw); margin: 0; width: min(44vw, 520u); top: 13%; } .xt .lines { left: calc(var(--sl) + 7vw - 14u); margin: 0; bottom: 14%; } .xt .lines .b { text-align: left; } .xt .law { left: calc(var(--sl) + 7vw); text-align: left; bottom: 12u; } }
-@media (min-width: 1000px) and (min-height: 600px) { .xt .lines { width: 290u; } .xt .lines .b { font-size: 27t; } }
 `;
 
 const TABS = [['party', '队伍', 'party'], ['book', '照一照', 'mirror'], ['talismans', '符', 'paper'], ['settings', '设置', 'gear']];
@@ -111,10 +106,6 @@ const screens = {
     const gain = (id, n, k) => h('div.gain.k-smear.k-lit', {}, pic(id, 38), level(n), hp(k, { kind: 'xp' }), h('em', { text: '+24' })), s = species('weishan');
     return { el: h('div.x.xp', {}, h('div.k-band', {}, h('div.who', {}, pic('weishan', 200, { mood: 'happy' })), h('div.txt', {}, h('small', { text: '立约成了' }), h('h2', { text: s.name }), rule({ width: 190 }), h('p', {}, disc(s.element, 22), '5 级，往后一起走')), h('div.stamp', {}, seal('pact', { size: 92, stamped: true }))),
       h('div.gains.k-in', {}, gain('zaobeng', 8, 0.7), gain('jieke', 7, 0.35)), h('span.on', {}, ico('next'), key('E'))) };
-  },
-  title() {
-    const line = (text, note) => h('button.b.k-lit', { type: 'button' }, text, note && h('small', { text: note })), first = line('继续', '掀盖蹦 11 级，走了 47 分钟');
-    return { focus: first, el: h('div.x.xt', {}, h('div.high', { html: logo({ rim: true, stacked: true, tone: 'ivory' }) }), h('div.broad', { html: logo({ rim: true, tone: 'ivory' }) }), h('div.lines.k-in', {}, first, line('从头开始'), line('读入进度')), h('p.law.k-lit', { text: '抵制不良游戏，拒绝盗版游戏。适度游戏益脑，沉迷游戏伤身。' })) };
   },
 };
 export const sketches = Object.keys(screens);
