@@ -308,6 +308,7 @@ function setViewerQuality(q, fromUser = false) {
   renderer.setPixelRatio(qualityPixelRatio(q));
   renderer.setSize(innerWidth, innerHeight);
   post.setQuality(q);
+  if (POST_OFF) post.enabled = false; // setQuality() switches it on
   post.setSize(innerWidth, innerHeight);
   if (fromUser) autoProbe = null;
   panel?.refresh();

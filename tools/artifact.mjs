@@ -13,7 +13,8 @@
 //            --no-thumbs          embed no thumbnails (and render none)
 //
 // Thumbnails: each map of MAPS (src/explore/catalog.js) at the viewer's default view, rendered by
-// tools/shot.mjs at 640x360 as JPEG ('?map=<id>&quality=high'). A heavy map takes 15-30 s on SwiftShader.
+// tools/shot.mjs at 640x360 as JPEG ('?map=<id>&quality=high'). A heavy map takes 15-30 s on SwiftShader,
+// so cached ones are reused; the build names those that the map or the renderer has outrun since.
 // The bundle may only contain modules from src/, maps/ and the entry (plus the bundler's runtime
 // helper): three.js and three/addons stay external and come from the CDN through the import map.
 // The boot splash (#om-boot) is rendered with ui.js's splashCSS / splashMarkup, so it looks exactly
@@ -23,6 +24,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { markThumb, staleThumbs, thumbStamp } from './artifact-thumbs.mjs';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const THUMB_SIZE = '640x360';
@@ -214,6 +216,7 @@ function renderThumb(id) {
   const file = join(thumbsDir, `${id}.jpg`);
   const part = join(thumbsDir, `${id}.part.jpg`); // never leave a broken thumbnail in the cache
   rmSync(part, { force: true });
+  const stamp = thumbStamp(repo, id);
   const t0 = Date.now();
   const r = spawnSync(process.execPath, [
     join(repo, 'tools/shot.mjs'), part, `?map=${encodeURIComponent(id)}&quality=high`,
@@ -222,6 +225,7 @@ function renderThumb(id) {
   const secs = ((Date.now() - t0) / 1000).toFixed(1);
   if (r.status === 0 && existsSync(part) && statSync(part).size > 1000) {
     renameSync(part, file);
+    markThumb(thumbsDir, id, stamp);
     console.log(`  ${id}: ${secs} s, ${kib(statSync(file).size)}`);
     return;
   }
@@ -239,6 +243,8 @@ if (!opt['no-thumbs']) {
     console.log(`thumbnails -> ${rel(thumbsDir)} (${todo.length} to render, ${THUMB_SIZE}, JPEG q${THUMB_QUALITY})`);
     for (const id of todo) renderThumb(id);
   }
+  const stale = staleThumbs(repo, thumbsDir, ids);
+  if (stale.length) console.log(`stale thumbnails: ${stale.join(', ')} (the map or the renderer has changed; run with --thumbs=${stale.join(',')})`);
   for (const id of ids) {
     const file = join(thumbsDir, `${id}.jpg`);
     if (existsSync(file)) thumbs[id] = `data:image/jpeg;base64,${readFileSync(file).toString('base64')}`;
