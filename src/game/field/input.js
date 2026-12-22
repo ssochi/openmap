@@ -63,6 +63,7 @@ export class Input {
     this.quiet = 0;
     this.canLock = !game.isTouch;
     this.relock = false;
+    this.held = false; // the pointer was held once: this page may
     this.canvas = game.engine.renderer.domElement;
     this.build(game.touchRoot);
     this.listen();
@@ -172,16 +173,20 @@ export class Input {
     document.addEventListener('pointerlockchange', () => {
       const was = this.locked;
       this.locked = document.pointerLockElement === canvas;
+      this.held ||= this.locked;
       if (this.locked) this.drag.id = null;
       else if (was && game.mode === 'field') this.relock = false; // Esc: the player wants the pointer back
     });
-    document.addEventListener('pointerlockerror', () => { this.canLock = this.relock = false; }); // sandboxed page: dragging stays
+    document.addEventListener('pointerlockerror', () => this.refused());
   }
+
+  /** Never held yet: a sandboxed page, dragging stays. Otherwise only too soon after Esc. */
+  refused() { this.relock = false; this.canLock = this.held; }
 
   lock() {
     this.relock = false;
     if (!this.canLock || this.locked || !this.canvas.requestPointerLock) return;
-    try { this.canvas.requestPointerLock()?.catch?.(() => { this.canLock = false; }); } catch { this.canLock = false; }
+    try { this.canvas.requestPointerLock()?.catch?.(() => this.refused()); } catch { this.refused(); }
   }
 
   turn(dx, dy, k) {

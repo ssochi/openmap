@@ -108,7 +108,7 @@ export class Wild {
     const { look, at } = m, def = w.actor.def;
     at.x = w.x; at.y = w.y + def.height * w.actor.scale + 0.3; at.z = w.z;
     look.icon = w.icon;
-    look.tone = w.icon === '!' ? 'danger' : 'calm';
+    look.tone = w.icon === '!' ? 'alert' : w.icon === 'zzz' ? 'quiet' : 'calm';
     look.text = w.state === 'charge' && w.species === 'dengdengta' ? '等等我' : undefined;
     this.marks.add(m.key);
     this.game.ui.anchor(m.key, at, look);

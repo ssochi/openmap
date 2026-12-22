@@ -158,9 +158,9 @@ export class Player {
     else if (p.time > p.limit || b.stuck > 1.5) this.stop(false);
   }
 
-  /** Footfalls: two in a cycle of the gait. */
+  /** Footfalls: two in a cycle of the gait (people keep their own cycle, whose strides grow with the speed). */
   feet(dt, depth) {
-    const { actor: a, state: s, game } = this, beat = Math.floor(a.phase * 2 + 0.25);
+    const { actor: a, state: s, game } = this, beat = Math.floor((a.gait ? a.gait.cycle : a.phase) * 2 + 0.1);
     if (beat === this.step) return;
     this.step = beat;
     if (!s.grounded || s.speed < 0.6) return;

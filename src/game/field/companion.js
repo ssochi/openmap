@@ -5,7 +5,7 @@ import { bodyState, clamp, damp, moveBody, turnTo, wrap } from './steer.js';
 import { WADE } from './ground.js';
 
 const NEAR = 1.9, GO = 2.9; // m from the hero: it stops within NEAR of its place, starts again beyond GO
-const SIDE = 1.3, BACK = 0.1; // its place beside him (m)
+const SIDE = 1.3, SIDE_PORTRAIT = 0.95, BACK = 0.1; // its place beside him (m); closer in where the picture is narrow
 const LOST = 17; // m: comes hopping from outside the picture
 const _p = { x: 0, z: 0 };
 const HOP = 0.55; // s a hop takes
@@ -64,10 +64,10 @@ export class Companion {
 
   /** Its place beside the hero: on the side it is on, on open ground. */
   place(yaw, out) {
-    const { player: p, ground } = this.game, s = Math.sin(yaw), c = Math.cos(yaw);
+    const { player: p, ground, rig } = this.game, s = Math.sin(yaw), c = Math.cos(yaw), wide = rig?.portrait ? SIDE_PORTRAIT : SIDE;
     for (let i = 0; i < 3; i++) {
       const side = i === 1 ? -this.side : i === 2 ? 0 : this.side;
-      out.x1 = p.x + c * SIDE * side - s * (i === 2 ? 1.4 : BACK); out.z1 = p.z - s * SIDE * side - c * (i === 2 ? 1.4 : BACK);
+      out.x1 = p.x + c * wide * side - s * (i === 2 ? 1.4 : BACK); out.z1 = p.z - s * wide * side - c * (i === 2 ? 1.4 : BACK);
       if (!ground.push(out.x1, out.z1, _p, LEGS.depth) && Math.abs(ground.heightAt(out.x1, out.z1) - p.y) < 1.4) { if (i === 1) this.side = side; return; }
     }
     ground.push(out.x1, out.z1, _p, LEGS.depth);
