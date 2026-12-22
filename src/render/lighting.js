@@ -23,7 +23,7 @@
 import { Color, ShaderChunk, Vector2, Vector4 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from './scene.js';
 import { cascadeCount, shadowUniforms } from './shadows.js';
-import { SURFACE_LIGHT, SURFACE_PARS, SURFACE_VERTEX_PARS, surfaceUniforms, surfaceVertex } from './surfaces.js';
+import { SURFACE_BUMP, SURFACE_LIGHT, SURFACE_PARS, SURFACE_SHADOW_AT, SURFACE_VERTEX_PARS, surfaceUniforms, surfaceVertex } from './surfaces.js';
 import { defineBlock, shaderKey } from './tier.js';
 
 export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5, leafy: 6 };
@@ -426,11 +426,6 @@ if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uO
 `;
 
 const LIT_PAINT = 'diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y);';
-// Patterns of a surface stay on the resting model: they must not slide over somebody who walks.
-const LIT_SURFACE_PAINT = `diffuseColor.rgb = vOmSurface == 0
-  ? olDetail(diffuseColor.rgb, vOmLocal, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y)
-  : olSurfacePaint(diffuseColor.rgb, vOmLocal * OL_PATTERN_SCALE, normalize(cross(dFdx(vOmLocal), dFdy(vOmLocal))));
-if (vOmSurface == 0) { olSurfA = olSurfB = olSurfC = vec4(0.0); }`;
 const LIT_DETAIL = /* glsl */ `
 ${LIT_PAINT}
 if (olRelief != 0.0) {
@@ -441,6 +436,16 @@ if (olRelief != 0.0) {
 #endif
   if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear * OL_RELIEF_SCALE);
 }
+#include <lights_toon_fragment>
+`;
+// Patterns of a surface stay on the resting model: they must not slide over somebody who walks. A creature may have
+// parts without a surface: those take the painted detail of everything else.
+const surfaceDetail = (perVertex) => /* glsl */ `
+${perVertex ? `if (vOmSurface == 0) {
+  ${LIT_PAINT.replace(' + vOmOrigin * 0.37', '')}
+  olSurfA = olSurfB = olSurfC = vec4(0.0);
+} else ` : ''}diffuseColor.rgb = olSurfacePaint(diffuseColor.rgb, vOmLocal * OL_PATTERN_SCALE);
+${SURFACE_BUMP}
 #include <lights_toon_fragment>
 `;
 
@@ -487,11 +492,11 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}${surface ? SURFACE_VERTEX_PARS : ''}\nvoid main() {\n  vOmLocal = position;${surface ? surfaceVertex(surface === 'vertex') : ''}`);
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
     fs = fs.replace('#include <shadowmap_pars_fragment>', shadowPars());
-    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\n#define OL_RELIEF_SCALE ${surface ? '1.0' : 'vOmScale'}\n#define OL_SOFTNESS ${surface ? 'max(uOmShade.y, olSurfC.w)' : 'uOmShade.y'}\n#define OL_PATTERN_SCALE ${surface === 'vertex' ? '1.0' : 'vOmScale'}\n${surface ? SURFACE_PARS : ''}\nvoid main() {`);
+    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\n#define OL_RELIEF_SCALE vOmScale\n#define OL_SOFTNESS ${surface ? 'max(uOmShade.y, olSurfC.w)' : 'uOmShade.y'}\n#define OL_PATTERN_SCALE ${surface === 'vertex' ? '1.0' : 'vOmScale'}\n${surface ? SURFACE_PARS : ''}\nvoid main() {`);
     if (isFaded(material)) fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
     fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');
-    fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', surface ? LIT_DETAIL.replace(LIT_PAINT, LIT_SURFACE_PAINT) : LIT_DETAIL, 'fragment');
-    fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', LIT_LIGHTS.replace('// OM_SURFACE', surface ? SURFACE_LIGHT : '').replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', surface ? surfaceDetail(surface === 'vertex') : LIT_DETAIL, 'fragment');
+    fs = replaceOrThrow(fs, '#include <lights_fragment_begin>', (surface ? LIT_LIGHTS.replace('olSunShadow(vOmWorld,', `olSunShadow(${SURFACE_SHADOW_AT},`) : LIT_LIGHTS).replace('// OM_SURFACE', surface ? SURFACE_LIGHT : '').replace('#ifdef OM_LIGHT_HOOK\n    OM_LIGHT_HOOK\n    #endif', lightHook), 'fragment');
     fs = fs.replace('#include <lights_fragment_maps>', '').replace('#include <lights_fragment_end>', '');
     fs = replaceOrThrow(fs, '#include <opaque_fragment>', LIT_FOG, 'fragment');
     fs = fs.replace('#include <fog_fragment>', '');
