@@ -9,9 +9,11 @@
 //
 // Shadow casters are separate batches, one list per cascade (shadows.js calls cullCasters while it fits
 // the cascades). They live on the SHADOW_LAYERS, so the camera never draws them, a cascade only draws its own list,
-// and casters outside the view still cast into it. Farther cascades use lighter levels and skip small things.
+// and casters outside the view still cast into it. They draw depth-only copies of the models (render/casters.js).
+// Farther cascades use lighter levels and skip small things; phones also use lighter levels farther from the eye.
 import { DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3 } from 'three';
 import { assetInfo, assetParts } from '../assets/index.js';
+import { casterParts } from '../render/casters.js';
 import { fadedMaterial } from '../render/materials.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { isMobileTier } from '../render/tier.js';
@@ -49,10 +51,17 @@ export function detailRules(info, size, mobile) {
 /** Geometry variants kept per detail level: far away nobody can tell the seeds of one asset apart. */
 const variantLimit = (level, mobile) => (level >= 2 ? 1 : mobile ? (level === 1 ? 1 : 2) : Infinity);
 
-/** Smallest caster (m) and geometry level per cascade. */
+/**
+ * Casters per cascade: smallest size (m, and in shadow texels), geometry levels as [level, from this distance
+ * to the eye on (m), or from this texel size on (m): a box stretched for a high camera]; only trees take the later steps, the rest would trade few triangles for draws. `own`: big things whose shadow lies next to them cast with the seed the eye sees up to
+ * the first light level; everything else casts with the seeds of the caster's level (fewer batches).
+ */
 const CASTER_RULES = {
-  full: [{ size: 0, level: 0 }, { size: 0.6, level: 1 }, { size: 1.4, level: 2 }],
-  mobile: [{ size: 0.7, level: 1 }, { size: 2.2, level: 2 }],
+  full: [{ size: 0, levels: [[0, 0]] }, { size: 0.6, levels: [[1, 0]] }, { size: 1.4, levels: [[2, 0]] }],
+  mobile: [
+    { size: 0.7, levels: [[1, 0], [2, 45, 0.12], [3, 200, 0.24]], own: true },
+    { size: 2.2, texels: 3, levels: [[2, 0], [3, 80]] },
+  ],
 };
 
 class Batch {
@@ -73,8 +82,10 @@ class Batch {
       im.castShadow = layer !== null;
       im.receiveShadow = layer === null;
       im.renderOrder = RENDER_ORDER.scatter;
-      if (layer !== null) im.layers.set(layer);
-      if (part.material.userData.depthMaterial) im.customDepthMaterial = part.material.userData.depthMaterial;
+      if (layer !== null) {
+        im.layers.set(layer);
+        im.customDepthMaterial = material;
+      }
       return im;
     });
     this.tinted = tint && layer === null;
@@ -152,12 +163,12 @@ export class ScatterBatches {
     this.stats = { culls: 0, uploads: 0, visible: 0 };
     this._pose = null;
     const byKey = new Map();
-    const batch = (cascade, g, level, opts) => {
-      const key = `${cascade}|${g.name}|${g.params}|${g.seed(level)}|${level}`;
+    const batch = (cascade, g, level, opts, seeds = level) => {
+      const key = `${cascade}|${g.name}|${g.params}|${g.seed(seeds)}|${level}`;
       let b = byKey.get(key);
       if (!b) {
-        const parts = cascade < 0 ? assetParts(g.name, g.opts(level), level) : casterParts(g.name, g.opts(level), level, cascade);
-        byKey.set(key, (b = new Batch(parts, g.total(level), opts)));
+        const parts = assetParts(g.name, g.opts(seeds), level);
+        byKey.set(key, (b = new Batch(cascade < 0 ? parts : castersOf(parts, level, cascade), g.total(seeds), opts)));
         for (const im of b.meshes) { im.name = `${g.name}:${level}`; this.object.add(im); }
         (cascade < 0 ? this.batches : this.casters[cascade]).push(b);
       }
@@ -171,7 +182,7 @@ export class ScatterBatches {
       const params = JSON.stringify(inst.params ?? null);
       const kindKey = `${inst.name}|${params}`;
       let kind = kinds.get(kindKey);
-      if (!kind) kinds.set(kindKey, (kind = { seeds: [], count: new Map() }));
+      if (!kind) kinds.set(kindKey, (kind = { seeds: [], count: new Map(), size: 0 }));
       if (!kind.count.has(inst.variant)) kind.seeds.push(inst.variant);
       kind.count.set(inst.variant, (kind.count.get(inst.variant) || 0) + 1);
       const key = `${kindKey}|${inst.variant}`;
@@ -180,34 +191,45 @@ export class ScatterBatches {
     });
     for (const kind of kinds.values()) kind.seeds.sort((a, b) => a - b);
     this.groups = [...groups.values()];
-    const rules = CASTER_RULES[mobile ? 'mobile' : 'full'];
+    const rules = this.rules = CASTER_RULES[mobile ? 'mobile' : 'full'];
     this.groups.forEach((g, index) => {
       g.index = index;
-      const { seeds, count } = g.kind;
+      const { kind } = g, { seeds, count } = kind;
       g.seed = (level) => seeds[seeds.indexOf(g.variant) % Math.min(seeds.length, variantLimit(level, mobile))];
       g.opts = (level) => ({ seed: g.seed(level), ...(g.raw || {}) });
       g.total = (level) => seeds.reduce((s, v, i) => s + (seeds[i % Math.min(seeds.length, variantLimit(level, mobile))] === g.seed(level) ? count.get(v) : 0), 0);
+      g.bound = 0;
       const parts = assetParts(g.name, g.opts(0));
-      g.bound = 0; g.size = 0;
+      g.casts = parts.some((p) => p.desc.castShadow !== false);
       for (const { geometry } of parts) {
         if (!geometry.boundingBox) geometry.computeBoundingBox();
         const { min, max } = geometry.boundingBox;
-        g.size = Math.max(g.size, max.x - min.x, max.y - min.y, max.z - min.z);
+        kind.size = Math.max(kind.size, max.x - min.x, max.y - min.y, max.z - min.z);
         g.bound = Math.max(g.bound, Math.hypot(Math.max(-min.x, max.x), Math.max(-min.y, max.y), Math.max(-min.z, max.z)));
       }
+    });
+    for (const g of this.groups) {
+      // One size per kind, not per seed: its seeds share batches, so they must share draw distance, fade and levels.
       const info = assetInfo(g.name);
+      g.size = g.kind.size;
       const r = detailRules(info, g.size, mobile);
       if (!lod) r.lods = [];
       g.far = r.far;
       g.levels = r.lods; // distance where level i + 1 starts
       const fadeFar = r.far < 1000 ? r.far : 0;
       g.batches = Array.from({ length: r.lods.length + 1 }, (_, level) => batch(-1, g, level, { fadeFar }));
-      g.casters = [null, null, null];
-      rules.forEach((rule, cascade) => {
-        if (g.size < rule.size || parts.every((p) => p.desc.castShadow === false)) return;
-        g.casters[cascade] = batch(cascade, g, Math.min(rule.level, info.lod === false ? 0 : r.lods.length), { layer: cascade + 1 });
+      // Lightest level a caster may use; on phones props that have no view levels still cast with light ones.
+      const top = info.lod === false || !lod ? 0 : Math.max(mobile ? 2 : 0, r.lods.length);
+      g.casters = rules.map((rule, cascade) => {
+        if (g.size < rule.size || !g.casts) return null;
+        const list = [], own = rule.own && (info.category === 'tree' || info.category === 'rock' || (!r.lods.length && g.size > 2));
+        for (const [level, from, coarse = Infinity] of info.category === 'tree' ? rule.levels : rule.levels.slice(0, 1)) {
+          const l = Math.min(level, top);
+          if (!list.length || list[list.length - 1].level !== l) list.push({ level: l, from, coarse, batch: batch(cascade, g, l, { layer: cascade + 1 }, own && l < 2 ? 0 : l) });
+        }
+        return list;
       });
-    });
+    }
 
     // ---- instances sorted by cell, then group
     const n = instances.length;
@@ -325,26 +347,35 @@ export class ScatterBatches {
     return true;
   }
 
-  /** Fill the caster list of a cascade from its light camera's frustum (called by the sun shadow). */
-  cullCasters(cascade, frustum, viewCamera) {
+  /** Fill the caster list of a cascade from its light camera's frustum (called by the sun shadow); `texel`: size of a shadow texel (m). */
+  cullCasters(cascade, frustum, viewCamera, texel = 0) {
     const list = this.casters[cascade];
     if (!list) return;
     for (const b of list) b.begin();
     const planes = frustum.planes, { pos, src, tint } = this;
+    const small = (this.rules[cascade].texels || 0) * texel;
     const e = viewCamera.matrixWorld.elements, vx = e[12], vy = e[13], vz = e[14];
     for (const c of this.cells) {
       const side = sphereSide(planes, c.x, c.y, c.z, c.half + c.r);
       if (side < 0) continue;
       const inside = side > 0 && sphereSide(planes, c.x, c.y, c.z, c.half) > 0;
       for (const { g, start, end } of c.entries) {
-        const batch = g.casters[cascade];
-        if (!batch) continue;
-        const far = (g.far < 1000 ? g.far * this.detail : g.far) + 8; // nothing invisible casts
+        const levels = g.casters[cascade];
+        if (!levels || g.size < small) continue;
+        const far = g.far < 1000 ? g.far * this.detail + 8 : Infinity; // nothing invisible casts
+        let first = 0;
+        while (first + 1 < levels.length && texel >= levels[first + 1].coarse) first++;
+        const measure = levels.length > first + 1 || far < Infinity;
         for (let i = start; i < end; i++) {
           const k = i * 4;
           if (!inside && sphereSide(planes, pos[k], pos[k + 1], pos[k + 2], pos[k + 3]) < 0) continue;
-          if (g.far < 1000 && Math.hypot(pos[k] - vx, pos[k + 1] - vy, pos[k + 2] - vz) > far) continue;
-          batch.push(src, tint, i);
+          let l = first;
+          if (measure) {
+            const d = Math.hypot(pos[k] - vx, pos[k + 1] - vy, pos[k + 2] - vz);
+            if (d > far) continue;
+            while (l + 1 < levels.length && d >= levels[l + 1].from) l++;
+          }
+          levels[l].batch.push(src, tint, i);
         }
       }
     }
@@ -359,16 +390,18 @@ export class ScatterBatches {
   }
 
   dispose() {
-    for (const list of [this.batches, ...this.casters]) for (const b of list) for (const im of b.meshes) im.dispose();
+    for (const list of [this.batches, ...this.casters]) for (const b of list) for (const im of b.meshes) {
+      im.dispose();
+      if (im.castShadow) im.geometry.dispose(); // caster copies; the models' own geometries belong to the registry
+    }
   }
 }
 
 /** Parts that cast at a level. Light levels drop the leaf cards when something solid stands in for them. */
-function casterParts(name, opts, level, cascade) {
-  const parts = assetParts(name, opts, level).filter((p) => p.desc.casts ?? p.desc.castShadow !== false);
-  if (level === 0 || cascade === 0) return parts;
-  const solid = parts.filter((p) => !p.desc.alpha);
-  return solid.length && level >= 2 ? solid : parts;
+function castersOf(parts, level, cascade) {
+  const casts = (p) => p.desc.casts ?? p.desc.castShadow !== false;
+  const solid = level >= 2 && parts.some((p) => casts(p) && !p.desc.alpha);
+  return casterParts(parts, (p) => casts(p) && !(solid && p.desc.alpha), solid ? 'solid' : 'all');
 }
 
 /** -1 outside, 0 crossing, 1 inside the six planes. */
