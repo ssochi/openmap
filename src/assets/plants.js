@@ -21,8 +21,8 @@ defineAsset('fern', {
   radius: 0.45,
   params: {
     height: 0.62, // the seed varies it by about a fifth
-    fronds: [7, 8],
-    colors: ['#4a7a56', '#74a25f', '#b1cd7e'], // base, mid, tips
+    fronds: [7, 7],
+    colors: ['#4e7f53', '#7aa85c', '#b5d07e'], // base, mid, tips
   },
   ...farLevel((p, rng, level) => {
     const H = p.height * rng.range(0.82, 1.2), n = count(rng, p.fronds), young = 2, a0 = rng() * TAU, fronds = [];
@@ -36,7 +36,7 @@ defineAsset('fern', {
       const pts = arc(v3(Math.cos(a) * 0.025, 0.01, Math.sin(a) * 0.025), polar(a, inner ? rng.range(1.15, 1.35) : rng.range(0.9, 1.15)), L, 5,
         { droop: inner ? 0.2 : rng.range(0.34, 0.42), curl: (t) => 0.35 + t * 1.4 });
       if (level) fronds.push(ribbon([pts[0], pts[2], pts[5]], { width: (t) => (t > 0.2 && t < 0.8 ? L * 0.26 : 0), side, color: (t) => ramp(0.35 + t * 0.5) }));
-      else fronds.push(frond(pts, { pairs: 8, width: L * (inner ? 0.17 : 0.22), side, color }));
+      else fronds.push(frond(pts, { pairs: 9, width: L * (inner ? 0.17 : 0.22), side, color }));
     }
     const m = merge(fronds).setNormals([0, 1, 0], { blend: 0.35 });
     // Normals also fan out from the heart: the sunny side lights up, the far side stays in (tinted) shade.
@@ -196,7 +196,7 @@ defineAsset('mushroom.red', {
   radius: 0.15,
   params: {
     size: 0.24, // height of the largest toadstool
-    cap: ['#b63d34', '#e06a4e'], // rim -> crown
+    cap: ['#ac3329', '#d95a3e'], // rim -> crown
     spots: '#fbf3e2',
     stem: '#f3ead6',
     gills: '#e6dac0',
@@ -346,7 +346,7 @@ defineAsset('plant.broadleaf', {
   params: {
     height: 0.46, // the seed varies it by about a fifth
     leaves: [8, 9],
-    colors: ['#47765a', '#69995e', '#a8ca7c'], // base, mid, tip
+    colors: ['#4c7d56', '#70a35a', '#aece7b'], // base, mid, tip
     vein: '#c3dc9c', // midrib highlight
     margin: null, // e.g. '#eef0b0' for variegated (cream-edged) leaves
   },

@@ -24,7 +24,7 @@ defineAsset('grass.pampas', {
   radius: 0.6,
   params: {
     height: 1.8, // to the top of the tallest plume; the seed varies it by about a sixth
-    blades: [12, 14],
+    blades: [10, 12],
     colors: ['#4c7450', '#8ba862', '#d0cf98'], // base, mid, tips
     plumes: [3, 4],
     plume: ['#c9ad86', '#f1e4c4'], // base -> tip of the plumes
@@ -52,7 +52,7 @@ defineAsset('grass.pampas', {
       if (level) { heads.push(ribbon([spine[0], spine[2], spine[5]], { width: (t) => (t > 0.2 && t < 0.8 ? L * 0.24 : 0), side: polar(turn), color: (t) => color(t, 0.6) })); continue; }
       // Plume: two crossed feathers of long barbs swept up the stalk over a solid spindle.
       heads.push(ribbon([spine[0], spine[1], spine[3], spine[5]], { width: (t) => (t < 0.1 || t > 0.95 ? 0 : L * (t < 0.4 ? 0.17 : 0.12)), side: polar(turn + 0.8), color: (t) => color(t, 0.6) }));
-      for (const q of [0, 1.57]) heads.push(frond(spine, { pairs: q ? 4 : 5, width: L * rng.range(0.12, 0.15), side: polar(turn + q), color, sag: 0, sweep: 1.7, bare: 0.02 }));
+      for (const q of [0, 1.57]) heads.push(frond(spine, { pairs: 4, width: L * rng.range(0.12, 0.15), side: polar(turn + q), color, sag: 0, sweep: 1.7, bare: 0.02 }));
     }
     const m = merge(merge(blades).setNormals([0, 1, 0], { blend: 0.6 }), merge(heads).setNormals([0, 1, 0], { blend: 0.85 }));
     return windOut(m, H, 0.2, 1.7).material(FLORA);
@@ -67,7 +67,7 @@ defineAsset('plant.clover', {
   params: {
     size: 0.4, // radius of the patch
     height: 0.13,
-    leaves: [13, 15],
+    leaves: [12, 13],
     colors: ['#4f8455', '#8ab968'], // shaded / sunlit leaves
     mark: '#c4dfa2', // pale mark at the heart of each leaf
     blossoms: [2, 3],
@@ -328,7 +328,7 @@ defineAsset('ground.litter', {
   radius: 0.5,
   params: {
     size: 0.58, // radius of the patch
-    leaves: [13, 15],
+    leaves: [12, 14],
     twigs: [1, 2],
     leafSize: 0.12,
     colors: ['#b48e5f', '#a27a57', '#c4a670', '#8f7f5a', '#99a06c'],
@@ -452,7 +452,7 @@ defineAsset('plant.thistle', {
         const ball = lathe([[0, -r * 0.1], [r, r * 0.7], [r * 0.62, r * 1.7]], { segments: 5 }).shadeSmooth().colorBy((q) => toColor(p.bud[0]).clone().lerp(toColor(p.bud[1]), clamp(q.y / r / 1.6)));
         // Brush: a spray of slim florets around a tight heart.
         const tuft = petals(6, { r: r * 2, phi: [1.25, 1.25 - 0.45 * open], start: 0.08, rows: [[0, 0.12], [1, 0.16]], spin: own() * TAU, jitter: 0.12, rng: own, color: (u) => (u < 0.5 ? lo : hi) });
-        const core = eyeDome(r * 0.75, r * 0.5, 4, hi.clone().lerp(lo, 0.25), lo).translate(0, r * 2.1, 0);
+        const core = eyeDome(r * 0.75, r * 0.5, 3, hi.clone().lerp(lo, 0.25), lo).translate(0, r * 2.1, 0);
         return merge(ball, tuft.translate(0, r * 1.35, 0), core);
       });
     }
@@ -468,10 +468,10 @@ defineAsset('plant.thistle', {
 // =================================================================== lavender
 
 defineAsset('flower.lavender', {
-  description: 'Lavender clump (~0.5 m): a fan of thin stems with slender violet flower spikes over grey-green leaves; plant it in drifts.',
+  description: 'Lavender clump (~0.6 m): a fan of thin stems with slender violet flower spikes over grey-green leaves; plant it in drifts.',
   radius: 0.24,
   params: {
-    height: 0.5, // the seed varies it by about a fifth
+    height: 0.6, // the seed varies it by about a fifth
     spikes: [9, 11],
     bloom: ['#7a6cb8', '#b3a2e0'], // base -> tip of the spikes
     stem: ['#688a68', '#9db58c'],

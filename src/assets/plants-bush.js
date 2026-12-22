@@ -65,7 +65,7 @@ function spiral(n, phase) {
  *           seed (paint noise) }
  * Returns { core, coat (PolyMesh | null), clumps, H, sway(p) }.
  */
-export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 0.36, perArea = 30, sway = 0.08, detail = 1, tilt = 0.75, seed = 1, swell = 1, lt = 0 } = {}) {
+export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 0.36, perArea = 33, sway = 0.08, detail = 1, tilt = 0.75, seed = 1, swell = 1, lt = 0 } = {}) {
   const [shade, mid, lit] = leaves.map((c) => toColor(c));
   const cool = tone(shade.clone(), 0.035, -0.04, -0.035);
   const ramp = colorRamp([[0, cool], [0.28, shade], [0.62, mid], [1, lit]]);
@@ -102,7 +102,7 @@ export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 0.36, p
       v.p.copy(s.p);
       if (v.p.y < 0) v.p.y = 0;
       v.n = N;
-      v.col = tone(ramp(clamp(t - 0.05)), 0, 0, lt);
+      v.col = tone(ramp(clamp(t - 0.05)), 0, 0, lt).multiplyScalar(cards > 0 ? 0.8 : 0.85); // behind the leaves; the average tone of the leaves when bare
       v.wind = swayAt(v.p);
     }
     m.faces = m.faces.filter((f) => {
@@ -126,7 +126,7 @@ export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 0.36, p
         if (clumps.some((o) => o !== k && depthIn(s.p, o) < 0.86)) continue;
         // Lean along the surface: seen edge-on at the outline, some cards still face the viewer.
         const lean = jitter.addScaledVector(s.n, -jitter.dot(s.n)).normalize();
-        const face = s.n.clone().addScaledVector(lean, tilt * rng.range(0.6, 1.25)).addScaledVector(UP, 0.15).normalize();
+        const face = s.n.clone().addScaledVector(lean, tilt * rng.range(0.6, 1.25) * (s.n.y > 0.75 ? 0.6 : 1)).addScaledVector(UP, 0.15).normalize();
         const q = card(s.p, face, size, spin);
         let low = 0.01;
         for (const v of q.verts()) low = Math.min(low, v.p.y);
@@ -135,7 +135,7 @@ export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 0.36, p
           const { N, t } = shadeAt(v.p, s.n, k);
           // Every tuft is lit from its own top as well, so overlapping tufts separate.
           const own = (v.p.y - s.p.y) / size;
-          v.col = tone(ramp(clamp(t + own * 0.26 + tint * 0.035)), tint * 0.008, 0, tint * 0.012);
+          v.col = tone(ramp(clamp(t + own * 0.26 + tint * 0.035)), tint * 0.008, 0, tint * 0.012).multiplyScalar(1.1); // the leaf mask darkens a little
           v.n = N.addScaledVector(face, 0.28).normalize();
           v.wind = swayAt(v.p) * 1.25;
         }
@@ -271,7 +271,7 @@ export function blossom(r, eye, petal, { petals = 5, cup = 0.3, simple = false }
   const rim = [];
   for (let i = 0; i < petals * 2; i++) {
     const tip = i % 2 === 0;
-    rim.push(at((-i / (petals * 2)) * TAU, tip ? r : r * 0.66, tip ? r * cup : r * cup * 0.4, tip ? pc : deep));
+    rim.push(at((-i / (petals * 2)) * TAU, tip ? r : r * 0.76, tip ? r * cup : r * cup * 0.4, tip ? pc : deep));
   }
   for (let i = 0; i < rim.length; i++) m.addFace([c, rim[i], rim[(i + 1) % rim.length]], { smooth: true });
   return m;
@@ -368,7 +368,7 @@ export function bushAsset(options = {}) {
 const BUSH_PARAMS = {
   height: 1.15, // nominal height in metres (the seed's habit makes it 0.6 to 1.6 times this)
   spread: 0.66, // radius of the main mass
-  leaves: ['#406b4e', '#6c9650', '#a9c874'], // shade (underside), mid, sunlit crown
+  leaves: ['#4a7656', '#76a259', '#b2d07c'], // shade (underside), mid, sunlit crown
   cards: 1, // leaf-card density (0 = smooth cores only)
   sway: 0.08, // wind weight at the top
 };
@@ -383,20 +383,20 @@ defineAsset('bush.round', {
 defineAsset('bush.berry', {
   description: 'Leafy shrub hung with drooping sprays of round berries (berry colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, height: 1.05, leaves: ['#38634e', '#5c884c', '#98bb6c'], berry: '#d4453f', berries: 13, berrySize: 0.05 },
+  params: { ...BUSH_PARAMS, height: 1.05, leaves: ['#416e54', '#669554', '#a3c674'], berry: '#d4453f', berries: 13, berrySize: 0.05 },
   ...bushAsset({ deco: berries }),
 });
 
 defineAsset('bush.flowering', {
   description: 'Leafy shrub in bloom: trusses of five-petalled blossoms with pale eyes spread over the sunny side (colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, leaves: ['#3c6851', '#628f50', '#9fc172'], blossom: '#e2709f', eye: '#fff0b8', blossoms: 64, blossomSize: 0.045 },
+  params: { ...BUSH_PARAMS, leaves: ['#457257', '#6c9b58', '#aacb7a'], blossom: '#e2709f', eye: '#fff0b8', blossoms: 64, blossomSize: 0.048 },
   ...bushAsset({ deco: blossoms }),
 });
 
 defineAsset('bush.hedge', {
   description: 'Clipped, flat-topped hedge block with softly bulging sides (width runs along X; line several up for a hedgerow).',
   radius: 0.9,
-  params: { ...BUSH_PARAMS, height: 1.0, width: 1.7, depth: 0.75, leaves: ['#3a664d', '#5f8b4c', '#9cbf6e'] },
+  params: { ...BUSH_PARAMS, height: 1.0, width: 1.7, depth: 0.75, leaves: ['#437053', '#699754', '#a7c976'] },
   ...bushAsset({ layout: hedgeLayout, coat: { cardSize: 0.3, tilt: 0.5, perArea: 34 } }),
 });

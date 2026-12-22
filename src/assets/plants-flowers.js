@@ -60,9 +60,9 @@ export class Posy {
     const m = new PolyMesh(), c = toColor(col);
     const at = (a, d, y, k = 1) => { const v = new Vert(v3(Math.cos(a) * d, y, Math.sin(a) * d)); v.col = c.clone().multiplyScalar(k); return v; };
     if (shape === 'cup') {
-      const rim = [0, 1, 2].map((i) => at(-(i / 3) * TAU, r * 1.25, r * 0.7)), foot = at(0, 0, -r * 0.2, 0.8);
+      const rim = [0, 1, 2].map((i) => at(-(i / 3) * TAU, r * 1.5, r * 0.85)), foot = at(0, 0, -r * 0.2, 0.8);
       for (let i = 0; i < 3; i++) m.addFace([foot, rim[(i + 1) % 3], rim[i]], { smooth: true });
-    } else m.addFace([0, 3, 2, 1].map((i) => at((i / 4) * TAU, r * 1.2, 0)), { smooth: true });
+    } else m.addFace([0, 3, 2, 1].map((i) => at((i / 4) * TAU, r * 1.6, 0)), { smooth: true });
     this.heads.push(place(m, pos, face, spin));
   }
 
@@ -155,7 +155,7 @@ export function bud(r, len, low, high, sides = 4) {
 }
 
 /** Foot and top of the i-th of n stems: the first upright, the others leaning outwards, all of different heights. */
-export function stand(rng, i, n, H, { a0 = 0, low = 0.62, lean = [0.12, 0.3] } = {}) {
+export function stand(rng, i, n, H, { a0 = 0, low = 0.76, lean = [0.12, 0.3] } = {}) {
   const a = a0 + (i / n) * TAU + rng.range(-0.5, 0.5);
   const h = H * (i === 0 ? 1 : lerp(low, 0.96, rng()));
   const l = i === 0 ? rng.range(0.02, 0.1) : rng.range(lean[0], lean[1]);
@@ -168,22 +168,22 @@ export const outward = (rng, a, tilt) => { const f = a + rng.range(-0.8, 0.8); r
 // ------------------------------------------------------------------- daisy
 
 defineAsset('flower.daisy', {
-  description: 'Clump of white daisies with golden eyes on thin curved stems, some half open (~0.55 m).',
+  description: 'Clump of white daisies with golden eyes on thin curved stems, some half open (~0.65 m).',
   radius: 0.18,
   params: {
-    height: 0.56, // the seed varies it by about a fifth
+    height: 0.66, // the seed varies it by about a sixth (heads clear meadow grass of 0.5-0.6 m)
     flowers: [2, 3],
     petals: 8,
     petal: '#f6f5ee',
     petalTip: '#fffef8',
     petalBase: '#dfe3c9',
     center: '#eec04a',
-    head: 0.088, // flower-head diameter
+    head: 0.098, // flower-head diameter
     stem: ['#4c7a48', '#8bb068'],
     leaf: ['#4a7a4c', '#83ab62'],
   },
   ...farLevel((p, rng, level) => {
-    const H = p.height * rng.range(0.82, 1.2), n = count(rng, p.flowers), a0 = rng() * TAU, posy = new Posy(rng, level);
+    const H = p.height * rng.range(0.86, 1.18), n = count(rng, p.flowers), a0 = rng() * TAU, posy = new Posy(rng, level);
     const eyeEdge = tone(toColor(p.center).clone(), -0.03, 0, -0.16), eyeTop = tone(toColor(p.center).clone(), 0.01, 0, 0.08);
     const base = toColor(p.petalBase), mid = toColor(p.petal), tip = toColor(p.petalTip);
     for (let i = 0; i <= n; i++) {
@@ -209,23 +209,23 @@ defineAsset('flower.daisy', {
 // ------------------------------------------------------------------- poppy
 
 defineAsset('flower.poppy', {
-  description: 'Field poppies: four broad silky petals in a soft orange-red bowl around a dark heart, with half-open flowers and nodding buds (~0.6 m).',
+  description: 'Field poppies: four broad silky petals in a soft orange-red bowl around a dark heart, with half-open flowers and nodding buds (~0.7 m).',
   radius: 0.18,
   params: {
-    height: 0.64, // the seed varies it by about a fifth
+    height: 0.72, // the seed varies it by about a sixth
     flowers: [2, 3],
-    petal: ['#de5a40', '#f58a66'], // base -> rim
+    petal: ['#d64a30', '#f07650'], // base -> rim
     heart: '#3b2a2c',
     pod: '#a9b77e',
-    head: 0.088, // flower diameter
+    head: 0.09, // flower diameter
     stem: ['#4f7a4a', '#92b070'],
     leaf: ['#517f52', '#8bb06c'],
   },
   ...farLevel((p, rng, level) => {
-    const H = p.height * rng.range(0.82, 1.2), n = count(rng, p.flowers), a0 = rng() * TAU, posy = new Posy(rng, level);
+    const H = p.height * rng.range(0.86, 1.18), n = count(rng, p.flowers), a0 = rng() * TAU, posy = new Posy(rng, level);
     const c0 = toColor(p.petal[0]), c1 = toColor(p.petal[1]);
     for (let i = 0; i <= n; i++) {
-      const s = stand(rng, i, n + 1, H, { a0, low: 0.6 });
+      const s = stand(rng, i, n + 1, H, { a0, low: 0.72 });
       const r = p.head * 0.62 * rng.range(0.88, 1.12), half = i === 1 && n > 2, tint = rng.range(-1, 1);
       const own = makeRng(rng.int(1, 1e6));
       if (i === n) {
@@ -260,10 +260,10 @@ defineAsset('flower.poppy', {
 // ---------------------------------------------------------------- bluebell
 
 defineAsset('flower.bluebell', {
-  description: 'Arched stems hung with rows of nodding blue bells that glow softly at dusk, over strap leaves (~0.5 m).',
+  description: 'Arched stems hung with rows of nodding blue bells that glow softly at dusk, over strap leaves (~0.6 m).',
   radius: 0.18,
   params: {
-    height: 0.52, // the seed varies it by about a fifth
+    height: 0.6, // the seed varies it by about a sixth
     stems: [2, 3],
     bell: ['#5667c4', '#97a8ee'], // crown -> flared rim
     glow: '#3f56ff',
@@ -272,12 +272,12 @@ defineAsset('flower.bluebell', {
     leaf: ['#48764c', '#7da562'],
   },
   ...farLevel((p, rng, level) => {
-    const H = p.height * rng.range(0.82, 1.2), n = count(rng, p.stems), a0 = rng() * TAU, posy = new Posy(rng, level);
+    const H = p.height * rng.range(0.86, 1.18), n = count(rng, p.stems), a0 = rng() * TAU, posy = new Posy(rng, level);
     const crown = toColor(p.bell[0]), rim = toColor(p.bell[1]);
     let left = 7;
     for (let i = 0; i < n; i++) {
       const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4), out = polar(a);
-      const h = H * (i === 0 ? 1 : rng.range(0.66, 0.92)), reach = h * rng.range(0.3, 0.42);
+      const h = H * (i === 0 ? 1 : rng.range(0.74, 0.94)), reach = h * rng.range(0.3, 0.42);
       // Rises, arches over and nods at the tip.
       const path = [[0.02, 0], [0.12, 0.55], [0.42, 0.93], [0.76, 0.98], [1, 0.86]].map(([d, y]) => out.clone().multiplyScalar(reach * d).setY(h * y));
       posy.stem(path, 0.0055, p.stem);
@@ -285,7 +285,7 @@ defineAsset('flower.bluebell', {
       left -= nb;
       for (let k = 0; k < nb; k++) {
         const f = nb === 1 ? 1 : k / (nb - 1), at = pointAlong(path, lerp(0.56, 1, f));
-        const L = 0.05 * lerp(1.12, 0.68, f) * rng.range(0.92, 1.08) * Math.sqrt(H / 0.52), R = L * 0.42;
+        const L = 0.05 * lerp(1.12, 0.68, f) * rng.range(0.92, 1.08) * Math.sqrt(H / 0.56), R = L * 0.42;
         const hang = v3(0, -1, 0).addScaledVector(out, 0.3).add(v3(-out.z, 0, out.x).multiplyScalar((k % 2 ? 1 : -1) * rng.range(0.2, 0.5)));
         if (posy.far && k % 2 && nb > 2) { rng(); continue; }
         // Built standing on its crown: a round shoulder and a flared mouth.
@@ -310,19 +310,19 @@ export function smallBlossom(r, col, eye, rng, { cup = 0.5 } = {}) {
 }
 
 defineAsset('flower.wild', {
-  description: 'Loose spray of small white, yellow, blue and pink wildflowers on thin branching stems (~0.5 m).',
+  description: 'Loose spray of small white, yellow, blue and pink wildflowers on thin branching stems (~0.6 m).',
   radius: 0.2,
   params: {
-    height: 0.52, // the seed varies it by about a quarter
-    colors: ['#f4d25c', '#f7f4ea', '#88a5e4', '#f3a5bf', '#b8a0e2', '#f5c44c'],
+    height: 0.63, // the seed varies it by about a fifth
+    colors: ['#f4d25c', '#f7f4ea', '#88a5e4', '#f3a5bf', '#b8a0e2', '#fbf6e2'],
     eye: '#f6dc84',
     blossoms: [7, 8],
-    size: 0.055, // blossom diameter
+    size: 0.068, // blossom diameter
     stem: ['#4d7c48', '#8db169'],
     leaf: ['#4b7b4c', '#86ad63'],
   },
   ...farLevel((p, rng, level) => {
-    const H = p.height * rng.range(0.78, 1.24), total = count(rng, p.blossoms), stems = Math.max(2, Math.round(total / 2)), a0 = rng() * TAU;
+    const H = p.height * rng.range(0.82, 1.22), total = count(rng, p.blossoms), stems = Math.max(2, Math.round(total / 2)), a0 = rng() * TAU;
     const posy = new Posy(rng, level);
     // Two species mingle in one clump; every stem carries one colour.
     const species = [rng.pick(p.colors), rng.pick(p.colors)];
@@ -333,7 +333,7 @@ defineAsset('flower.wild', {
       left--;
     };
     for (let i = 0; i < stems && left > 0; i++) {
-      const s = stand(rng, i, stems, H, { a0, low: 0.55, lean: [0.16, 0.4] }), colour = species[i % species.length];
+      const s = stand(rng, i, stems, H, { a0, low: 0.72, lean: [0.14, 0.36] }), colour = species[i % species.length];
       const path = posy.curve(s.base, s.top, 0.14, 2);
       posy.stem(path, 0.0048, p.stem);
       bloom(s.top, outward(rng, s.a, [0.5, 1.1]), colour, 1.1);

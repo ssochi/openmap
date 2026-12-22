@@ -21,8 +21,6 @@ export const GREEN = { foliage: true, side: 'double', wind: 1, translucency: 0.6
  * evaluated on interpolated vertex normals, so on a low-poly leaf a strong one floods half the blade.
  */
 export const GLOSSY = { foliage: true, side: 'double', wind: 1, translucency: 0.45, rim: 0.2 };
-/** Petals as cut-out cards: glow when back-lit. */
-export const PETAL = { foliage: true, side: 'double', alpha: 'petal', alphaTest: 0.4, wind: 1, translucency: 1, rim: 0.3 };
 /** Petals modelled as real geometry (cups, bells). */
 export const SILK = { foliage: true, side: 'double', wind: 1, translucency: 1, rim: 0.4 };
 /** Cut-out cards of clustered leaves (bush foliage). */
@@ -30,8 +28,6 @@ export const SILK = { foliage: true, side: 'double', wind: 1, translucency: 1, r
 export const LEAFCARD = { foliage: true, side: 'double', alpha: 'leaf', alphaTest: 0.36, wind: 1, translucency: 0.7 };
 /** Tufts of thin blades on one card (dense hearts of grass clumps). */
 export const BLADECARD = { foliage: true, side: 'double', alpha: 'blade', alphaTest: 0.3, wind: 1, translucency: 0.6, rim: 0.2, castShadow: false };
-/** Opaque, hard-shaded bits (seed heads, pods, twigs). */
-export const SOLID = { wind: 1 };
 
 // ---------------------------------------------------------------- small helpers
 
@@ -190,21 +186,6 @@ export function ring(r, k, y = 0, phase = 0) {
     const a = phase - (i / k) * TAU; // decreasing angle in (x, z) = CCW from +Y
     return [Math.cos(a) * r, y, Math.sin(a) * r];
   });
-}
-
-/**
- * One cut-out petal as a single triangle: apex at `base`, far edge centred on `tip`.
- * With the 'petal' texture this reads as a wedge that widens and ends in a rounded point.
- */
-export function petalTri(base, tip, side, width, colBase, colTip) {
-  const S = side.clone().normalize().multiplyScalar(width / 2);
-  const a = new Vert(base.clone()), b = new Vert(tip.clone().sub(S)), c = new Vert(tip.clone().add(S));
-  a.col = toColor(colBase).clone();
-  b.col = toColor(colTip).clone();
-  c.col = toColor(colTip).clone();
-  const m = new PolyMesh();
-  m.addFace([a, c, b], { smooth: true, uv: [[0.5, 0], [1, 1], [0, 1]] });
-  return m;
 }
 
 /** A single quad card centred on `pos` facing `normal`, UV 0..1, with per-corner colours from color(corner Vector3). */
