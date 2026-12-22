@@ -16,7 +16,6 @@ export const ELEMENT = {
 };
 export const ORDER = ['mu', 'huo', 'tu', 'jin', 'shui'];
 export const element = (id) => ELEMENT[id] ?? ELEMENT.none;
-/** The element that `id` feeds. */
 
 const NAMELESS = { name: '？？？', element: null, moves: [], book: [], habit: { name: '', text: '' }, source: '' };
 export const species = (id) => YAO[id] ?? NAMELESS;
