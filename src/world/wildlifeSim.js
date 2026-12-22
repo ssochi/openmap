@@ -516,7 +516,7 @@ export class Flock extends Group {
     this.color = home.color;
     for (let i = 0; i < home.size; i++) {
       const m = new Mover('songbird', home.x, home.z, r() * TAU, r);
-      m.scale = r.range(1.7, 2.15);
+      m.scale = r.range(2.1, 2.7);
       const k = r.range(0.9, 1.08), c = SONG_COLORS[home.color % SONG_COLORS.length];
       m.tr = c[0] * k; m.tg = c[1] * k; m.tb = c[2] * k;
       m.lag = r.range(0, 0.9); m.a = r() * TAU; m.w = r.range(1.6, 2.6) * r.sign(); m.d = r.range(0.7, 2.6); m.h = r.range(-1.1, 1.1);

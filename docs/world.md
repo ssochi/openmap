@@ -136,6 +136,8 @@ map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
 | `map.shore({ area, reeds: 1, lilies: 1, stones: 1, seed })` | 水岸：岸线芦苇、浅水睡莲、岸边碎石。缺省作用于全图所有淡水岸 |
 | `map.rocks({ area, density: 1, big: 1, kinds, slope, seed, rules })` | 乱石：成堆的巨石 / 石板 / 苔石 + 碎石 |
 
+让地图活起来：`map.wildlife()` 按地形、水体、花和树自动安排兽群、小动物、鸟、蝴蝶、蜻蜓和鱼，放在脚本最后一行（选项见 `docs/wildlife.md`）。
+
 `density` 等都是相对倍数；每个配方返回各类素材的放置数量（如 `{ trees, bushes, ferns, … }`）。区域用带 `noise` 的画刷（`{ x, z, radius, noise: { scale, amount, seed } }`）可以得到自然的林缘。
 
 ## 草地

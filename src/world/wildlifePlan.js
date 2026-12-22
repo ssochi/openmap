@@ -216,7 +216,7 @@ export function planWildlife(map, options = {}, { ground = new Ground(map), mobi
   }
 
   // Trees with a crown: perches of the songbirds.
-  const crowns = map.scatterer.instances.filter((i) => i.name.startsWith('tree.') && inside(i.x, i.z));
+  const crowns = map.scatterer.instances.filter((i) => i.name.startsWith('tree.') && i.name !== 'tree.sapling' && inside(i.x, i.z));
   if (crowns.length > 3) {
     put('songbirds', (o, list) => {
       const r = rng(`wildlife:${seed}:songbirds`), n = want(o, 0.22, 2, 26), pool = crowns.map((c) => ({ c, w: r() }));
@@ -226,7 +226,7 @@ export function planWildlife(map, options = {}, { ground = new Ground(map), mobi
         if (list.length >= n) break;
         if (list.some((q) => Math.hypot(q.x - c.x, q.z - c.z) < 55)) continue;
         const trees = crowns.filter((q) => { const d = Math.hypot(q.x - c.x, q.z - c.z); return d > 0 && d < 60; }).sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z)).filter((_, i, all) => i % Math.max(1, Math.floor(all.length / 5)) === 0).slice(0, 5);
-        list.push({ x: c.x, z: c.z, size: count(r, o, 9, mobile ? 12 : 18), seed: r.int(1, 1e6), color: r.int(0, 3), first: !!eye && list.length === 0, trees: [c, ...trees].map(perch) });
+        list.push({ x: c.x, z: c.z, size: count(r, o, mobile ? 9 : 12, mobile ? 12 : 20), seed: r.int(1, 1e6), color: r.int(0, 3), first: !!eye && list.length === 0, trees: [c, ...trees].map(perch) });
       }
     });
   }
@@ -272,7 +272,9 @@ export function planWildlife(map, options = {}, { ground = new Ground(map), mobi
       for (let k = 0; k < Math.min(12, c.length); k++) { const i = c[Math.floor(((k + r() * 0.9) / Math.min(12, c.length)) * c.length) % c.length]; stops.push(i.x, i.y + bloom(i.name) * i.scale, i.z); }
       const x = c.reduce((s, i) => s + i.x, 0) / c.length, z = c.reduce((s, i) => s + i.z, 0) / c.length;
       if (o.count === undefined && r() > 1.6 * density * o.scale) continue;
-      list.push({ x, z, stops, size: count(r, o, 2, clamp(Math.round(c.length / 9), 3, 6)), seed: r.int(1, 1e6) });
+      // More of them where the player starts: they are only visible close by.
+      const lively = eye && Math.hypot(x - eye.x, z - eye.z) < 34 ? 2 : 1;
+      list.push({ x, z, stops, size: count(r, o, 3, clamp(Math.round(c.length / 6), 4, 9)) * (o.size ? 1 : lively), seed: r.int(1, 1e6) });
       if (o.count !== undefined && list.length >= o.count) break;
     }
   });

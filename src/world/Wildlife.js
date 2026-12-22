@@ -27,18 +27,20 @@ export const SPECIES = {
   wader: { size: 1.5, far: 430, capacity: [40, 24], casts: 2 },
   groundbird: { size: 0.45, far: 90, capacity: [40, 18], casts: 1 },
   soarer: { size: 4.2, far: 560, capacity: [14, 8], casts: 2 },
-  songbird: { size: 0.5, far: 170, capacity: [64, 26], casts: 1 },
-  small: { size: 0.2, far: 46, capacity: [80, 36], casts: 0 },
+  songbird: { size: 0.6, far: 170, capacity: [64, 26], casts: 1 },
+  small: { size: 0.24, far: 52, capacity: [110, 44], casts: 0 },
 };
 
 /** Phones: draws of the whole layer (view + shadow) and how many of them go to shadows. */
 export const PHONE_DRAWS = 8, PHONE_SHADOWS = 2;
+/** Phones: triangles in the view; what is large on screen may take most of them. */
+const PHONE_TRIANGLES = 28000;
 const PHONE_FAR = 0.62, PHONE_SHADOW_RANGE = 30;
 /** Above this height over the ground (m) the camera is no player: nobody runs from it. */
 const THREAT_HEIGHT = 14;
 const START_CLOCK = 40, WARM_UP = 3; // s
 
-const WING_COLORS = [[1, 0.62, 0.12], [0.98, 0.95, 0.86], [0.36, 0.6, 1], [1, 0.86, 0.24], [0.95, 0.4, 0.3], [0.72, 0.5, 0.95]];
+const WING_COLORS = [[1.35, 0.78, 0.14], [1.3, 1.26, 1.15], [0.46, 0.8, 1.4], [1.35, 1.15, 0.28], [1.3, 0.5, 0.36], [0.95, 0.66, 1.3]];
 const FISH_SHADE = [0.07, 0.3, 0.42];
 
 const _frustum = new Frustum(), _m = new Matrix4(), _n = new Vector3(), _p = new Vector3();
@@ -244,7 +246,7 @@ export class Wildlife {
         for (const g of plan.butterflies) {
           const q = Math.hypot(g.x - ex, g.z - ez);
           if (q <= lo || q > hi) continue;
-          for (let i = 0; i < g.size; i++) { flutter(g, i, t); this._live(s, 0, WING_COLORS[(g.seed + i) % WING_COLORS.length], (1.2 + 0.45 * ((g.seed + i * 7) % 5) / 4) * day); }
+          for (let i = 0; i < g.size; i++) { flutter(g, i, t); this._live(s, 0, WING_COLORS[(g.seed + i) % WING_COLORS.length], (1.5 + 0.6 * ((g.seed + i * 7) % 5) / 4) * day); }
         }
       }
       for (const g of plan.dragonflies) {
@@ -312,9 +314,9 @@ export class Wildlife {
     if (d < 0) return;
     const o = s.n * 16;
     this._smallPose(s, o, 3, 1);
-    s.pose[o + 7] = lerp(0.8, 1.03, f ** 0.6);
+    s.pose[o + 7] = lerp(0.82, 1.06, f ** 0.5);
     writeTransform(s.matrix, o, x, y + 0.09, z, 0, 0, 1, 0, 0, 0, k, 1, k);
-    this._add(s, 0.95, 0.98, 1, x, y, z, k, d);
+    this._add(s, 0.66, 0.84, 0.88, x, y, z, k, d);
   }
 
   /** Finishes the record just written. */
@@ -332,8 +334,8 @@ export class Wildlife {
       for (let i = 1; i < list.length; i++) for (let j = i; j > 0 && list[j].weight > list[j - 1].weight; j--) { const x = list[j]; list[j] = list[j - 1]; list[j - 1] = x; }
       let shadows = 0;
       for (const s of list) { s.casting = s.casters.length > 0 && s.weight > 0 && s.nearest < PHONE_SHADOW_RANGE && shadows < PHONE_SHADOWS; if (s.casting) shadows++; }
-      let draws = PHONE_DRAWS - shadows;
-      for (const s of list) s.commit(s.weight > 0 && draws-- > 0);
+      let draws = PHONE_DRAWS - shadows, triangles = PHONE_TRIANGLES;
+      for (const s of list) triangles -= s.commit(s.weight > 0 && draws-- > 0, triangles * 0.6);
     } else for (const s of list) s.commit();
     stats.visible = stats.draws = stats.triangles = stats.shadowDraws = 0;
     for (const s of list) {

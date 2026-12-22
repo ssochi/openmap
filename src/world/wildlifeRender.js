@@ -162,8 +162,8 @@ class CreatureMesh {
 }
 
 /**
- * One species on screen. Each frame: begin(), then next() for every animal near enough (returns the record to
- * fill: matrix, pose and tint arrays at index i), then commit().
+ * One species on screen. Each frame: begin(), then for every animal near enough the arrays matrix, pose and
+ * tint are filled at index n and add() is called, then commit().
  *   size       metres, decides the level distances;   far  draw distance
  *   casters    layers of the shadow cascades it casts into
  */
@@ -182,7 +182,7 @@ export class CreatureSpecies {
     this.reach = mobile ? [7 * size, 24 * size + 6] : [15 * size + 5, 45 * size + 12];
     if (levels.length < 3) this.reach = [mobile ? 6 : 14];
     const depth = casters.length ? depthMaterial(rig) : null;
-    this.casters = casters.map((layer) => new CreatureMesh(geometries[Math.min(1, geometries.length - 1)], depth, capacity, layer));
+    this.casters = casters.map((layer) => new CreatureMesh(geometries[Math.min(mobile ? 2 : 1, geometries.length - 1)], depth, capacity, layer));
     // Records of this frame.
     this.n = 0;
     this.matrix = new Float32Array(capacity * 16);
@@ -203,8 +203,6 @@ export class CreatureSpecies {
     this.nearest = Infinity;
   }
 
-  full() { return this.n >= this.capacity; }
-
   /** Adds the record just written at index n. */
   add(x, y, z, r, distance, seen) {
     const i = this.n++, s = this.sphere;
@@ -214,20 +212,26 @@ export class CreatureSpecies {
     if (seen) { this.visible++; if (distance < this.nearest) this.nearest = distance; }
   }
 
-  /** Hands the records to the levels. On phones the whole species uses the level of its nearest animal: one draw. */
-  commit(show = true) {
+  /**
+   * Hands the records to the levels. On phones the whole species uses the level of its nearest animal (one draw), or
+   * a lighter one if it would take more than `budget` triangles. Returns the triangles drawn.
+   */
+  commit(show = true, budget = Infinity) {
     const { levels, reach, detail } = this, last = levels.length - 1;
     for (let l = 0; l <= last; l++) levels[l].begin();
+    let all = 0, triangles = 0;
+    if (this.mobile) while (all < last && (this.nearest > reach[all] * detail || this.visible * levels[all].triangles > budget)) all++;
     if (show) {
       for (let i = 0; i < this.n; i++) {
         if (!this.seen[i]) continue;
-        const d = this.mobile ? this.nearest : this.distance[i];
-        let l = 0;
-        while (l < last && d > reach[l] * detail) l++;
+        let l = all;
+        if (!this.mobile) while (l < last && this.distance[i] > reach[l] * detail) l++;
         levels[l].push(this, i);
+        triangles += levels[l].triangles;
       }
     }
     for (let l = 0; l <= last; l++) levels[l].end();
+    return triangles;
   }
 
   /** Fills the caster list of a cascade with the animals that touch its volume. */

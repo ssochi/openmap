@@ -14,7 +14,8 @@ automatically: you (the agent) write a short map script, look at screenshots, an
    Look at more than noon: `&tod=<hours>` (e.g. 7.5, 17.5, 23), `&weather=overcast|misty|storm`, `&particles=fireflies`.
 
 Typical script order: sculpt terrain -> water (`sea`, `lake`, `river`) -> paths -> biome recipes
-(`map.forest / meadow / shore / rocks`) -> detail with `map.scatter` rules and hand-placed `map.place` landmarks.
+(`map.forest / meadow / shore / rocks`) -> detail with `map.scatter` rules and hand-placed `map.place` landmarks
+-> animals with `map.wildlife()` (`docs/wildlife.md`).
 
 New assets: add a `defineAsset(...)` generator under `src/assets/` using the modeler (`docs/modeler.md`),
 import it from `src/assets/index.js`, and inspect it with `node tools/shot.mjs out/x.png "?gallery=<prefix>&n=3"` (`&seeds=4,9`, `&labels=0`, `&cam=`/`&look=` for close-ups).

@@ -231,3 +231,20 @@ test('a frozen clock is a frozen picture; the layer catches up in whole steps', 
   assert.notDeepEqual(state(w.sim), a);
   w.dispose();
 });
+
+test('phones: the limits hold in the middle of a crowd', () => {
+  const casters = [], w = new Wildlife({ map: shared, env: { sun: { shadow: { casters } } }, mobile: true }, { density: 6, shy: 0 });
+  const cam = new PerspectiveCamera(60, 16 / 9, 0.3, 2000);
+  for (const g of w.sim.groups.filter((_, i) => i % 5 === 0)) {
+    for (let a = 0; a < 6.2; a += 1.3) {
+      const x = g.x + 9 * Math.sin(a), z = g.z + 9 * Math.cos(a);
+      cam.position.set(x, shared.terrain.heightAt(x, z) + 1.7, z); cam.lookAt(g.x, shared.terrain.heightAt(g.x, g.z) + 1, g.z);
+      w.update(cam);
+      casters[0](0, { planes: [] });
+      const shadow = w.list.reduce((s, c) => s + (c.casters[0]?.n ? c.casters[0].n * c.casters[0].triangles : 0), 0);
+      assert.ok(w.stats.draws + w.stats.shadowDraws <= 8, `${w.stats.draws} + ${w.stats.shadowDraws} draws`);
+      assert.ok(w.stats.triangles + shadow <= 40000, `${w.stats.triangles} + ${shadow} triangles`);
+    }
+  }
+  w.dispose();
+});
