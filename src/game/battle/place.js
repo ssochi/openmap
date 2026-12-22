@@ -195,3 +195,16 @@ export function pickView(ground, views, see, soft = null) {
   if (best) best.from = [best.from[0], max(best.from[1], ground.heightAt(best.from[0], best.from[2]) + 0.5), best.from[2]];
   return best;
 }
+
+/**
+ * Those of `people` ({ x, z, r }) who spoil a view { from, at }: they stand between the lens and one of `see` ({ x, z, r }),
+ * or so close before the lens that they fill the picture. spread: tangent of half the width of the picture.
+ */
+export function inTheWay({ from, at }, see, people, spread = 0.7) {
+  const [x, , z] = from, fx = at[0] - x, fz = at[2] - z, fl = hypot(fx, fz) || 1;
+  return people.filter((p) => {
+    const px = p.x - x, pz = p.z - z, ahead = (px * fx + pz * fz) / fl, aside = abs(px * fz - pz * fx) / fl;
+    if (ahead > -p.r && ahead < 3.2 && aside < max(ahead, 0) * spread + p.r + 0.25) return true;
+    return see.some((b) => { const dx = b.x - x, dz = b.z - z, l = hypot(dx, dz) || 1, k = (px * dx + pz * dz) / l; return k > 0 && k < l - b.r && abs(px * dz - pz * dx) / l < b.r + p.r + 0.15; });
+  });
+}

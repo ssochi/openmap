@@ -202,6 +202,34 @@ test('the lens glides to what is near and cuts to what is far', async () => {
   assert.deepEqual(shots, [0.9, 0]);
 });
 
+test('after a match the two stand before each other, and a fence keeps nobody out of the picture', async () => {
+  const game = await start({ query: 'step=hall' }), { story, player } = game, a = story.folk.get('gaoliang').actor, far = () => Math.hypot(a.x - player.x, a.z - player.z), fight = game.stage.fight, shots = [];
+  await story.scene(async () => {
+    game.stage.fight = async (spec) => { const r = await fight.call(game.stage, spec); player.teleport(a.x + 8, a.z, 0); return r; };
+    const done = story.fight({ kind: 'duel', foe: { name: '高粱', npc: a, team: [createYao('wulian', 8)] } });
+    for (let i = 0; i < 20; i++) { game.tick(0.1); await flush(); }
+    await done;
+    assert.ok(far() > 1.5 && far() < 3, `${far()} m apart`);
+    // He runs up, a fence between them stops him.
+    player.teleport(100, 20, 0);
+    a.x = 100; a.z = 15;
+    game.ground.rails = [[90, 18, 110, 18]];
+    game.rig.shot = (o) => { shots.push(o); return Promise.resolve(); };
+    story.folk.go = async () => { a.z = 17.6; };
+    const near = story.overtake('gaoliang', 2.2);
+    for (let i = 0; i < 40; i++) { game.tick(0.1); await flush(); }
+    await near;
+    assert.ok(a.z > 18 && far() < 2.5, `at ${a.x}, ${a.z}`);
+    story.frame(a);
+    assert.equal(shots.at(-1).seconds, 0, 'a cut, or one sees him jump');
+  });
+});
+
+test('at the end of the world one is told why, once', async () => {
+  const game = await start({ query: 'step=explore' }), { story, player, log } = game, told = () => log.toasts.filter((t) => t === LINES.WORDS.edge).length;
+  for (const [x, n] of [[0, 0], [231.8, 1], [225, 1], [231.8, 1], [180, 1], [231.8, 2]]) { player.teleport(x, 40); story.edge(); assert.equal(told(), n); }
+});
+
 test('starting over from the menu puts the menu away before the title comes up', async () => {
   const game = await start({ query: 'step=explore' }), seen = [];
   game.setMode('menu');

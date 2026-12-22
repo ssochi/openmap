@@ -14,7 +14,7 @@ import { rng } from '../../modeler/math.js';
 import { YAO } from '../data/yao.js';
 import { act, habit, legal, startBattle } from './rules.js';
 import { advice } from './advice.js';
-import { covers, finishPlace, findPlace, frame, hides, pickView, stations } from './place.js';
+import { covers, finishPlace, findPlace, frame, hides, inTheWay, pickView, stations } from './place.js';
 import { BattleFx, CAST, LAND, PICTURE, TALISMAN, TINT, aura, drawInAir, pressGrass, ribbon, statusTick } from './fx.js';
 
 const { PI, sin, cos, min, max, hypot, atan2 } = Math, RAD = PI / 180;
@@ -65,6 +65,7 @@ export class BattleStage {
   constructor(game) {
     this.game = game;
     this.active = false;
+    this.away = new Set(); // actors hidden because they stood before the lens
     this.playing = false; // true while a round is shown: a tap hurries it on
     this.fx = new BattleFx({ scene: game.scene, ground: game.ground, mobile: game.mobile });
     this.fx.warm(); // both programs compile with the rest of the world
@@ -74,6 +75,7 @@ export class BattleStage {
     this.reset();
     // Bushes are not solid for a walker, but they hide a fighter.
     this.soft = hides(covers(game.map?.scatterer?.instances));
+    if (game.actors) game.actors.soft = this.soft; // leaves also keep the sun off (actors.js: fill)
     this.track = (dt) => this.camera(dt);
     const hurry = (e) => { if (this.playing && this.since > 0.12 && !e.target?.closest?.('button')) this.rush = RUSH; };
     globalThis.addEventListener?.('pointerdown', hurry);
@@ -164,15 +166,30 @@ export class BattleStage {
       const b = kind === 'me' ? me : kind === 'hero' ? hero : foe, s = kind === 'pact' ? 0.3 + b.h * 0.3 : 0.3, y = floor(b);
       pts.push([b.home.x, y - 0.05, b.home.z], [b.home.x, y + b.h + s, b.home.z], [b.home.x + axis[1] * (b.r + s), y + 0.3, b.home.z - axis[0] * (b.r + s)], [b.home.x - axis[1] * (b.r + s), y + 0.3, b.home.z + axis[0] * (b.r + s)]);
       if (kind === 'me' || kind === 'hero') { face = PI; turns = [-38, 38, -60, 60, -20]; } else turns = kind === 'pact' ? [34, 48, -34, 20, -52] : [22, 36, -22, 8, -40];
-      pitches = [9, 16, 28]; rect = tall ? [-0.6, 0.6, 0, 0.6] : [-0.4, 0.4, -0.3, 0.55];
+      pitches = [9, 16, 28]; rect = tall ? [-0.6, 0.6, 0, 0.6] : kind === 'pact' ? [-0.72, 0, -0.3, 0.55] : [-0.4, 0.4, -0.3, 0.55]; // the paper lies on the right, on phones below
     }
     for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
     const views = [];
     for (const p of pitches) for (const t of turns) views.push(frame(pts, { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 }));
-    // The hero must not stand in front of the one he is there for.
-    const free = kind !== 'fight' ? views : views.filter(({ from: [x, , z] }) => [me, foe].every((b) => { const dx = b.home.x - x, dz = b.home.z - z, l = hypot(dx, dz), hx = hero.home.x - x, hz = hero.home.z - z, k = (hx * dx + hz * dz) / l; return k < 0 || k > l || Math.abs(hx * dz - hz * dx) / l > b.r + 0.5; }));
+    // Neither the hero nor an onlooker may stand in front of the ones the picture is about.
+    const seen = kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero, me] : [kind === 'me' ? me : kind === 'hero' ? hero : foe], stars = seen.filter(Boolean).map((b) => ({ x: b.home.x, z: b.home.z, r: b.r }));
+    const people = this.onlookers(), spread = tanV * aspect, self = kind === 'fight' ? [{ x: hero.home.x, z: hero.home.z, r: 0.3 }] : [];
+    const past = (list) => views.filter((v) => !inTheWay(v, stars, list, spread).length), both = past([...people, ...self]), free = both.length ? both : past(self); // onlookers can leave the picture, the hero cannot
     const v = pickView(this.game.ground, free.length ? free : views, see, this.soft);
-    return { from: v.from, at: v.at, fov, clear: v.clear };
+    v.hide = inTheWay(v, stars, people, spread).map((p) => p.actor);
+    return { from: v.from, at: v.at, fov, clear: v.clear, hide: v.hide };
+  }
+
+  /** Townspeople and props of the story near the circle, who are no part of the fight: { actor, x, z, r }. */
+  onlookers() {
+    const { at, bodies, game } = this, out = [];
+    for (const a of game.actors.list ?? []) if ((a.visible || this.away.has(a)) && a.fade > 0.5 && hypot(a.x - at.x, a.z - at.z) < 14 && !bodies.some((b) => b.actor === a)) out.push({ actor: a, x: a.x, z: a.z, r: a.def.radius * a.scale });
+    return out;
+  }
+  /** Whoever cannot be avoided leaves the picture; the others are back. */
+  clear(list = []) {
+    for (const a of this.away) if (!list.includes(a)) { a.visible = true; this.away.delete(a); }
+    for (const a of list) { a.visible = false; this.away.add(a); }
   }
 
   /** The camera goes to a view within `seconds` (stage time); `again` keeps the goal fresh after somebody moved. */
@@ -180,6 +197,7 @@ export class BattleStage {
     this.kind = kind;
     this.aspect = this.game.camera.aspect;
     this.goal = this.compose(kind);
+    this.clear(this.goal.hide);
     for (let i = 0; i < 3; i++) { this.old.from[i] = this.cam.from[i]; this.old.at[i] = this.cam.at[i]; }
     this.old.fov = this.cam.fov;
     this.k = 0; this.camSeconds = max(seconds, 1e-3);
@@ -859,6 +877,7 @@ export class BattleStage {
 
   /** Never throws and never waits: whatever happened, the field is as it should be. */
   clean(result) {
+    this.clear();
     const { game, wild, me, hero, npc } = this, safe = (fn) => { try { fn(); } catch (e) { console.error(e); game.errors?.push(e); } };
     this.active = false;
     this.playing = false;

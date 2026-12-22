@@ -138,3 +138,12 @@ test('the grass lies down around the companion and rises before it lies down els
   for (let t = 0; t < 1.5; t += DT) { c.update(DT); const [a, b] = calls.slice(-2); if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1) assert.ok(a[3] < 0.1, 'jumped while it lay'); }
   assert.equal(calls.at(-1)[2], 3);
 });
+
+test('faces are not grey: by day a figure in the shade, or one seen against the sun, gets warm light', () => {
+  const layer = new ActorLayer({ terrain: { heightAt: () => 0, normalAt: (x, z, out) => out.set(0, 1, 0) } }), sun = { x: 0.6, y: 0.8, z: 0 }, a = { x: 0, y: 0, z: 0, seed: 0.5, scale: 1, def: { height: 1.6 } };
+  const fill = (x, sight) => { layer.ground = { sight: () => sight }; delete a.shade; delete a.shadeIn; return layer.fill(a, { x, z: 0 }, sun, 0.6, 0.02); };
+  assert.equal(fill(5, 1), 0); // the sun behind the lens
+  assert.equal(fill(-5, 1), 1); // the sun behind him
+  assert.equal(fill(5, 0.4), 1); // a roof over him
+  assert.equal(fill(-60, 0.4), 0); // far away nobody sees it
+});

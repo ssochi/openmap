@@ -81,7 +81,7 @@ export class Banner {
   show(title, sub = '') {
     this.close?.();
     const { root } = this.ctx;
-    const el = h('div.banner', {}, h('h2', { text: title }), h('div', { html: brush() }), sub && h('p', { text: sub }));
+    const { hour = 12 } = this.ctx.game ?? {}, el = h(hour > 18.8 || hour < 5.4 ? 'div.banner.night' : 'div.banner', {}, h('h2', { text: title }), h('div', { html: brush() }), sub && h('p', { text: sub }));
     const stop = this.ctx.clock.after(2.6, () => this.close?.());
     this.close = () => { this.close = null; stop(); root.classList.remove('naming'); el.classList.add('go'); this.ctx.clock.after(0.4, () => el.remove()); };
     root.classList.add('naming'); // the marks step back while the name is read

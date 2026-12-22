@@ -84,7 +84,8 @@ export const PLAY = {
       companion.visible = true;
       if (companion.actor) { const a = companion.actor; a.x = chu.x + (x - chu.x) * 0.15 + 1; a.z = chu.z + (z - chu.z) * 0.15; a.y = game.ground.heightAt(a.x, a.z); }
       s.face(chu.x, chu.z);
-      s.look({ x: x + (chu.x - x) * 0.3, y: y + 0.8, z: z + (chu.z - z) * 0.3 }, { side: 4.4, up: 0.9, seconds: 0.7 });
+      const m = Math.hypot(chu.x - x, chu.z - z) || 1; // the lid stops in front of the hero: both of them, from the side
+      s.look({ x: x + ((chu.x - x) / m) * 0.75, y: y + 0.72, z: z + ((chu.z - z) / m) * 0.75 }, { side: 3.3, up: 1, seconds: 0.7 });
       await s.say(SCENES.stove);
       companion.actor?.play('happy', { duration: 1.2 });
       audio.sfx('caught', player);
@@ -354,7 +355,7 @@ export const PLAY = {
       const g = s.folk.put('gaoliang', t.x + 1.4, t.z - 1.6, -Math.PI / 2);
       await s.say(SCENES.sealed.slice(0, 2));
       ui.toast(WORDS.chun, { kind: 'good' });
-      s.folk.go(t, g.x + 0.9, g.z - 0.4, 3.4);
+      s.folk.go(t, g.x + 0.9, g.z - 0.4, 3.4).then(() => t.faceTo(player.x, player.z));
       await s.say(SCENES.sealed.slice(2));
       await s.say(SCENES.silos);
       // Night falls, the lamps climb the silos.
@@ -384,6 +385,9 @@ export const PLAY = {
       await s.call(SCENES.end);
       s.hero('idle');
       s.flags.end = true;
+      rig.shot({ from: from(-40, 8.6, -60), at: silos, fov: 46, seconds: 0 }); // the last picture: the lamps, and room in the sky for the words
+      await s.wait(0.05);
+      rig.shot({ from: from(-47, 12.4, -58), at: silos, fov: 46, seconds: 9 });
       for (const [title, sub] of WORDS.credits) { ui.banner(title, sub); await s.wait(3.4); }
     }, 'cut');
     s.next('free', 'free');

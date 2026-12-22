@@ -466,3 +466,18 @@ test('steering: finds its way around a wall', () => {
   for (let t = 0; t < 14 && left > 0.4; t += DT) left = moveBody(b, ground, 0.5, 16, 3, DT, P);
   assert.ok(left <= 0.4, `${left} m short`);
 });
+
+test('camera: on a wide picture words lie below, so what it is about moves up; after a scene the lens hangs in no leaves', () => {
+  const game = fakeGame(plain(), {}), { rig } = game, shot = { from: [0, 1.5, 4], at: [0, 1.2, 0], fov: 46, seconds: 0 };
+  const aim = (aspect, isTouch, mode) => { game.camera.aspect = aspect; game.isTouch = isTouch; game.mode = mode; rig.shot(shot); return rig.aim.at[1]; };
+  assert.equal(aim(0.46, true, 'talk'), 1.2);
+  assert.equal(aim(1.8, false, 'field'), 1.2);
+  assert.ok(aim(1.8, false, 'talk') < 1.1);
+  assert.ok(aim(2.1, true, 'talk') < aim(1.8, false, 'talk') - 0.2, 'most of all on a phone held sideways');
+  game.mode = 'field'; game.camera.aspect = 1.8;
+  rig.release(0, { yaw: 0 });
+  assert.equal(rig.yaw, 0);
+  game.actors = { soft: (x, z, h) => h > 1 && Math.hypot(x, z + 4.6) < 1.5 }; // a crown right behind him
+  rig.release(0, { yaw: 0 });
+  assert.ok(Math.abs(rig.yaw) > 0.3 && Math.abs(rig.yaw) < 1.5, `turned by ${rig.yaw}`);
+});

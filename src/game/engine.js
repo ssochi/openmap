@@ -42,6 +42,7 @@ export async function warmAssets(plan, onProgress = () => {}) {
 }
 
 const WAKE = 8000; // ms a lost picture may take to come back before the player is asked to open the page again
+const WOODS = [0.9, 0.7]; // detail on phones: upright, sideways
 const COMPILE = 30000; // ms: a driver that never says it is ready
 
 export class Engine {
@@ -114,8 +115,10 @@ export class Engine {
     drs.range(scaleRange(this.quality, this.pixelRatio(), w * h));
     const key = `${w}x${h}@${drs.scale}`;
     if (key !== this.sizeKey) {
+      const turned = camera.aspect > 1 !== w > h;
       this.sizeKey = key;
       camera.aspect = w / h;
+      if (turned && this.world) this.detail();
       if (this.mobile) renderer.setSize(...bufferSize(w, h, drs.scale), false);
       else { renderer.setDrawingBufferSize(w, h, drs.scale); this.post.setSize(w, h); }
     }
@@ -154,12 +157,13 @@ export class Engine {
   }
 
   detail() {
-    const d = this.quality === 'low' ? Math.min(0.75, this.drs.detail) : this.drs.detail, { world, map } = this;
+    // A phone held sideways sees twice as much of the woods as an upright one: lighter trees a little earlier.
+    const wide = this.mobile ? WOODS[this.camera.aspect > 1 ? 1 : 0] : 1, d = this.quality === 'low' ? Math.min(0.75, this.drs.detail) : Math.max(0.6, this.drs.detail * wide), { world, map } = this;
     if (!world) return;
     map.scatterer.setDetailScale?.(d);
     world.grass?.setDetailScale?.(d);
     world.setLayerDetail(d);
-    const far = this.mobile ? Math.min(this.baseShadowFar, MOBILE.shadowFar) * shadowFactor(d) : Math.min(this.baseShadowFar, this.quality === 'low' ? 200 : 500);
+    const far = this.mobile ? Math.min(this.baseShadowFar, MOBILE.shadowFar) * shadowFactor(this.drs.detail) : Math.min(this.baseShadowFar, this.quality === 'low' ? 200 : 500);
     if (far !== this.shadowFar) { this.shadowFar = far; world.env.setShadowRange(world.env.shadowRange, far); }
   }
 
