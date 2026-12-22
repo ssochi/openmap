@@ -39,11 +39,11 @@ for (const mobile of [false, true]) {
       s.cull(cam);
       const seen = drawn(s.batches);
       const fr = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-      const farOf = new Map(s.groups.map((g) => [g.name, g.far]));
+      const farOf = new Map(s.groups.map((g) => [`${g.name}|${g.variant}`, g.far])); // sized by variant
       let must = 0;
       for (const i of list) {
         const p = new Vector3(i.x, i.y, i.z), k = [i.x, i.y, i.z].map((v) => Math.fround(v).toFixed(3)).join();
-        if (fr.containsPoint(p) && p.distanceTo(cam.position) < farOf.get(i.name)) { must++; assert.equal(seen.get(k), 1, `${i.name} at ${k}`); }
+        if (fr.containsPoint(p) && p.distanceTo(cam.position) < farOf.get(`${i.name}|${i.variant}`)) { must++; assert.equal(seen.get(k), 1, `${i.name} at ${k}`); }
         else assert.ok((seen.get(k) || 0) <= 1);
       }
       assert.ok(must > 5);
