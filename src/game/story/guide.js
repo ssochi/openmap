@@ -4,9 +4,10 @@
 import { Route } from '../field/route.js';
 
 const FAR = 26, NEAR = 13; // m still to go: it comes, it goes
-const AHEAD = 8.5, HIGH = 1.95; // m along the way, m above the ground
+const AHEAD = 7.5, HIGH = 2.2; // m along the way, m above the ground
 const LOST = 2.6, FETCH = 2.2; // s out of the picture or without a step until it comes to the hero; s it stays with him
 const SPEED = 12, PULL = 4; // m/s at most, how eagerly it corrects
+const GRAIN = 0.85; // m between two grains of gold behind it
 const CELLS = 500; // of the map looked at per frame
 const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 
@@ -16,7 +17,7 @@ export class Guide {
     this.route = new Route(game.ground);
     this.actor = game.actors.add('prop-crane', { x: 0, y: 0, z: 0 });
     this.actor.visible = false;
-    this.actor.scale = 1.7;
+    this.actor.scale = 2;
     this.at = { x: 0, z: 0, left: 0 };
     this.v = { x: 0, y: 0, z: 0 };
     this.reset();
@@ -82,6 +83,7 @@ export class Guide {
     const speed = Math.hypot(v.x, v.z), was = a.heading;
     if (speed > 0.7) a.heading = Math.atan2(v.x, v.z); else if (next) a.heading = Math.atan2(next.x - a.x, next.z - a.z);
     a.speed = 0;
+    if ((this.trail = (this.trail ?? 0) + speed * dt) > GRAIN) { this.trail = 0; game.puffs?.grain?.(a.x - Math.sin(a.heading) * 0.8, a.y + 0.45, a.z - Math.cos(a.heading) * 0.8); }
     a.bank = (a.bank ?? 0) + (Math.max(-0.5, Math.min(0.5, -wrap(a.heading - was) / Math.max(dt, 1e-3) * 0.12)) - (a.bank ?? 0)) * k;
     a.nose = Math.max(-0.4, Math.min(0.5, v.y * 0.16));
     a.flap = 0.55 + Math.min(0.45, speed * 0.06 + Math.max(0, v.y) * 0.3);

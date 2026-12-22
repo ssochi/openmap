@@ -5,7 +5,7 @@ import { RENDER_ORDER } from '../../render/order.js';
 import { SCENE_GLSL, sceneUniforms } from '../../render/scene.js';
 
 const COUNT = 72;
-const EARTH = new Color('#d9c9a0'), GRASS = new Color('#cfd99a'), STONE = new Color('#e2dccb'), WATER = new Color('#e6f6f6');
+const EARTH = new Color('#d9c9a0'), GRASS = new Color('#cfd99a'), STONE = new Color('#e2dccb'), WATER = new Color('#e6f6f6'), GOLD = new Color('#ffd873').multiplyScalar(1.5);
 const _size = new Vector2();
 
 export class Puffs {
@@ -97,6 +97,9 @@ void main() {
       this.one(x + Math.sin(a) * size * 0.4, y + size * r.range(0.2, 1), z + Math.cos(a) * size * 0.4, Math.sin(a) * 1.1, r.range(0.2, 0.9), Math.cos(a) * 1.1, 0.4, size * r.range(0.4, 0.7), r.range(0.35, 0.55), STONE, 0.65);
     }
   }
+
+  /** One grain of the trail behind something that flies. */
+  grain(x, y, z) { const { r } = this; this.one(x, y, z, r.range(-0.12, 0.12), r.range(-0.05, 0.1), r.range(-0.12, 0.12), 0.1, r.range(0.15, 0.22), r.range(2.4, 3.2), GOLD, 0.95); }
 
   update(dt) {
     this.alive -= dt;

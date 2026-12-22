@@ -236,7 +236,7 @@ export const PLAY = {
         three = sulk();
         if (outcome !== 'win') { await s.wake(); s.humming = true; return; }
         for (const a of three) { a.mood = 'calm'; a.faceTo(aunt.x, aunt.z); a.play('down'); }
-        s.folk.put('luoshen', yard.x + Math.cos(to) * 1.8, yard.z - Math.sin(to) * 1.8, to + Math.PI);
+        s.folk.put('luoshen', mid.x - Math.cos(to) * 1.5 + Math.sin(to) * 0.8, mid.z + Math.sin(to) * 1.5 + Math.cos(to) * 0.8, to + Math.PI);
         s.face(aunt.x, aunt.z); aunt.faceTo(player.x, player.z);
         s.buzz(0.6);
         s.look(mid, { from: [yard.x + Math.sin(to) * 2.6 + Math.cos(to) * 3.4, 2.5, yard.z + Math.cos(to) * 2.6 - Math.sin(to) * 3.4], seconds: 0.8 });
