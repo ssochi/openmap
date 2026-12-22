@@ -50,10 +50,10 @@ export const MAPS = [
     load: () => import('../../maps/demo.js'),
     viewpoints: [
       { name: '湖岬古门', position: [40, 40, 22], target: [84, 35, -34], mode: 'fly' },
-      { name: '瀑布下的营地', position: [6, null, -20], target: [-16, null, -44], mode: 'walk' },
+      { name: '瀑布下的营地', position: [5, null, -18], target: [-20, 17, -54], mode: 'walk' },
       { name: '林间小路', position: [-54, null, 80], target: [-66, null, 36], mode: 'walk' },
       { name: '踏石渡口', position: [47, 17, 121], target: [67, 12, 78], mode: 'fly' },
-      { name: '门下远眺', position: [83, 41, -29], target: [36, 16, 50], mode: 'fly' },
+      { name: '门下远眺', position: [78, 39.5, -21], target: [42, 10, 50], mode: 'fly' },
     ],
   },
   {
