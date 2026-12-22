@@ -22,6 +22,11 @@ node tools/artifact.mjs --thumbs
 写入 import map、启动画面和 `<meta name="claude:search">`。不加 `--thumbs` 时复用 `out/explore/thumbs/` 里已有的缩略图；
 如果地图脚本或渲染代码后来改过，会列出过期的几张（`stale thumbnails: …`），按提示用 `--thumbs=<id,…>` 重画即可（`tools/artifact-thumbs.mjs`）。
 
+打包时还会预先算好最费时的模型（`tools/asset-pack.mjs`，约 30 秒）：在 Node 里按电脑和手机两档各搭一遍目录里的地图，
+把每 KiB 能省下 0.6 毫秒以上的资产（岩石、橡树、枯树等）量化、压缩后内联进页面，约 1.8 MiB。加载时 `src/assets/pack.js` 只解码当前地图用到的那些，
+其余资产照旧现场生成；包里没有的参数、种子也会自动退回现场生成。`--no-assets` 不带资产包（页面小一半，加载慢一些）。
+`node tools/asset-pack.mjs --out out/assets.json` 可以单独看每个资产的大小和省下的时间。开发服务器（`npm run dev`）不用资产包，改了模型立刻生效。
+
 ```bash
 node tools/artifact-check.mjs
 ```

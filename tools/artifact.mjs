@@ -40,6 +40,7 @@ const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",
 
 const rel = (p) => relative(process.cwd(), p) || '.';
 const kib = (n) => (n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(2)} MiB` : `${(n / 1024).toFixed(1)} KiB`);
+const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 function die(msg) {
   console.error(`artifact: ${msg}`);
   process.exit(1);
@@ -265,7 +266,6 @@ if (!opt['no-assets']) {
 // ------------------------------------------------------------------ 4. page
 
 const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 if (SEARCH.length >= 600) die(`claude:search description is ${SEARCH.length} characters (must stay under 600)`);
 
 // Boot splash (#om-boot, shown before any JS runs). ui.js renders it exactly like its own loading
