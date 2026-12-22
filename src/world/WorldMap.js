@@ -25,6 +25,7 @@ import { assetParts } from '../assets/index.js';
 import { createBackdrop } from './Backdrop.js';
 import { createLightShafts } from './LightShafts.js';
 import * as features from './features.js';
+import { createWildlife } from './Wildlife.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
 // once: three recomposes the matrix of every object with matrixAutoUpdate on every frame.
@@ -298,6 +299,13 @@ export class WorldMap {
 
   /** Boulder field: rocks({ area, density, big, kinds, seed }). */
   rocks(opts) { return features.rocks(this, opts); }
+
+  /**
+   * Animals: herds, small game, birds, butterflies, dragonflies and fish where the terrain, water, flowers and trees
+   * suit them. wildlife() alone is a sensible population; docs/wildlife.md lists the options:
+   *   wildlife({ density: 1, area, seed, shy: 1, herds: 3, birds: false, butterflies: { scale: 2 }, ... })
+   */
+  wildlife(options = {}) { return this.layer((ctx) => createWildlife(ctx, options)); }
 
   /**
    * Add something that lives on top of the finished world (animals, smoke, sound ...). `build(ctx)` runs at the end of

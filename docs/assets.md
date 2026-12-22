@@ -213,3 +213,18 @@
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
 | `stone.stepping` | Row of stepping stones along X (~4 m): five flat-topped stones with dark wet flanks, reaching 0.5 m below y = 0 so they stand in shallow water; tops lie ~0.18 m above it. | 4.4 × 0.8 | 2 | 458 | `length: 4`<br/>`count: 5`<br/>`size: 0.42`<br/>`top: "#b9b2a2"`<br/>`base: "#6f6a60"`<br/>`wet: "#4f4e48"`<br/>`lichen: "#87965a"`<br/>`lichenAmount: 0.3` |
+
+### animal
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `animal.grazer` | Tawny grazing herd animal (1.1 m at the shoulder) with swept-back horns, cream ruff and dark flank band. pose: stand | graze | look; young: true for a hornless calf. | 1.9 × 2.0 | 0.6 | 1710 | `coat: "#d0924f"`<br/>`back: "#96592f"`<br/>`belly: "#f6ead0"`<br/>`flank: "#5c3827"`<br/>`mane: "#4a2f26"`<br/>`hornColor: ["#3a2d2a","#8b7763"]`<br/>`pose: "stand"`<br/>`young: false` |
+| `animal.hopper` | Hare-like hopper with long dark-tipped ears and strong hind legs (0.7 m to the ears). pose: stand | graze. | 0.7 × 0.7 | 0.25 | 1142 | `coat: "#c79a68"`<br/>`back: "#8d6546"`<br/>`belly: "#fbf0dc"`<br/>`tip: "#3b2a26"`<br/>`pose: "stand"` |
+| `animal.prowler` | Fox-like prowler: russet coat, dark stockings, cheek ruffs and a big pale-tipped brush. pose: stand | sniff. | 1.5 × 0.8 | 0.35 | 1366 | `coat: "#d9773a"`<br/>`mantle: "#8a4a3a"`<br/>`belly: "#fff0dc"`<br/>`sock: "#3a2a30"`<br/>`pose: "stand"` |
+| `animal.wader` | Long-legged wading bird (1.3 m): white with a slate mantle, russet cap and throat stripe. pose: stand | fly. | 0.9 × 1.3 | 0.3 | 922 | `body: "#f4f3ec"`<br/>`mantle: "#6f87a3"`<br/>`cap: "#b2543a"`<br/>`tips: "#33405a"`<br/>`pose: "stand"` |
+| `animal.groundbird` | Plump ground bird with barred flanks, slate breast and a small topknot (0.33 m). pose: stand | fly. | 0.4 × 0.3 | 0.15 | 742 | `back: "#a87a4d"`<br/>`breast: "#8a93a3"`<br/>`belly: "#f0e2c6"`<br/>`tail: "#a5512f"`<br/>`stripe: "#f6e7c8"`<br/>`pose: "stand"` |
+| `animal.soarer` | Big soaring bird of the cliffs, 3 m wingspan, golden head, pale wing windows and fingered tips (floats 1.2 m up). | 3.5 × 0.3 | 1 | 450 | `body: "#4a342b"`<br/>`wingColor: "#8a5f3d"`<br/>`gold: "#e0ad62"`<br/>`pale: "#f0dcb4"`<br/>`tips: "#2c2226"`<br/>`pose: "fly"` |
+| `animal.songbird` | Small songbird, light plumage meant to be tinted by body (0.15 m). pose: stand | fly. | 0.2 × 0.1 | 0.08 | 620 | `body: "#ffffff"`<br/>`belly: "#fff6e0"`<br/>`wingColor: "#5a5562"`<br/>`bar: "#fffdf4"`<br/>`pose: "stand"` |
+| `animal.butterfly` | Butterfly, 0.2 m, wings flat; wing colour is a param. | 0.2 × 0.0 | 0.1 | 50 | `wing: "#ffffff"` |
+| `animal.dragonfly` | Dragonfly, 0.2 m long with four clear wings. | 0.2 × 0.0 | 0.1 | 56 | `body: "#3fa7b8"`<br/>`eye: "#8a3b2c"`<br/>`wing: "#cfeaf0"` |
+| `animal.fish` | Fish, 0.48 m: dark back, pale side, orange fins (lies on y = 0.1). | 0.5 × 0.2 | 0.1 | 80 | `back: "#5c7f8c"`<br/>`side: "#b9d3d2"`<br/>`belly: "#fff3df"`<br/>`fin: "#e08a4f"` |

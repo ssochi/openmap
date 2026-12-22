@@ -1,0 +1,267 @@
+// Drawing animals: one lit program for every species, bent into shape in the vertex shader.
+//
+// A species is one geometry per detail level with a bone and a weight per vertex (assets/animals-kit.js); an
+// instance is a transform, a tint and a pose of 16 channel values (one mat4 attribute). Everything shares the
+// program `om-fauna` (the stylised lighting with the rig in front) and, for shadows, one raw depth program.
+import {
+  BufferAttribute, BufferGeometry, DoubleSide, DynamicDrawUsage, GLSL3, InstancedBufferAttribute, InstancedMesh, MeshToonMaterial, RawShaderMaterial, Vector4,
+} from 'three';
+import { PELT, animalModel, smallLifeModel } from '../assets/animals.js';
+import { compactGeometry } from '../render/build.js';
+import { applyLighting } from '../render/lighting.js';
+import { litSettings } from '../render/materials.js';
+import { RENDER_ORDER } from '../render/order.js';
+
+export const MAX_BONES = 20;
+
+export const RIG_GLSL = /* glsl */ `
+attribute vec4 aRig;  // bone + 1, weight x 255
+attribute mat4 aPose; // 16 channels
+uniform vec4 uBoneA[${MAX_BONES}]; // pivot, gain
+uniform vec4 uBoneB[${MAX_BONES}]; // parent + 1, channel, axis (0 x, 1 y, 2 z, 3 scale, 4 scale by 1 - value), weight shared with the parent
+void omRig(inout vec3 p, inout vec3 n) {
+  int b = int(aRig.x + 0.5) - 1;
+  float w = aRig.y / 255.0;
+  mat4 pose = aPose;
+  for (int i = 0; i < 8; i++) {
+    if (b < 0) break;
+    vec4 A = uBoneA[b], B = uBoneB[b];
+    int c = int(B.y + 0.5);
+    float v = pose[c >> 2][c & 3];
+    vec3 q = p - A.xyz;
+    if (B.z > 2.5) {
+      q *= 1.0 + ((B.z < 3.5 ? v : 1.0 - v) - 1.0) * w;
+    } else {
+      float a = v * A.w * w, co = cos(a), si = sin(a);
+      if (B.z < 0.5) {
+        q.yz = vec2(q.y * co - q.z * si, q.y * si + q.z * co);
+        n.yz = vec2(n.y * co - n.z * si, n.y * si + n.z * co);
+      } else if (B.z < 1.5) {
+        q.xz = vec2(q.x * co + q.z * si, q.z * co - q.x * si);
+        n.xz = vec2(n.x * co + n.z * si, n.z * co - n.x * si);
+      } else {
+        q.xy = vec2(q.x * co - q.y * si, q.x * si + q.y * co);
+        n.xy = vec2(n.x * co - n.y * si, n.x * si + n.y * co);
+      }
+    }
+    p = A.xyz + q;
+    if (B.w < 0.5) w = 1.0;
+    b = int(B.x + 0.5) - 1;
+  }
+}
+`;
+
+const CASTER_VERT = /* glsl */ `
+#define attribute in
+precision highp float;
+precision highp int;
+uniform mat4 projectionMatrix, viewMatrix, modelMatrix;
+in vec3 position;
+in mat4 instanceMatrix;
+${RIG_GLSL}
+void main() {
+  vec3 p = position, n = vec3(0.0);
+  omRig(p, n);
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(p, 1.0);
+}`;
+
+/** Uniform values of a rig (makeRig). */
+export function rigUniforms(rig) {
+  if (rig.bones.length > MAX_BONES) throw new Error(`rig: ${rig.bones.length} bones, at most ${MAX_BONES}`);
+  const A = Array.from({ length: MAX_BONES }, () => new Vector4()), B = Array.from({ length: MAX_BONES }, () => new Vector4());
+  rig.bones.forEach((b, i) => {
+    A[i].set(...b.pivot, b.gain);
+    B[i].set(b.parent + 1, b.channel, b.axis, b.share ? 1 : 0);
+  });
+  return { uBoneA: { value: A }, uBoneB: { value: B } };
+}
+
+/** Model -> compact geometry with the aRig attribute. */
+export function creatureGeometry(mesh) {
+  // The corner uv carries bone and weight through toGeometry().
+  for (const f of mesh.faces) f.uv = f.v.map((v) => [v.g?.bone ?? 0, v.g?.bw ?? 0]);
+  const raw = mesh.toGeometry(), uv = raw.attributes.uv, n = uv.count;
+  raw.deleteAttribute('uv');
+  const g = compactGeometry(raw);
+  const rig = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) { rig[i * 4] = Math.round(uv.getX(i)); rig[i * 4 + 1] = Math.round(uv.getY(i) * 255); }
+  g.setAttribute('aRig', new BufferAttribute(rig, 4));
+  return g;
+}
+
+function litMaterial(rig, fadeFar) {
+  const m = new MeshToonMaterial({ color: '#ffffff', vertexColors: true, side: DoubleSide });
+  applyLighting(m, {
+    key: 'om-fauna', lit: litSettings(PELT, { category: 'animal', fadeFar }), uniforms: rig, fade: true,
+    vertex: [
+      ['#include <common>', `#include <common>\n${RIG_GLSL}`],
+      ['#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 omPosed = position;\nomRig(omPosed, objectNormal);'],
+      ['#include <begin_vertex>', 'vec3 transformed = omPosed;'],
+    ],
+  });
+  return m;
+}
+
+const depthMaterial = (rig) => new RawShaderMaterial({
+  name: 'om-fauna-caster', glslVersion: GLSL3, side: DoubleSide, shadowSide: DoubleSide, uniforms: rig,
+  vertexShader: CASTER_VERT, fragmentShader: 'precision highp float;\nout vec4 omDepth;\nvoid main() { omDepth = vec4(1.0); }',
+});
+
+/** Instances of one geometry: fixed capacity, buffers rewritten in place. */
+class CreatureMesh {
+  constructor(geometry, material, capacity, layer = null) {
+    const attribute = (size) => new InstancedBufferAttribute(new Float32Array(capacity * size), size).setUsage(DynamicDrawUsage);
+    const g = new BufferGeometry(); // shares the vertex buffers, has its own poses
+    g.setIndex(geometry.index);
+    for (const [k, a] of Object.entries(geometry.attributes)) g.setAttribute(k, a);
+    g.setAttribute('aPose', (this.pose = attribute(16)));
+    const im = (this.mesh = new InstancedMesh(g, material, 0));
+    im.instanceMatrix = this.matrix = attribute(16);
+    this.tint = null;
+    if (layer === null) im.instanceColor = this.tint = attribute(3);
+    im.frustumCulled = false; // culled per animal
+    im.visible = false;
+    im.matrixAutoUpdate = false;
+    im.castShadow = layer !== null;
+    im.receiveShadow = layer === null;
+    im.renderOrder = RENDER_ORDER.scatter;
+    if (layer !== null) {
+      im.layers.set(layer);
+      im.customDepthMaterial = material;
+    }
+    this.capacity = capacity;
+    this.triangles = g.index.count / 3;
+    this.n = 0;
+  }
+
+  begin() { this.n = 0; }
+
+  /** Copies record i of a species. */
+  push(src, i) {
+    const n = this.n;
+    if (n >= this.capacity) return;
+    const m = this.matrix.array, p = this.pose.array;
+    for (let k = 0, a = n * 16, b = i * 16; k < 16; k++, a++, b++) { m[a] = src.matrix[b]; p[a] = src.pose[b]; }
+    if (this.tint) { const t = this.tint.array; t[n * 3] = src.tint[i * 3]; t[n * 3 + 1] = src.tint[i * 3 + 1]; t[n * 3 + 2] = src.tint[i * 3 + 2]; }
+    this.n = n + 1;
+  }
+
+  end() {
+    this.mesh.count = this.n;
+    this.mesh.visible = this.n > 0;
+    if (!this.n) return;
+    this.matrix.needsUpdate = true;
+    this.pose.needsUpdate = true;
+    if (this.tint) this.tint.needsUpdate = true;
+  }
+
+  dispose() {
+    this.mesh.geometry.dispose();
+    this.mesh.dispose();
+  }
+}
+
+/**
+ * One species on screen. Each frame: begin(), then next() for every animal near enough (returns the record to
+ * fill: matrix, pose and tint arrays at index i), then commit().
+ *   size       metres, decides the level distances;   far  draw distance
+ *   casters    layers of the shadow cascades it casts into
+ */
+export class CreatureSpecies {
+  constructor(name, { size, far, capacity, mobile = false, casters = [], levels = [0, 1, 2] }) {
+    this.name = name;
+    this.size = size;
+    this.far = far;
+    this.mobile = mobile;
+    this.capacity = capacity;
+    this.detail = 1;
+    const small = name === 'small', model = (l) => (small ? smallLifeModel(l) : animalModel(`animal.${name}`, l));
+    const models = levels.map(model), rig = rigUniforms(models[0].rig), geometries = models.map((m) => creatureGeometry(m.mesh));
+    this.material = litMaterial(rig, far);
+    this.levels = geometries.map((g) => new CreatureMesh(g, this.material, capacity));
+    this.reach = mobile ? [7 * size, 24 * size + 6] : [15 * size + 5, 45 * size + 12];
+    if (levels.length < 3) this.reach = [mobile ? 6 : 14];
+    const depth = casters.length ? depthMaterial(rig) : null;
+    this.casters = casters.map((layer) => new CreatureMesh(geometries[Math.min(1, geometries.length - 1)], depth, capacity, layer));
+    // Records of this frame.
+    this.n = 0;
+    this.matrix = new Float32Array(capacity * 16);
+    this.pose = new Float32Array(capacity * 16);
+    this.tint = new Float32Array(capacity * 3).fill(1);
+    this.sphere = new Float32Array(capacity * 4);
+    this.seen = new Uint8Array(capacity); // 1 = in the view
+    this.distance = new Float32Array(capacity);
+    this.nearest = Infinity;
+    this.visible = 0;
+  }
+
+  get meshes() { return [...this.levels, ...this.casters].map((c) => c.mesh); }
+
+  begin() {
+    this.n = 0;
+    this.visible = 0;
+    this.nearest = Infinity;
+  }
+
+  full() { return this.n >= this.capacity; }
+
+  /** Adds the record just written at index n. */
+  add(x, y, z, r, distance, seen) {
+    const i = this.n++, s = this.sphere;
+    s[i * 4] = x; s[i * 4 + 1] = y; s[i * 4 + 2] = z; s[i * 4 + 3] = r;
+    this.distance[i] = distance;
+    this.seen[i] = seen ? 1 : 0;
+    if (seen) { this.visible++; if (distance < this.nearest) this.nearest = distance; }
+  }
+
+  /** Hands the records to the levels. On phones the whole species uses the level of its nearest animal: one draw. */
+  commit(show = true) {
+    const { levels, reach, detail } = this, last = levels.length - 1;
+    for (let l = 0; l <= last; l++) levels[l].begin();
+    if (show) {
+      for (let i = 0; i < this.n; i++) {
+        if (!this.seen[i]) continue;
+        const d = this.mobile ? this.nearest : this.distance[i];
+        let l = 0;
+        while (l < last && d > reach[l] * detail) l++;
+        levels[l].push(this, i);
+      }
+    }
+    for (let l = 0; l <= last; l++) levels[l].end();
+  }
+
+  /** Fills the caster list of a cascade with the animals that touch its volume. */
+  cast(cascade, planes, limit = Infinity) {
+    const c = this.casters[cascade];
+    if (!c) return;
+    c.begin();
+    const s = this.sphere;
+    for (let i = 0; i < this.n; i++) {
+      if (this.distance[i] > limit) continue;
+      const k = i * 4;
+      if (outside(planes, s[k], s[k + 1], s[k + 2], s[k + 3])) continue;
+      c.push(this, i);
+    }
+    c.end();
+  }
+
+  setDetail(d) {
+    this.detail = d;
+    const far = this.far * d;
+    this.material.userData.lit.uOmFade.value.set(far, Math.max(6, far * 0.12));
+  }
+
+  dispose() {
+    for (const c of [...this.levels, ...this.casters]) c.dispose();
+    this.material.dispose();
+    this.casters[0]?.mesh.material.dispose();
+  }
+}
+
+export function outside(planes, x, y, z, r) {
+  for (let i = 0; i < planes.length; i++) {
+    const n = planes[i].normal;
+    if (n.x * x + n.y * y + n.z * z + planes[i].constant < -r) return true;
+  }
+  return false;
+}
