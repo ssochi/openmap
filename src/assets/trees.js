@@ -11,8 +11,6 @@
 import { Color, Vector3 } from 'three';
 import { PolyMesh, Vert, cone, merge, skeleton } from '../modeler/index.js';
 import { Noise, TAU, clamp, colorRamp, lerp, rng as makeRng, smoothstep } from '../modeler/math.js';
-import { isMobileTier } from '../render/tier.js';
-import { spireProxy } from './proxies.js';
 import { defineAsset } from './registry.js';
 import { growPath, ringDirections } from './parts.js';
 import {
@@ -415,9 +413,7 @@ function conifer(p, rng, { low = false, start = [0.16, 0.24], taper = 1.1, droop
 /** Level recipes of a conifer: the same tree with one quad per bough, then stacked cones. */
 const coniferLod = (name, shape = {}) => ({
   levels: [
-    // Phones: opaque stacked cones with a jagged brim (four times less fill for the same outline).
-    (poly, p, r, ctx) => (isMobileTier() ? spireProxy(poly, { tiers: 10, segments: 14, sectors: 7, percentile: 0.9, jag: 0.42, budget: 640 })
-      : conifer(p, makeRng(`${name}:${ctx.seed}`), { ...shape, low: true })),
+    (poly, p, r, ctx) => conifer(p, makeRng(`${name}:${ctx.seed}`), { ...shape, low: true }),
     { kind: 'spire', tiers: 7, segments: 7, sectors: 7, percentile: 0.9, budget: 240 },
     { kind: 'spire', tiers: 2, segments: 5, percentile: 0.98, wood: 0, budget: 40 },
   ],

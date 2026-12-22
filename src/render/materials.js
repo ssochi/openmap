@@ -32,7 +32,7 @@ import {
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
 import { sceneUniforms } from './scene.js';
 import { applyLighting } from './lighting.js';
-import { defineBlock, shaderKey } from './tier.js';
+import { defineBlock, isMobileTier, shaderKey } from './tier.js';
 
 /** Global wind state: the same uniform objects as sceneUniforms (see scene.js). */
 export const windUniforms = {
@@ -311,6 +311,9 @@ export function makeMaterial(desc = {}, features = {}) {
   if (desc.alpha) {
     mat.map = alphaTexture(desc.alpha);
     mat.alphaTest = desc.alphaTest ?? 0.5;
+    // Multisampling smooths triangle edges only; the cut-out edges of leaves need their coverage from alpha. Phones draw
+    // to a multisampled canvas; on computers the pipeline's FXAA does it.
+    mat.alphaToCoverage = isMobileTier();
   }
   const windScale = features.wind ? (desc.wind ?? 1) : 0;
   const wind = windScale ? windPatch(windScale) : null;

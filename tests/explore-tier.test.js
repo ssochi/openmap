@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BenchClock, DESKTOP_LEVELS, DRS_DEFAULTS, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE, QUALITY_CHOICES, SampleRing,
-  benchSegments, bufferSize, cameraFov, hfovOf, isChoice, isFresh, lightGrass, needsReload, percentile, percentileSorted,
+  benchSegments, bufferSize, scaleRange, cameraFov, hfovOf, isChoice, isFresh, lightGrass, needsReload, percentile, percentileSorted,
   readSession, shadowFactor, startLevel, summarizeIntervals, summarizeRun, vfovForHfov, writeSession,
 } from '../src/explore/perf.js';
 
@@ -67,6 +67,14 @@ test('bufferSize: render scale x CSS pixels, rounded', () => {
   assert.deepEqual(bufferSize(390, 844, 0.7), [273, 591]);
   assert.deepEqual(bufferSize(844, 390, 1.25), [1055, 488]);
   assert.deepEqual(bufferSize(0, 0, 1), [1, 1]);
+});
+
+test('scaleRange: phones up to twice the CSS pixels, never more than the screen has; tablets within a pixel budget', () => {
+  assert.deepEqual(scaleRange('mobile', 3, 390 * 844), { min: 0.8, max: 2 });
+  assert.deepEqual(scaleRange('mobile', 1.5, 390 * 844), { min: 0.8, max: 1.5 });
+  const tablet = scaleRange('mobile', 2, 1024 * 1366);
+  assert.ok(tablet.max < 2 && tablet.max ** 2 * 1024 * 1366 <= MOBILE.maxPixels && tablet.max > 1.4, `${tablet.max}`);
+  assert.deepEqual(scaleRange('medium', 1.5), { min: 0.75, max: 1.5 });
 });
 
 // ------------------------------------------------------------------ pacing
@@ -132,50 +140,50 @@ function drive(drs, t0, t1, cost, { gpu = true, missed } = {}) {
   return changes;
 }
 
-test('DRS: 40 ms frames lower the scale to 0.7 within 3 s, then the detail; fast frames restore both', () => {
+test('DRS: 40 ms frames lower the scale to its floor within 6 s, then the detail; fast frames restore both', () => {
   const drs = new DrsController();
-  assert.equal(drs.scale, 1);
+  assert.equal(drs.scale, MOBILE.scaleStart);
   assert.equal(drs.detail, 1);
-  const down = drive(drs, 0, 8000, () => 40);
-  const floorAt = down.find((c) => c.scale <= 0.7 + 1e-9).t;
-  assert.ok(floorAt <= 3000, `scale 0.7 after ${floorAt} ms`);
+  const down = drive(drs, 0, 12000, () => 40);
+  const floorAt = down.find((c) => c.scale <= MOBILE.scaleMin + 1e-9).t;
+  assert.ok(floorAt <= 6000, `floor after ${floorAt} ms`);
   assert.ok(down.every((c, i) => i === 0 || c.t - down[i - 1].t >= DRS_DEFAULTS.minGap - 1e-6), '>= 2 s between changes');
   const detailAt = down.find((c) => c.detail < 1);
   assert.ok(detailAt && detailAt.t > floorAt, 'detail only after the scale floor');
-  assert.equal(drs.scale, 0.7);
+  assert.equal(drs.scale, MOBILE.scaleMin);
   assert.equal(drs.detail, 0.6);
-  // Load gone: detail first, then the scale, up to 1.25.
-  const up = drive(drs, 8000, 60000, () => 8);
+  // Load gone: detail first, then the scale, up to the maximum.
+  const up = drive(drs, 12000, 90000, () => 8);
   const restored = up.find((c) => c.scale >= 1 && c.detail >= 1);
   assert.ok(restored, 'restored');
-  const firstScaleUp = up.findIndex((c) => c.scale > 0.7);
-  assert.ok(up.slice(0, firstScaleUp).every((c) => c.scale === 0.7) && up[firstScaleUp - 1].detail === 1, 'detail back to 1 before the scale moves');
+  const firstScaleUp = up.findIndex((c) => c.scale > MOBILE.scaleMin);
+  assert.ok(up.slice(0, firstScaleUp).every((c) => c.scale === MOBILE.scaleMin) && up[firstScaleUp - 1].detail === 1, 'detail back to 1 before the scale moves');
   assert.ok(up.every((c, i) => i === 0 || c.t - up[i - 1].t >= DRS_DEFAULTS.upWindow - 1e-6), 'up steps need 3 s of headroom');
-  assert.equal(drs.scale, 1.25);
+  assert.equal(drs.scale, MOBILE.scaleMax);
   assert.equal(drs.detail, 1);
 });
 
-test('DRS: hysteresis between 22 and 30 ms, misses count, holds and a lowered max', () => {
+test('DRS: hysteresis below 30 ms, misses count, holds and a lowered max', () => {
   const drs = new DrsController();
-  assert.deepEqual(drive(drs, 0, 20000, () => 26), [], '26 ms: neither down nor up');
+  assert.deepEqual(drive(drs, 0, 20000, () => 27.5), [], '27.5 ms: neither down nor up');
   // A single hitch is not an overload; two in a second are.
   const hitch = new DrsController();
   assert.deepEqual(drive(hitch, 0, 1600, (t) => (Math.abs(t - 800) < 17 ? 45 : 10), { gpu: false }), []);
   const two = new DrsController();
   const ch = drive(two, 0, 1600, (t) => (Math.abs(t - 800) < 40 ? 45 : 10), { gpu: false });
   assert.equal(ch.length, 1);
-  assert.equal(ch[0].scale, 0.9);
+  assert.equal(ch[0].scale, 1.5);
   // GPU samples alone can trigger the step (CPU is fine).
   const g = new DrsController();
   for (let t = 0; t < 1200; t += 1000 / 30) { g.pushFrame(t, 5, false); g.pushGpu(t, 33); }
-  assert.equal(g.update(1200)?.scale, 0.9);
+  assert.equal(g.update(1200)?.scale, 1.5);
   // Hold: no decision while held.
   const h = new DrsController();
   h.hold(0, 5000);
   assert.deepEqual(drive(h, 0, 4900, () => 60), []);
   // A lowered max (device pixel ratio 1): never above it.
   const m = new DrsController();
-  m.max = 1;
+  m.range({ min: 0.8, max: 1 });
   drive(m, 0, 30000, () => 5);
   assert.equal(m.scale, 1);
   // Disabled: nothing.
@@ -185,7 +193,7 @@ test('DRS: hysteresis between 22 and 30 ms, misses count, holds and a lowered ma
 });
 
 test('DRS: a step up that fails is taken back exactly and tried again later and later', () => {
-  const drs = new DrsController();
+  const drs = new DrsController({ start: 1 });
   // Fine at 1.0 but too slow at 1.1: cost depends on the scale.
   const cost = () => (drs.scale > 1.05 ? 34 : 12);
   const ch = drive(drs, 0, 20 * 60000, cost);

@@ -298,12 +298,16 @@ const TERRAIN_COLOR = /* glsl */ `
   if (splat.r > 0.15) {
     // Dirt: two tones, trodden paler towards the middle of a path, with a few small stones pressed into it.
     vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid)) * (0.94 + 0.12 * smoothstep(0.55, 1.0, splat.r));
-#ifndef OM_MOBILE
+#ifdef OM_MOBILE
+    if (vViewPosition.z < 40.0) { // beyond, the stones are smaller than a pixel
+#else
+    {
+#endif
     vec2 peb = omCells(wp.xz * 8.5 + (fine - 0.5) * 0.5);
     float stone = step(0.88, peb.y) * smoothstep(0.12, 0.3, peb.x), rimS = step(0.88, peb.y) * smoothstep(0.0, 0.14, peb.x) - stone;
     dirt = mix(dirt, vec3(dot(dirt, vec3(0.34))) * 1.18, stone * 0.55) * (1.0 - 0.16 * rimS);
     dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
-#endif
+    }
     // Patchy boundary: blotches a few metres across, a little fine breakup on their rims.
     float patchN = gf.w * 0.8 + fine * 0.2;
     col = mix(col, dirt, omEdge(splat.r, patchN, 0.1));

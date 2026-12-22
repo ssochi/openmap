@@ -14,7 +14,7 @@
 //   desktop levels           through the post pipeline ('low' too: MSAA + grade only, so every level shares
 //                            the same shader programs and is antialiased)
 import { NoToneMapping, PerspectiveCamera, SRGBColorSpace, Scene, Vector3, WebGLRenderer } from 'three';
-import { configureRenderer } from '../render/shadows.js';
+import { configureRenderer, MOBILE_SHADOWS } from '../render/shadows.js';
 import { createPost, QUALITY } from '../render/post.js';
 import { sceneUniforms, setSceneGrade } from '../render/scene.js';
 import { setShaderFlag, setShaderTier } from '../render/tier.js';
@@ -144,12 +144,12 @@ let modal = false; // an overlay owns the keyboard
 let perfOn = session.perf === true || query.has('perf');
 let bench = null;
 
-/** Full pixel ratio of a desktop level. */
-function pixelRatioFor(level) { return Math.min(devicePixelRatio || 1, QUALITY[level]?.pixelRatio ?? 2); }
+/** Full pixel ratio of a level. */
+function pixelRatioFor(level) { return Math.min(devicePixelRatio || 1, level === 'mobile' ? MOBILE.scaleMax : QUALITY[level]?.pixelRatio ?? 2); }
 
 const pacer = new FramePacer({ fps: mobile ? MOBILE.fps : DESKTOP.fps });
 const drs = new DrsController(mobile ? {} : { ...DESKTOP.drs, start: pixelRatioFor(quality) * DESKTOP.start });
-drs.range(scaleRange(quality, mobile ? devicePixelRatio || 1 : pixelRatioFor(quality)));
+drs.range(scaleRange(quality, pixelRatioFor(quality), innerWidth * innerHeight));
 const stats = new FrameStats();
 const auto = new AutoLevel();
 let gpu = null;
@@ -425,7 +425,7 @@ function applySize() {
   if (!renderer) return;
   const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
   if (camera.aspect !== w / h) newView(1000); // rotated: new buffers are no slow frame
-  if (!mobile && drs.enabled) drs.range(scaleRange(quality, pixelRatioFor(quality)));
+  if (drs.enabled) drs.range(scaleRange(quality, pixelRatioFor(quality), w * h));
   const ratio = drs.scale;
   const key = `${w}x${h}@${ratio}`;
   if (key === sizeKey) return;
@@ -643,7 +643,7 @@ async function load() {
   hook.timings.script = Math.round(performance.now() - t0);
   // Slow desktops: fewer grass blades (built once, at load). Phones get MOBILE_GRASS from the shader tier.
   if (lightGrassBuilt) map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
-  if (mobile) map.environment({ shadowMapSize: 1024 });
+  if (mobile) map.environment({ shadowMapSize: MOBILE_SHADOWS.mapSize });
 
   setStep('正在生成模型与场景…', 0.5);
   await nextPaint();

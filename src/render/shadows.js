@@ -7,7 +7,7 @@
 //   cascade 1  ~28 .. 105 m  trees and rocks around the player
 //   cascade 2  ~105 .. far   tree and mountain shadows out to `far` (default 600 m), faded out at the end
 //
-// Phones (shader tier 'mobile') get two cascades of 1024 texels: a near one fitted to the first 35 m, and a
+// Phones (shader tier 'mobile') get two cascades of 1536 texels: a near one fitted to the first 35 m, and a
 // far one that is kept between frames. The far box holds the disc of ground around the camera's foot point
 // that the shadow distance reaches, plus the drift it tolerates, so turning never leaves it. Its size moves in
 // coarse steps (grows at once, shrinks after a while). It is redrawn when the camera drifted off, the disc no
@@ -29,7 +29,7 @@ export const cascadeCount = () => (isMobileTier() ? MOBILE_CASCADES : CASCADES);
  * Phones: end of the near cascade, longest shadow distance at walking height (m), texels per cascade; for
  * cameras high above the ground the distance grows to at most `highFar` times the configured one (shadowSpan).
  */
-export const MOBILE_SHADOWS = Object.freeze({ near: 35, far: 220, mapSize: 1024, highFar: 1.5 });
+export const MOBILE_SHADOWS = Object.freeze({ near: 35, far: 220, mapSize: 1536, highFar: 1.5 });
 
 /** When the kept far cascade of the phones is fitted again. Lengths are fractions of the fitted reach. */
 export const FAR_REFIT = Object.freeze({
@@ -359,7 +359,7 @@ export class CascadedSunShadow extends SunLightShadow {
 /**
  * The key light (sun by day, moon by night) with cascaded shadows.
  *   far      shadow distance from the camera in metres (>= 500 for full maps)
- *   mapSize  texels per cascade (the atlas is 3 x mapSize wide; phones: 2 x at most 1024)
+ *   mapSize  texels per cascade (the atlas is 3 x mapSize wide; phones: 2 x at most 1536)
  */
 export function createSun({ far = 600, mapSize = 2048, castShadow = true } = {}) {
   const sun = new SunLight(0xffffff, 0);

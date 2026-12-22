@@ -76,15 +76,16 @@ function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, fixe
 }
 
 const LOADS = {
-  light: (s) => ({ cpu: 4, gpu: 3 + 6 * s * s }),
-  'fits at 1.25': (s) => ({ cpu: 4, gpu: 3 + 12 * s * s }),
-  'fits at 1.1': (s) => ({ cpu: 4, gpu: 6 + 18 * s * s }),
-  'fits at 1': (s) => ({ cpu: 4, gpu: 8 + 18 * s * s }),
-  heavy: (s) => ({ cpu: 4, gpu: 5 + 26 * s * s }),
-  'heavy, busy CPU': (s) => ({ cpu: 14, gpu: 8 + 22 * s * s }),
-  'very heavy': (s) => ({ cpu: 6, gpu: 10 + 32 * s * s }),
+  light: (s) => ({ cpu: 4, gpu: 3 + 3 * s * s }),
+  'fits at 2': (s) => ({ cpu: 4, gpu: 3 + 5 * s * s }),
+  'fits at 1.7': (s) => ({ cpu: 4, gpu: 6 + 7 * s * s }),
+  'fits at 1.3': (s) => ({ cpu: 4, gpu: 8 + 11 * s * s }),
+  heavy: (s) => ({ cpu: 4, gpu: 5 + 20 * s * s }),
+  'heavy, busy CPU': (s) => ({ cpu: 14, gpu: 8 + 19 * s * s }),
+  'very heavy': (s) => ({ cpu: 6, gpu: 10 + 25 * s * s }),
 };
-const SCALES = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.25];
+const { start: START, max: MAX, min: MIN } = DRS_DEFAULTS;
+const SCALES = Array.from({ length: Math.round((MAX - MIN) * 10) + 1 }, (_, i) => Math.round((MIN + i / 10) * 10) / 10);
 
 for (const hz of [60, 90, 120]) {
   for (const mode of ['fence', 'timer']) {
@@ -117,14 +118,14 @@ test('DRS closed loop: a CPU that is over the budget gives up detail, not pixels
       const label = `${hz} Hz, ${mode}`;
       // Objects cost: 33 ms with all of them, 28 ms with 60 %.
       const objects = simulate({ hz, mode, noise: 0.05, load: (s, d) => ({ cpu: 20 + 13 * d, gpu: 4 + 4 * s * s }) });
-      assert.ok(objects.drs.detail < 0.95 && objects.drs.scale >= 1, `${label}: scale ${objects.drs.scale}, detail ${objects.drs.detail}`);
+      assert.ok(objects.drs.detail < 0.95 && objects.drs.scale >= START, `${label}: scale ${objects.drs.scale}, detail ${objects.drs.detail}`);
       assert.ok(objects.changes.length <= 14, `${label}: ${objects.changes.length} changes`);
       // GPU work that the driver waits for inside the frame: the pixels are what helps.
       const hidden = simulate({ hz, mode, noise: 0.05, load: (s) => ({ cpu: 8 + 30 * s * s, gpu: 2 }) });
       assert.ok(hidden.drs.scale <= 0.9, `${label}: scale ${hidden.drs.scale}, detail ${hidden.drs.detail}`);
       // Nothing helps: picture quality is not thrown away for nothing.
       const stuck = simulate({ hz, mode, noise: 0.05, load: () => ({ cpu: 36, gpu: 5 }) });
-      assert.ok(stuck.drs.scale === 1 && stuck.drs.detail === 1, `${label}: scale ${stuck.drs.scale}, detail ${stuck.drs.detail}`);
+      assert.ok(stuck.drs.scale === START && stuck.drs.detail === 1, `${label}: scale ${stuck.drs.scale}, detail ${stuck.drs.detail}`);
     }
   }
 });
@@ -132,11 +133,11 @@ test('DRS closed loop: a CPU that is over the budget gives up detail, not pixels
 test('DRS closed loop: a heavy view lowers the scale and a light one brings it back', () => {
   for (const mode of ['fence', 'timer']) {
     // One minute in turn: open country, a dense forest, open country.
-    const load = (s, d, t) => ({ cpu: 5, gpu: t > 60000 && t < 120000 ? 6 + 36 * s * s : 4 + 9 * s * s });
+    const load = (s, d, t) => ({ cpu: 5, gpu: t > 60000 && t < 120000 ? 6 + 36 * s * s : 4 + 4 * s * s });
     let deep = Infinity;
     const { drs, changes } = simulate({ hz: 60, mode, load, noise: 0.1, seconds: 180, events: (t, c) => { if (t > 100000 && t < 120000) deep = Math.min(deep, c.scale); } });
     assert.ok(deep <= 0.9, `${mode}: ${deep} in the forest`);
-    assert.equal(drs.scale, 1.25, `${mode}: ${changes.map((c) => `${(c.t / 1000).toFixed(0)}:${c.scale}`).join(' ')}`);
+    assert.equal(drs.scale, MAX, `${mode}: ${changes.map((c) => `${(c.t / 1000).toFixed(0)}:${c.scale}`).join(' ')}`);
   }
 });
 
@@ -149,39 +150,39 @@ const log = (changes) => changes.map((c) => `${(c.t / 1000).toFixed(0)}:${c.scal
 const MOVING = {
   'CPU rising over 15 s': {
     load: (s, d, t) => ({ cpu: 12 + 9 * ramp(t, 0, 15) + 13 * d, gpu: 3 + 4 * s * s }),
-    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+    end: (c) => c.detail <= 0.8 && c.scale >= START,
   },
   'CPU rising over 5 s, later': {
     load: (s, d, t) => ({ cpu: 10 + 11 * ramp(t, 60, 65) + 13 * d, gpu: 3 + 4 * s * s }),
-    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+    end: (c) => c.detail <= 0.8 && c.scale >= START,
   },
   'CPU falling': {
     load: (s, d, t) => ({ cpu: 24 - 14 * ramp(t, 60, 100) + 13 * d, gpu: 3 + 4 * s * s }),
-    end: (c) => c.detail === 1 && c.scale === 1.25,
+    end: (c) => c.detail === 1 && c.scale === MAX,
   },
   'nothing helps for 20 s, then an ordinary load': {
     load: (s, d, t) => ({ cpu: t < 20000 ? 36 : 20 + 13 * d, gpu: 5 }),
-    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+    end: (c) => c.detail <= 0.8 && c.scale >= START,
   },
   'nothing helps for 80 s, then an ordinary load': {
     load: (s, d, t) => ({ cpu: t < 80000 ? 36 : 20 + 13 * d, gpu: 5 }),
-    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+    end: (c) => c.detail <= 0.8 && c.scale >= START,
   },
   'an ordinary load, then nothing helps': {
     load: (s, d, t) => ({ cpu: t < 60000 ? 20 + 13 * d : 36, gpu: 5 }),
-    end: (c) => c.detail === 1 && c.scale >= 1,
+    end: (c) => c.detail === 1 && c.scale >= START,
   },
   'in and out of a forest, CPU': {
     load: (s, d, t) => ({ cpu: inForest(t) ? 20 + 13 * d : 8 + 6 * d, gpu: 3 + 5 * s * s }),
-    end: (c) => c.scale >= 1.1,
+    end: (c) => c.scale >= START,
   },
   'in and out of a forest, GPU': {
-    load: (s, d, t) => ({ cpu: 6 + 4 * d, gpu: inForest(t) ? 5 + 26 * s * s : 3 + 10 * s * s }),
+    load: (s, d, t) => ({ cpu: 6 + 4 * d, gpu: inForest(t) ? 5 + 16 * s * s : 3 + 5 * s * s }),
     end: (c) => c.detail === 1,
   },
   'in and out of a forest, CPU and GPU': {
-    load: (s, d, t) => (inForest(t) ? { cpu: 20 + 13 * d, gpu: 5 + 30 * s * s } : { cpu: 8 + 6 * d, gpu: 3 + 10 * s * s }),
-    end: (c) => c.scale <= 1.1,
+    load: (s, d, t) => (inForest(t) ? { cpu: 20 + 13 * d, gpu: 5 + 20 * s * s } : { cpu: 8 + 6 * d, gpu: 3 + 5 * s * s }),
+    end: (c) => c.scale <= 1.4,
   },
   'CPU and GPU over the budget': {
     load: (s, d) => ({ cpu: 20 + 13 * d, gpu: 6 + 28 * s * s }),
@@ -196,7 +197,7 @@ for (const hz of [60, 90, 120]) {
         for (const noise of [0.1, 0.25]) {
           const run = { hz, mode, load, noise, seconds: 240 };
           let best = 1;
-          for (const fixed of [0.7, 0.9, 1.25]) {
+          for (const fixed of [MIN, 1.2, MAX]) {
             for (const fixedDetail of [0.6, 1]) best = Math.min(best, simulate({ ...run, fixed, fixedDetail }).late);
           }
           for (const seed of [1, 2]) {
@@ -223,7 +224,7 @@ test('DRS closed loop: a knob that does not help is tried again, less and less o
     changes.forEach((c, i) => {
       if (c.t > 30000 && c.detail < 1) assert.ok(changes[i + 1].t - c.t < 2500 && changes[i + 1].detail === 1, `${hz} Hz: ${log(changes)}`);
     });
-    assert.ok(drs.scale === 1 && drs.detail === 1, `${hz} Hz: ends at ${drs.scale}/${drs.detail}`);
+    assert.ok(drs.scale === START && drs.detail === 1, `${hz} Hz: ends at ${drs.scale}/${drs.detail}`);
   }
 });
 
@@ -233,7 +234,7 @@ test('DRS closed loop: a teleport or a pause in the middle of a test step leaves
       let done = false;
       const events = (t, c) => { if (!done && t >= at) { done = true; act(t, c); } };
       const { drs, changes } = simulate({ hz: 60, mode: 'fence', noise: 0.05, seconds: 60, load: () => ({ cpu: 36, gpu: 5 }), events });
-      assert.ok(drs.scale === 1 && drs.detail === 1, `at ${at} ms: ends at ${drs.scale}/${drs.detail}: ${log(changes)}`);
+      assert.ok(drs.scale === START && drs.detail === 1, `at ${at} ms: ends at ${drs.scale}/${drs.detail}: ${log(changes)}`);
     }
   }
 });
@@ -248,9 +249,9 @@ test('DRS closed loop: hitches and loads that change by themselves do not make t
   for (const [name, load] of Object.entries(loads)) {
     for (const hz of [60, 120]) {
       const { changes, scale } = simulate({ hz, mode: 'fence', noise: 0.1, seconds: 600, load });
-      const drops = changes.filter((c, i) => i && changes[i - 1].scale - c.scale > 0.25).length;
+      const drops = changes.filter((c, i) => i && changes[i - 1].scale - c.scale > 0.35).length;
       assert.ok(drops <= 8, `${name}, ${hz} Hz: ${drops} drops: ${log(changes)}`);
-      assert.ok(scale > 1.1, `${name}, ${hz} Hz: mean scale ${scale}`);
+      assert.ok(scale > START - 0.15, `${name}, ${hz} Hz: mean scale ${scale}`);
     }
   }
 });

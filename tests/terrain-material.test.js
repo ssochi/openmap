@@ -224,11 +224,11 @@ test('terrain program: baked fields, gated layers, tier variants and hooks', () 
     const mobile = compileSource(mat);
     assert.match(mobile.fragmentShader, /^#ifndef OM_MOBILE\n#define OM_MOBILE\n#endif\n/);
     assert.match(mobile.vertexShader, /#define OM_MOBILE/);
-    // The mobile branch: one omCells for the rock, none for the dirt pebbles.
+    // The mobile branch: one omCells for the rock, the dirt pebbles only near the camera.
     const m = mobile.fragmentShader;
     const mob = m.slice(m.indexOf('#ifdef OM_MOBILE\n    // One projection'), m.indexOf('#else', m.indexOf('#ifdef OM_MOBILE\n    // One projection')));
     assert.equal((mob.match(/omCells\(/g) || []).length, 1);
-    assert.match(m, /#ifndef OM_MOBILE\s*vec2 peb = omCells/); // no stones in the dirt on phones
+    assert.match(m, /#ifdef OM_MOBILE\s*if \(vViewPosition\.z < 40\.0\) \{[^\n]*\s*#else\s*\{\s*#endif\s*vec2 peb = omCells/);
   } finally {
     resetShaderTier();
   }

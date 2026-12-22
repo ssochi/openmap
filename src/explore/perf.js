@@ -34,9 +34,10 @@ export function needsReload(current, next) {
 /** Settings of the mobile level besides its shaders (the viewer's ?quality=mobile uses them too). */
 export const MOBILE = Object.freeze({
   fps: 30, // frame cap
-  scaleMin: 0.7, // render scale range (x CSS pixels)
-  scaleMax: 1.25,
-  scaleStart: 1,
+  scaleMin: 0.8, // render scale range (x CSS pixels)
+  scaleMax: 2,
+  scaleStart: 1.6,
+  maxPixels: 3e6, // tablets: many CSS pixels, the same kind of GPU
   detailMin: 0.6, // geometry knob floor, used once the scale is at its floor
   shadowFar: 320, // m, as 'low'; x0.75 at the detail floor
   vfov: 70, // portrait vertical FOV (deg)
@@ -50,12 +51,15 @@ export const MOBILE = Object.freeze({
 export const DESKTOP = Object.freeze({
   fps: 60,
   start: 0.8, // share of the full pixel ratio a page begins with
-  drs: Object.freeze({ budget: 15, severe: 21, room: 13.5, idle: 7, real: true, bigStep: 0.3 }),
+  drs: Object.freeze({ budget: 15, severe: 21, room: 13.5, idle: 7, real: true, maxStep: 0.3 }),
 });
 
-/** Controller options of a level at full pixel ratio `ratio` (x CSS pixels). 'ultra' always draws every pixel. */
-export function scaleRange(level, ratio) {
-  if (level === 'mobile') return { min: MOBILE.scaleMin, max: Math.min(MOBILE.scaleMax, Math.max(1, ratio)) };
+/** Range of the render scale: level, full pixel ratio, CSS pixels of the view. 'ultra' always draws every pixel. */
+export function scaleRange(level, ratio, css = 0) {
+  if (level === 'mobile') {
+    const max = Math.min(MOBILE.scaleMax, Math.max(1, ratio), css ? Math.sqrt(MOBILE.maxPixels / css) : Infinity);
+    return { min: Math.min(MOBILE.scaleMin, max), max: Math.floor(max * 100) / 100 };
+  }
   return { min: level === 'ultra' ? ratio : Math.min(ratio, Math.max(0.75, ratio / 2)), max: ratio };
 }
 
@@ -306,7 +310,8 @@ export const DRS_DEFAULTS = Object.freeze({
   max: MOBILE.scaleMax,
   start: MOBILE.scaleStart,
   step: 0.1, // render scale step
-  bigStep: 0.2, // step on a severe overload
+  bigStep: 0.3, // step on a severe overload, up to maxStep when the GPU time asks for it
+  maxStep: 0.5,
   detailMin: MOBILE.detailMin,
   detailStep: 0.1,
   budget: 30, // ms: a p90 frame cost above this (or missed frames) steps down
@@ -488,7 +493,7 @@ export class DrsController {
     } else if (s.cpu > o.budget && (s.gpuLeast < o.idle || s.gpu < o.room)) {
       this._cpuDown(t, severe, since);
       reason = 'cpu';
-    } else if (scale > o.min + 1e-6) this.scale = r2(Math.max(o.min, scale - (severe ? o.bigStep : o.step)));
+    } else if (scale > o.min + 1e-6) this.scale = r2(Math.max(o.min, scale - (severe ? this._severeStep(s) : o.step)));
     else this.detail = r2(Math.max(o.detailMin, detail - (severe ? 2 : 1) * o.detailStep));
     if (this._probe) return this._changed(t, reason); // no failure yet, only a question
     if (this.scale === scale && this.detail === detail) return null;
@@ -496,6 +501,14 @@ export class DrsController {
     if (this.detail < detail) this._fail(t, 'detail', detail, !!trial);
     this._trial = null;
     return this._changed(t, reason);
+  }
+
+  /** Straight to the scale that should fit, in whole steps, instead of two seconds of late frames per step. */
+  _severeStep(s) {
+    const o = this.o, share = (o.room / s.gpuLeast - o.fixed) / (1 - o.fixed); // of the pixels
+    if (!(s.gpuLeast > o.budget)) return o.bigStep;
+    const step = Math.ceil((this.scale * (1 - Math.sqrt(Math.max(0, share)))) / o.step - 1e-6) * o.step;
+    return Math.min(o.maxStep, Math.max(o.bigStep, step));
   }
 
   /** The CPU is over the budget and the GPU, as far as is known, is not. */

@@ -517,7 +517,7 @@ test('the mobile tier uses MOBILE_GRASS unless the map set the option', () => {
     const g = new Grass(map.terrain, {}, hooksFor(map, { worker: null }));
     assert.equal(g.o.segmentsFar, 2);
     assert.equal(g.near.o.segments, 3);
-    assert.equal(g.near.o.distance, 11);
+    assert.equal(g.near.o.distance, MOBILE_GRASS.detail.distance);
     const t = g._buildTile(0, 0);
     assert.equal(t.mesh.castShadow, false);
     // A disc of the full reach, thinned by the LOD, seen through a wide view: within the phone budget.
@@ -527,7 +527,7 @@ test('the mobile tier uses MOBILE_GRASS unless the map set the option', () => {
       const d = ((i + 0.5) / cells) * o.distance, f = d / o.distance;
       n += o.maxDensity * 2 * Math.PI * d * (o.distance / cells) * (f < 0.3 ? 1 : 1 - ((f - 0.3) / 0.7) * 0.72);
     }
-    assert.ok(n * 0.45 + 22 * Math.PI * 121 < 60000, `${n} blades around the camera`);
+    assert.ok(n * 0.45 + g.near.o.density * Math.PI * g.near.o.distance ** 2 < 60000, `${n} blades around the camera`);
     g.dispose();
   } finally { resetShaderTier(); }
 });

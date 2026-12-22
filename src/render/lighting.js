@@ -83,9 +83,7 @@ varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
 varying float vOmCloud;
-#ifndef OM_MOBILE
 varying float vOmScale;
-#endif
 `;
 
 // After project_vertex: world position of the (wind-displaced) vertex and of the instance origin.
@@ -102,11 +100,9 @@ const LIT_VERTEX = /* glsl */ `
   vOmOrigin = (modelMatrix * olO).xyz;
   // Cloud shadows are hundreds of metres across: per vertex is plenty (and much cheaper).
   vOmCloud = omCloudShadow(vOmWorld);
-  #ifndef OM_MOBILE
   vOmScale = length(modelMatrix[0].xyz);
   #ifdef USE_INSTANCING
   vOmScale *= length(instanceMatrix[0].xyz);
-  #endif
   #endif
 }
 `;
@@ -119,9 +115,7 @@ varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
 varying float vOmCloud;
-#ifndef OM_MOBILE
 varying float vOmScale; // instance scale: relief heights grow with their pattern
-#endif
 
 // Integer lattice hash, uniform in [0, 1): no sin(), so it is the same on every GPU and stays random far
 // from the origin. olLat takes a lattice point already multiplied by OL_K (noise corners then only add).
@@ -167,6 +161,7 @@ vec3 olPointLight(vec3 lv, vec3 color, float range, vec3 n) {
   return color * (olPointFalloff(d, range) * pd * 0.3);
 }
 
+#define OL_NEAR_DETAIL 26.0 // m: phones draw the full painted detail and relief up to here
 /** Surface relief of the last olDetail() call in metres (rock, bark, wood): bends the normal up close. */
 float olRelief = 0.0;
 /** Normal bent by a height field, from screen derivatives (view space, unit normal). */
@@ -181,12 +176,17 @@ vec3 olBump(vec3 n, vec3 viewPos, float h) {
 vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   if (mode < 0.5 || k <= 0.0) return albedo;
 #ifdef OM_MOBILE
-  // Phones: one noise per pixel, stretched per material (bark along the trunk, wood across the grain).
+  // Phones: beyond a few metres one noise per pixel, stretched per material (bark along the trunk, wood across the grain).
+  float near = 1.0 - smoothstep(OL_NEAR_DETAIL * 0.7, OL_NEAR_DETAIL, vViewPosition.z);
+  vec3 plain = albedo;
+  if (near < 1.0) {
   vec3 m = mode < 1.5 ? vec3(2.2) : mode < 2.5 ? vec3(1.7) : mode < 3.5 ? vec3(7.0, 1.2, 7.0) : mode < 5.5 ? vec3(3.0, 12.0, 3.0) : vec3(6.0);
   float b = olNoise3(p * m) - 0.5;
   if (mode > 5.5) b = clamp(b * 5.0, -0.9, 0.9) * (1.0 - smoothstep(50.0, 130.0, vViewPosition.z));
-  return albedo * mix(vec3(1.0), (1.0 + b * 0.2) * (vec3(1.0) + b * vec3(0.05, 0.0, -0.05)), k);
-#else
+  plain = albedo * mix(vec3(1.0), (1.0 + b * 0.2) * (vec3(1.0) + b * vec3(0.05, 0.0, -0.05)), k);
+  if (near <= 0.0) return plain;
+  }
+#endif
   float v = 0.0;
   vec3 hue = vec3(1.0);
   if (mode < 1.5) {
@@ -234,8 +234,11 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     float w = (sin(q.x + q.z) * sin(q.y)) * 0.5 + 0.5;
     v = (w - 0.5) * 0.08 + (olNoise3(p * 3.0) - 0.5) * 0.08;
   }
-  return albedo * mix(vec3(1.0), hue * (1.0 + v), k);
+  vec3 painted = albedo * mix(vec3(1.0), hue * (1.0 + v), k);
+#ifdef OM_MOBILE
+  painted = mix(plain, painted, near);
 #endif
+  return painted;
 }
 
 /** Normal offset of the shadow lookup in texels / bias.x: grows at grazing angles, turns over smoothly behind the terminator. */
@@ -261,7 +264,7 @@ float olOffsetSlope(float ndl) {
     return s / 6.0;
   }
 #ifdef OM_MOBILE
-  /** Phones: near cascade 3 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
+  /** Phones: near cascade 5 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
     if (!receiveShadow) return 1.0;
     float slope = olOffsetSlope(dot(wn, uSunDir));
@@ -270,7 +273,8 @@ float olOffsetSlope(float ndl) {
     if (viewDepth < c0.y) {
       vec3 p = (sunShadowMatrix[0] * vec4(wp + wn * (c0.w * uOmShadowBias.x * slope) + uSunDir * (c0.w * uOmShadowBias.y), 1.0)).xyz;
       vec2 r = 1.1 / sunLightShadows[0].shadowMapSize;
-      s0 = (olShadowTap(vec3(p.xy + vec2(r.x, 0.3 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.7 * r.x, 0.8 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.3 * r.x, -r.y), p.z))) * 0.3333;
+      s0 = 0.2 * (olShadowTap(p) + olShadowTap(vec3(p.xy + vec2(r.x, 0.35 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.35 * r.x, r.y), p.z))
+        + olShadowTap(vec3(p.xy + vec2(-r.x, -0.35 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(0.35 * r.x, -r.y), p.z)));
     }
     if (viewDepth >= c0.z && viewDepth < c1.y) {
       vec3 p = (sunShadowMatrix[1] * vec4(wp + wn * (c1.w * uOmShadowBias.x * slope) + uSunDir * (c1.w * uOmShadowBias.y), 1.0)).xyz;
@@ -414,12 +418,14 @@ if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uO
 
 const LIT_DETAIL = /* glsl */ `
 diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y);
-#ifndef OM_MOBILE
 if (olRelief != 0.0) {
+#ifdef OM_MOBILE
+  float olNear = 1.0 - smoothstep(8.0, OL_NEAR_DETAIL * 0.7, vViewPosition.z);
+#else
   float olNear = 1.0 - smoothstep(12.0, 34.0, vViewPosition.z);
+#endif
   if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear * vOmScale);
 }
-#endif
 #include <lights_toon_fragment>
 `;
 

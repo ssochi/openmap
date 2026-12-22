@@ -38,7 +38,7 @@ export function detailRules(info, size, mobile) {
   if (mobile) {
     // On a phone a pixel is worth more metres: things leave when they are a few pixels tall.
     if (far < 1000) far = Math.min(far, Math.max(40, Math.min(220, size * 110)));
-    lod *= cat === 'tree' ? 0.4 : 0.32;
+    lod *= cat === 'tree' ? 0.42 : 0.5;
   }
   if (lod > 0 && lod < far) {
     lods.push(lod);

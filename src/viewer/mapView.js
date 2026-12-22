@@ -2,6 +2,7 @@
 import { Vector3 } from 'three';
 import { WorldMap } from '../world/WorldMap.js';
 import { MOBILE } from '../explore/perf.js';
+import { MOBILE_SHADOWS } from '../render/shadows.js';
 
 const maps = import.meta.glob('../../maps/*.js');
 
@@ -20,7 +21,7 @@ export async function showMap(ctx, name) {
   if (top) map.grass(false).environment({ fogNear: 1e5, fogFar: 2e5, shadowRange: map.size * 0.75 });
   if (params.has('shadow')) map.environment({ shadowRange: Number(params.get('shadow')) });
   if (ctx.mobile) { // as src/explore/main.js builds its 'mobile' level
-    map.environment({ shadowMapSize: 1024 });
+    map.environment({ shadowMapSize: MOBILE_SHADOWS.mapSize });
   }
   const t1 = performance.now();
   const world = map.build(scene);
