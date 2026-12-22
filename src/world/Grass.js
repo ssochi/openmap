@@ -180,7 +180,7 @@ omReadSward(iPos.xz);
     } else {
       h = max(h, 0.26 * fade) * 1.12;
       gHead = step(0.5, max(wide, step(0.99, t)));
-      float size = (0.042 + 0.03 * fract(rnd * 17.9)) * widen * fade * smoothstep(uGrassLight.z, uGrassLight.z + 3.0, dist + 3.0);
+      float size = (0.042 + 0.03 * fract(rnd * 17.9)) * widen * fade * smoothstep(uGrassLight.z, uGrassLight.z + 3.0, dist + 3.0) * mix(0.5, 1.0, smoothstep(2.0, 12.0, dist));
       lift = (max(t, 0.8) - 0.9) * 10.0 * size * 0.5;
       x = sign(position.x) * (wide > 0.5 ? size * 0.5 * wide : 0.0045 * widen);
       t = min(t, 0.9);
@@ -243,7 +243,7 @@ const GRASS_SHADE_VERT = /* glsl */ `
     albedo = mix(albedo, petal, gHead);
     own = gHead * 0.7;
   } else if (gKind == 3) {
-    albedo = uLitter * (0.7 + 0.75 * fract(iData.w * 31.7)) * mix(vec3(1.0), vec3(1.3, 0.85, 0.5), fract(iData.w * 5.3));
+    albedo = uLitter * (0.6 + 0.7 * fract(iData.w * 31.7)) * mix(vec3(1.0), vec3(1.25, 1.02, 0.55), fract(iData.w * 5.3));
     own = 0.3;
   }
   // At distance the blades take the terrain's own colour: no visible grass boundary.

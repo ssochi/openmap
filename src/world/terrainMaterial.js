@@ -29,7 +29,7 @@ export const DEFAULT_PALETTE = {
   forestFloor: '#6f937e', // multiplier for the ground under trees (white = no forest floor shade)
   straw: null, // ripe tall grass (default: from grassDry)
   lush: null, // grass in damp hollows and along water (default: from grassB)
-  litter: '#9a6b3c', // fallen leaves under trees
+  litter: '#8f6a42', // fallen leaves under trees
 };
 
 /** Uniforms shared by the terrain, the grass blades and anything that must match the ground. */
@@ -266,6 +266,13 @@ const TERRAIN_COLOR = /* glsl */ `
   // and the shade under standing grass.
   col *= 1.0 - 0.3 * smoothstep(24.0, 7.0, eye) * smoothstep(0.35, 1.1, omSward.x) * smoothstep(0.86, 0.94, wn.y) * (1.0 - omSward.z);
 
+  // Moss (stored as very lush and very short): soft cushions at rock feet and in the shade of trees.
+  float moss = smoothstep(0.9, 0.98, omSward.y) * smoothstep(0.62, 0.42, omSward.x);
+  if (moss > 0.0) {
+    float cushion = eye < 30.0 ? mix(0.5, omNoise(wp.xz * 5.3 + fine), smoothstep(30.0, 14.0, eye)) : 0.5;
+    col = mix(col, mix(vec3(0.085, 0.125, 0.03), vec3(0.2, 0.27, 0.07), cushion), moss * 0.92);
+  }
+
   // Fallen leaves under the trees: drifts of russet, single leaves up close.
   float litter = omSward.w * smoothstep(0.3, 0.6, gf.w * 0.7 + fine * 0.3);
   if (litter > 0.02) {
@@ -275,7 +282,7 @@ const TERRAIN_COLOR = /* glsl */ `
     lf = mat2(0.6, 0.8, -0.8, 0.6) * (lf + (vec2(lh, fract(lh * 7.7)) - 0.5) * 0.4);
     float leaf = step(fract(lh * 13.1), litter * 0.85) * (1.0 - smoothstep(0.24, 0.3, length(lf * vec2(1.0, 1.9)))) * (1.0 - smoothstep(14.0, 34.0, eye));
     col = mix(col, uLitter * 0.62, litter * 0.5);
-    col = mix(col, uLitter * (0.75 + 0.8 * fract(lh * 31.7)) * mix(vec3(1.0), vec3(1.25, 0.8, 0.5), fract(lh * 5.3)), leaf * 0.85);
+    col = mix(col, uLitter * (0.75 + 0.8 * fract(lh * 31.7)) * mix(vec3(1.0), vec3(1.25, 1.02, 0.55), fract(lh * 5.3)), leaf * 0.85);
   }
   // Bare earth where the turf is worn through, cracked where it lies dry.
   float bare = smoothstep(0.34, 0.6, omSward.z + (gf.w - 0.5) * 0.7 + (fine - 0.5) * 0.3) * step(0.04, omSward.z);

@@ -60,6 +60,8 @@ test('the sward: tall stands, short turf, lush banks, trodden path edges, litter
   assert.ok(mean(s.bare, (k) => f.path[k] < 2) > mean(s.bare, open) * 2);
   assert.ok(mean(s.litter, (k) => f.canopy[k] > 0.6) > 0.3);
   assert.equal(mean(s.litter, (k) => f.canopy[k] === 0), 0);
+  assert.ok(mean(s.moss, (k) => f.rock[k] < 1.2 && f.path[k] > 8 && f.slope[k] < 15) > 0.2, 'moss at the foot of rocks');
+  assert.ok(mean(s.moss, open) < 0.02 && mean(growSward(f, { moss: 0 }, 7).moss) === 0);
   // Cover only ever takes blades away.
   for (let i = 0; i < 500; i++) { const c = s.cover(-120 + i * 0.48, 40 - i * 0.3); assert.ok(c >= 0 && c <= 1); }
   // Deterministic, and another seed is another field.

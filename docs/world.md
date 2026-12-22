@@ -138,6 +138,36 @@ map.scatter(['tree.oak', { name: 'tree.birch', weight: 0.35 }], {
 
 `density` 等都是相对倍数；每个配方返回各类素材的放置数量（如 `{ trees, bushes, ferns, … }`）。区域用带 `noise` 的画刷（`{ x, z, radius, noise: { scale, amount, seed } }`）可以得到自然的林缘。
 
+### 一句话把整张图铺活：`map.dress`
+
+`dress` 先读地形事实（坡度、凹凸、离水 / 路 / 岩石 / 树的距离、树冠遮蔽），再按**群落**成组种植，而不是均匀撒点。
+放在脚本最后调用（路、水、树林、建筑都就位之后）：
+
+```js
+map.dress({
+  biome: 'auto',       // 'auto' | 'meadow' | 'forest' | 'alpine' | 'shore'
+  density: 1,          // 相对倍数
+  seed: 1,
+  area: null,          // 只处理这个区域（画刷；缺省全图）
+  keep: [{ x: 40, z: -10, radius: 14 }],   // 保持空旷的区域（营地、空地、取景处）
+  trees: 'auto',       // 'auto'：图上树太少才补树；false：不种树；true：总是种
+  max: 20000,          // 植物总数上限，超出时整张图一起变稀
+});                    // 返回 { trees, plants, communities: { edge: 组数, … } }
+```
+
+| 群落 | 出现在 | 内容 |
+| --- | --- | --- |
+| shade | 树冠下 | 落叶堆、枯枝、蘑菇、阔叶草、蕨、苔石 |
+| edge | 林缘 | 蕨、毛地黄、灌木、树苗 |
+| bank / reeds / lilies | 淡水岸、浅水 | 茂草、卵石、香蒲、睡莲 |
+| field / stand / turf | 开阔地 | 孤立灌木与草丛 / 高草丛 / 短草皮上的三叶草和碎石 |
+| drift | 开阔地 | 单一花种的花带，夹几株别的花；颜色与草里的花一致 |
+| rocks / heath | 岩脚、贫瘠的高处 | 碎石、蓟、蕨、石楠 |
+| wayside / dune | 路边 / 海边沙地 | 卵石、三叶草 / 漂流木、稀草 |
+
+路面、水面和 `keep` 内不会长东西；同一参数每次结果相同。已经用 `map.forest({ undergrowth: 0 })` 种好乔木再 `dress`，
+就不会和配方自带的林下植物重复。每种植物只用一个变体，一种植物通常只增加 1～3 次绘制。
+
 ## 草地
 
 草是围绕相机按区块流式生成的实例化草叶，带风浪动画，根部颜色与地面一致。
@@ -147,6 +177,35 @@ map.grass({ density: 20, height: 0.52, width: 0.062, distance: 110, tip: '#d3e37
             detail: { density: 46, width: 0.034, distance: 26 } });   // detail：相机附近的第二层细草（false 关闭）
 map.grass(false);    // 关闭草叶
 ```
+
+### 草被的斑块：`patches`
+
+草不是一块均匀的草坪。构建时由地形事实加多尺度噪声算出一张**草被图**（`map.sward()`，实现见 `src/world/ecology.js`），
+草叶和地面着色读同一张图，所以超出草叶绘制距离的远坡也能看到同样的斑块：
+
+- 高度：短草皮、及膝的草甸、齐腰的高草丛（带穗，随阵风起伏）；岩石高处稀薄，凹地和水边茂密，路边被踩矮；
+- 色调：麦秆黄 → 普通绿 → 深绿；
+- 裸土（近看有裂纹）、树下落叶、岩脚和树荫里的苔藓；
+- 草里的小花：每个花带一种颜色，外加零星几朵。附近用 `place` / `scatter` 放的花也会把颜色染进这张图。
+
+```js
+map.grass({ patches: {
+  scale: 1,       // 斑块大小的倍数
+  tall: 0.26,     // 高草丛占开阔地的比例
+  short: 0.3,     // 短草皮的比例
+  dry: 0.5,       // 0 全绿 .. 1 大片麦秆黄
+  bloom: 0.26,    // 草里有花的比例
+  bare: 0.5,      // 磨损处露出的裸土
+  moss: 1,        // 岩脚、树荫里的苔藓
+  flowers: ['#f7f3e2', '#f4cf45'],   // 花带颜色（缺省按种子挑选）
+} });
+map.grass({ patches: false });       // 恢复成一块均匀的草坪
+map.colors({ straw: '#c9b060', lush: '#4f8f3a', litter: '#8f6a42' });   // 对应的颜色；straw / lush 缺省由草色推出
+```
+
+这些都不增加草叶数量、绘制次数或着色器：穗、花、落叶都是同一批草叶在顶点着色器里换的形状。
+草叶的分段随距离减少（`segments` → `segmentsFar` → `segmentsEnd`，起点 `segmentsFarFrom` / `segmentsEndFrom`；设为 `null` 关闭），
+桌面端草地三角形因此减少约 40～60 %，外观不变。
 
 草长在 `terrain.grassAt(x, z) > 0` 的地方：`grass` 层为正、没有被泥土 / 沙 / 岩石 / 雪覆盖、坡度不太陡、且不在水里。
 

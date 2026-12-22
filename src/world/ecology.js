@@ -20,6 +20,7 @@ export const PATCH_DEFAULTS = Object.freeze({
   dry: 0.5, // 0 = everything green .. 1 = much straw
   bloom: 0.26, // share of the open ground with flowers in the grass
   bare: 0.5, // bare earth in worn places
+  moss: 1, // moss at the foot of rocks and under trees
   flowers: null, // colours of the drifts (default: a few picked by the seed)
 });
 
@@ -235,7 +236,7 @@ export function growSward(facts, options = {}, seed = 1) {
   const wide = wideNoise(noise, facts, 72 * s, 0), mid = wideNoise(noise, facts, 24 * s, 5), turf = wideNoise(noise, facts, 48 * s, 9);
   const moist = wideNoise(noise, facts, 150 * s, 13), fine = wideNoise(noise, facts, 7, 17), tiny = wideNoise(noise, facts, 3.4, 21, 1);
   const height = new Float32Array(n), tone = new Float32Array(n), bare = new Float32Array(n), litter = new Float32Array(n);
-  const tall = new Float32Array(n), short = new Float32Array(n), wet = new Float32Array(n), bloom = new Float32Array(n);
+  const tall = new Float32Array(n), short = new Float32Array(n), wet = new Float32Array(n), bloom = new Float32Array(n), mossy = new Float32Array(n);
   const kinds = new Uint8Array(n), open = new Float32Array(n);
   // Two stand fields: raw noise, then thresholds at the share of the open ground asked for.
   const a = new Float32Array(n), b = new Float32Array(n);
@@ -285,6 +286,13 @@ export function growSward(facts, options = {}, seed = 1) {
     const worn = tread * 0.62 + poor * 0.24 + S * 0.16 + fine[k] * 0.6 + tiny[k] * 0.4;
     bare[k] = clamp(smoothstep(0.42, 0.72, worn) * o.bare * 1.7) * (1 - damp) * (1 - T) * (1 - 0.8 * shade);
     litter[k] = shade * smoothstep(-0.25, 0.2, fine[k] + tiny[k] * 0.4);
+    // Moss: cushions at the foot of rocks and in the shade of trees, never on trodden or dry ground. Stored as
+    // "very lush and very short"; the terrain shader draws it from that.
+    const moss = clamp(o.moss * Math.max((1 - smoothstep(0.7, 2.6, facts.rock[k] + fine[k] * 2.4)) * smoothstep(-0.25, 0.1, tiny[k] + moist[k] * 0.5), shade * smoothstep(0.14, 0.3, mid[k] + tiny[k] * 0.3))
+      * (1 - poor * 0.8) * (1 - tread) * (sea > 8 ? 1 : 0));
+    h = lerp(h, 0.3, moss);
+    g = lerp(g, 1, clamp(moss * 1.2));
+    mossy[k] = moss;
     height[k] = clamp(h, 0.2, 2.4);
     tone[k] = clamp(g);
     tall[k] = T; short[k] = S; wet[k] = damp;
@@ -292,9 +300,9 @@ export function growSward(facts, options = {}, seed = 1) {
     bloom[k] = Math.max(o.bloom > 0 ? 0.07 : 0, smoothstep(tB - 0.02, tB + 0.16, best[k] + tiny[k] * 0.05)) * (1 - shade * 0.85) * (1 - tread * 0.8) * (1 - T * 0.8) * (1 - bare[k]) * (1 - smoothstep(22, 32, slope)) * (sea > 6 ? 1 : 0);
   }
   return {
-    res, size: facts.size, facts, height, tone, bare, litter, tall, short, wet, bloom, kinds, colors,
-    /** Share of the blades that stand: fewer on bare earth, under trees and on poor ground. */
-    cover: (x, z) => clamp(1 - facts.at(bare, x, z) * 0.95) * (1 - 0.3 * clamp(facts.at(litter, x, z))),
+    res, size: facts.size, facts, height, tone, bare, litter, tall, short, wet, moss: mossy, bloom, kinds, colors,
+    /** Share of the blades that stand: fewer on bare earth, moss, under trees and on poor ground. */
+    cover: (x, z) => clamp(1 - facts.at(bare, x, z) * 0.95) * (1 - 0.3 * clamp(facts.at(litter, x, z))) * (1 - 0.6 * clamp(facts.at(mossy, x, z))),
   };
 }
 
