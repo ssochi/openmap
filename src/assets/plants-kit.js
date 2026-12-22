@@ -247,52 +247,38 @@ export function pointAlong(pts, t) {
   return pts[pts.length - 1].clone();
 }
 
-/** Basal leaves fanned around the origin (cheap strap / lance leaves). */
-export function basalLeaves(rng, n, { length, width, rise = [0.5, 0.9], droop = 0.35, colors, steps = 2, fold = 0, up = 0.6 }) {
-  const out = [];
-  const a0 = rng() * TAU;
-  const ramp = colorRamp([[0, colors[0]], [1, colors[1]]]);
-  for (let i = 0; i < n; i++) {
-    const a = a0 + (i / n) * TAU + rng.range(-0.4, 0.4);
-    const dir = polar(a, rng.range(rise[0], rise[1]));
-    const L = length * rng.range(0.75, 1.15);
-    const pts = arc(v3(Math.cos(a) * 0.01, 0, Math.sin(a) * 0.01), dir, L, steps, { droop: droop / steps * 2 });
-    const W = width * rng.range(0.8, 1.2);
-    const tint = rng.range(-0.04, 0.04);
-    out.push(ribbon(pts, {
-      width: (t) => W * Math.sin(Math.PI * clamp(0.18 + t * 0.82)) ** 0.7 * (t >= 1 ? 0 : 1),
-      cols: fold ? 2 : 1,
-      fold,
-      color: (t) => tone(ramp(t), tint, 0, tint),
-    }));
-  }
-  return merge(out).setNormals([0, 1, 0], { blend: up });
-}
-
 // ---------------------------------------------------------------- stems, blades, broad leaves
 
-/** A stem that rises from `base`, bows sideways and arrives at `top` (3 points). */
-export function bowedStem(base, top, rng, bow = 0.12) {
-  const mid = base.clone().lerp(top, 0.55);
-  const side = v3(rng.range(-1, 1), 0, rng.range(-1, 1)).normalize().multiplyScalar(base.distanceTo(top) * bow * rng.range(0.4, 1));
-  return [base, mid.add(side), top];
-}
-
-/** Stem leaves: small ribbons sprouting from points along a stem path. */
-export function stemLeaves(rng, path, n, { length, width, colors, from = 0.2, to = 0.6 }) {
-  const ramp = colorRamp([[0, colors[0]], [1, colors[1]]]);
-  const out = [];
-  const a0 = rng() * TAU;
-  for (let i = 0; i < n; i++) {
-    const at = pointAlong(path, lerp(from, to, n === 1 ? 0.5 : i / (n - 1)) + rng.range(-0.05, 0.05));
-    const a = a0 + i * 2.4 + rng.range(-0.4, 0.4);
-    const L = length * rng.range(0.8, 1.2);
-    const pts = arc(at, polar(a, rng.range(0.5, 0.9)), L, 2, { droop: 0.5 });
-    out.push(ribbon(pts, { width: (t) => (t >= 0.999 ? 0 : width * Math.sin(Math.PI * (0.2 + t * 0.7))), color: (t) => ramp(t) }));
+/**
+ * A fern frond along a spine: a bare stalk, then pairs of tapering leaflets (one triangle each) that
+ * shorten towards the tip, sweep forwards and droop a little. color(u, tip): u along the frond, tip 0 | 1.
+ */
+export function frond(spine, { pairs, width, side, color, sag = 0.12, bare = 0.16 }) {
+  const m = new PolyMesh();
+  const n = spine.length - 1;
+  const at = (u) => { const f = clamp(u) * n, i = Math.min(n - 1, Math.floor(f)); return spine[i].clone().lerp(spine[i + 1], f - i); };
+  const vert = (p, c) => { const v = new Vert(p); v.col = toColor(c).clone(); return v; };
+  const rib = Array.from({ length: pairs + 1 }, (_, i) => vert(at(lerp(bare, 0.93, i / pairs)), color(lerp(bare, 0.93, i / pairs), 0)));
+  const across = (p, u, s, w) => {
+    const T = at(u + 0.05).sub(at(u - 0.05)).normalize();
+    const S = side.clone().addScaledVector(T, -side.dot(T)).normalize();
+    return p.addScaledVector(S, s * w).addScaledVector(T, w * 0.42).add(v3(0, -w * sag, 0));
+  };
+  for (let i = 0; i < pairs; i++) {
+    const u = lerp(bare, 0.93, (i + 0.5) / pairs), k = (i + 0.5) / pairs;
+    const w = width * Math.min(1, 0.55 + k * 2.2) * (1 - k ** 2.2 * 0.86);
+    for (const s of [1, -1]) {
+      const tip = vert(across(at(u), u, s, w), color(u, 1));
+      m.addFace(s > 0 ? [rib[i], tip, rib[i + 1]] : [rib[i], rib[i + 1], tip], { smooth: true });
+    }
   }
-  return merge(out).setNormals([0, 1, 0], { blend: 0.6 });
+  // Tip leaflet and stalk.
+  const S = side.clone().multiplyScalar(width * 0.09);
+  m.addFace([vert(at(0.93).sub(S), color(0.93, 0)), vert(at(0.93).add(S), color(0.93, 0)), vert(at(1), color(1, 1))], { smooth: true });
+  const f0 = vert(spine[0].clone(), color(0, 0)), f1 = vert(at(bare).add(S), color(bare, 0));
+  m.addFace([f0, f1, rib[0]], { smooth: true });
+  return m;
 }
-
 /** A grass blade: rises along dir, then arches over (the bend grows towards the tip). */
 export function blade(rng, a, { length, lean, width, bend, steps = 3, ramp, side = null, r0 = 0.02, tipWidth = 0 }) {
   const dir = v3(Math.cos(a) * Math.sin(lean), Math.cos(lean), Math.sin(a) * Math.sin(lean));
