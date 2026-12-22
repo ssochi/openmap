@@ -299,6 +299,10 @@ export const DRS_DEFAULTS = Object.freeze({
   trial: 4000, // ms after a step up in which an overload means that the step failed
   retry: 60000, // ms before a value that failed is tried again, doubling up to retryMax
   retryMax: 600000,
+  probe: 1500, // ms of frames compared before and after a step that finds out whether a knob helps the CPU
+  settle: 150, // ms after such a step that are left out (new buffers, shadow maps)
+  gain: 0.05, // share of the CPU time that a knob has to bring between its value and its floor
+  changed: 0.06, // a CPU time this far from the one at the verdict: another load, so the verdict may be wrong
 });
 
 /**
@@ -308,7 +312,10 @@ export const DRS_DEFAULTS = Object.freeze({
  *
  * Down: an overloaded GPU lowers the render scale to its floor first, then the geometry detail. When only the
  * CPU is over the budget fewer pixels should not help: the detail goes first, then the scale once as a test
- * (drivers can hide GPU work in CPU time). A knob that brought nothing at its floor is put back.
+ * (drivers can hide GPU work in CPU time). A knob at its floor with the CPU still over the budget is put back in
+ * one step: when that costs no CPU time the knob is useless and stays there. Only the frames around that one step
+ * are compared, so a load that rises or falls meanwhile is not taken for the effect of the knob. A verdict lasts
+ * a minute, then two, four ... ten; "useless" ends early when the CPU has room again or its load has changed.
  * Up: detail back first, then the scale (up to `max`), as long as the next step is expected to fit. Fences tell
  * the GPU time only to within a refresh, so some steps up are tries; one that fails is taken back exactly and
  * its value is left alone for a minute, then two, four ... ten. That is what makes the controller settle.
@@ -332,8 +339,9 @@ export class DrsController {
     this._lastCpu = 0;
     this._trial = null; // the last step up: { t, scale, detail } before it
     this._failed = { scale: [], detail: [] }; // values that did not work: { value, t, until, wait }
-    this._cpuFrom = { scale: null, detail: null }; // { cpu, value } before a knob was lowered for the CPU's sake
-    this._useless = { scale: false, detail: false }; // it did not make the CPU faster
+    this._cpuFrom = null; // scale before it was lowered for the CPU's sake
+    this._verdict = { scale: null, detail: null }; // does it help the CPU? { helps, cpu, t, until, wait }
+    this._probe = null; // step being judged: { t, knob, value (before it), cpu (before it) }
   }
 
   /** Ignore everything until t + ms (loading hitches, teleports, resizes). */
@@ -341,12 +349,12 @@ export class DrsController {
     this._holdUntil = Math.max(this._holdUntil, t + ms);
   }
 
-  /** Another view or window size: what failed before may work now. */
+  /** Another view or window size: what failed before may work now. (_cpuFrom stays: the scale is still down.) */
   forget() {
     this._failed.scale.length = this._failed.detail.length = 0;
     this._trial = null;
-    this._cpuFrom.scale = this._cpuFrom.detail = null;
-    this._useless.scale = this._useless.detail = false;
+    this._probe = null;
+    this._verdict.scale = this._verdict.detail = null;
   }
 
   /** One rendered frame at time t (ms): cpu = JS ms of the frame, missed = it came later than the paced interval. */
@@ -369,6 +377,7 @@ export class DrsController {
     this._lastChange = t;
     this._frames.clear();
     this._gpu.clear();
+    this._cpuFrom = null;
     this.forget();
   }
 
@@ -390,6 +399,14 @@ export class DrsController {
     return s;
   }
 
+  /** Typical CPU ms of the frames since `from`: the mean without the slowest tenth (hitches). */
+  _cpu(from) {
+    const cost = this._frames.sorted(from, 'a', this._tmp), n = Math.ceil(cost.length * 0.9);
+    let sum = 0;
+    for (let i = 0; i < n; i++) sum += cost[i];
+    return sum / n;
+  }
+
   /** Decide (at most every evalEvery ms). Returns { scale, detail, reason } after a change, else null. */
   update(t) {
     const o = this.o;
@@ -397,6 +414,10 @@ export class DrsController {
     this._lastEval = t;
     if (t < this._holdUntil || this._start === null) return null;
     const since = Math.max(this._lastChange, this._holdUntil, this._start);
+    if (this._probe) {
+      if (this._probe.t > this._holdUntil) return this._judge(t);
+      this._probe = null; // interrupted
+    }
     const trial = this._trial && t - this._trial.t < o.trial ? this._trial : null;
 
     // Overload: step down.
@@ -404,11 +425,14 @@ export class DrsController {
     const enough = s.n >= 3 || (s.n >= 1 && t - since >= o.downWindow);
     if (enough && this._over(s)) {
       // A step up that did not work is taken back after one window; every other change waits minGap.
-      return t - this._lastChange >= (trial ? o.downWindow : o.minGap) ? this._down(t, s, trial) : null;
+      return t - this._lastChange >= (trial ? o.downWindow : o.minGap) ? this._down(t, s, trial, since) : null;
     }
     if (t - since < Math.max(o.upWindow, o.minGap)) return null;
-    this._cpuFrom.scale = this._cpuFrom.detail = null;
-    return this._up(t, this.stats(Math.max(since, t - o.upWindow)));
+    const long = this.stats(Math.max(since, t - o.upWindow));
+    for (const knob of ['detail', 'scale']) {
+      if (long.cpu < o.budget * 0.9 && this._verdict[knob]?.helps === false) this._verdict[knob] = null;
+    }
+    return this._up(t, long);
   }
 
   /** Overloaded? A fence that may have finished in time counts only when a frame was late as well. */
@@ -417,7 +441,7 @@ export class DrsController {
     return s.cpu > budget || s.gpuLeast > budget || (s.gpu > budget && s.misses > 0) || s.misses >= missLimit;
   }
 
-  _down(t, s, trial) {
+  _down(t, s, trial, since) {
     const o = this.o, { scale, detail } = this;
     const severe = Math.max(s.cpu, Number.isFinite(s.gpuLeast) ? s.gpuLeast : 0) > o.severe || s.misses >= o.missLimit * 2;
     let reason = severe ? 'down-severe' : 'down';
@@ -425,11 +449,12 @@ export class DrsController {
       this.scale = trial.scale;
       this.detail = trial.detail;
       reason = 'back';
-    } else if (s.cpu > o.budget && s.gpuLeast < o.idle) {
-      this._cpuDown(s, severe);
+    } else if (s.cpu > o.budget && (s.gpuLeast < o.idle || s.gpu < o.room)) {
+      this._cpuDown(t, severe, since);
       reason = 'cpu';
     } else if (scale > o.min + 1e-6) this.scale = r2(Math.max(o.min, scale - (severe ? o.bigStep : o.step)));
     else this.detail = r2(Math.max(o.detailMin, detail - (severe ? 2 : 1) * o.detailStep));
+    if (this._probe) return this._changed(t, reason); // no failure yet, only a question
     if (this.scale === scale && this.detail === detail) return null;
     if (this.scale < scale) this._fail(t, 'scale', scale, !!trial);
     if (this.detail < detail) this._fail(t, 'detail', detail, !!trial);
@@ -438,21 +463,52 @@ export class DrsController {
   }
 
   /** The CPU is over the budget and the GPU, as far as is known, is not. */
-  _cpuDown(s, severe) {
-    const o = this.o;
+  _cpuDown(t, severe, since) {
+    const o = this.o, cpu = this._cpu(Math.max(since, t - o.upWindow));
     for (const knob of ['detail', 'scale']) {
-      if (this._useless[knob]) continue;
-      const value = this[knob], floor = knob === 'detail' ? o.detailMin : o.min, from = this._cpuFrom[knob];
+      const value = this[knob], floor = knob === 'detail' ? o.detailMin : o.min, v = this._verdict[knob];
+      const from = knob === 'detail' ? 1 : this._cpuFrom;
+      const open = !v || t >= v.until || (!v.helps && t - v.t >= v.wait / 4 && Math.abs(cpu / v.cpu - 1) > o.changed);
       if (value > floor + 1e-6) {
-        this._cpuFrom[knob] = from || { cpu: s.cpu, value };
-        this[knob] = knob === 'scale' ? floor : r2(Math.max(floor, value - (severe ? 2 : 1) * o.detailStep));
+        if (v && !v.helps && !open) continue;
+        if (knob === 'scale') this._cpuFrom = value;
+        if (knob === 'detail' && (!v || v.helps)) this[knob] = r2(Math.max(floor, value - (severe ? 2 : 1) * o.detailStep));
+        else this._try(t, knob, floor);
         return;
       }
-      if (from && s.cpu > from.cpu * 0.95) {
-        this._useless[knob] = true;
-        this[knob] = from.value;
+      if (open && from !== null) {
+        this._try(t, knob, from);
+        return;
       }
     }
+  }
+
+  /** Move a knob to see what that does to the CPU time. */
+  _try(t, knob, value) {
+    this._probe = { t, knob, value: this[knob], cpu: this._cpu(Math.max(this._lastChange, this._holdUntil, t - this.o.probe)) };
+    this[knob] = value;
+  }
+
+  /** The end of a probe: compare the CPU time right before and right after the step. */
+  _judge(t) {
+    const o = this.o, { t: at, knob, value, cpu } = this._probe;
+    if (t - at < o.settle + o.probe) return null;
+    const now = this._cpu(at + o.settle), lowered = this[knob] < value;
+    this._probe = null;
+    if (!Number.isFinite(now)) return null;
+    const helps = (lowered ? cpu - now : now - cpu) > o.gain * Math.max(cpu, now);
+    if (lowered && !helps) {
+      // A rising load can hide the effect on the way down, but not on the way back: judged after that step.
+      this._try(t, knob, value);
+      return this._changed(t, 'probe');
+    }
+    const old = this._verdict[knob];
+    const wait = old && old.helps === helps && t - old.t < old.wait * 2 ? Math.min(o.retryMax, old.wait * 2) : o.retry;
+    this._verdict[knob] = { helps, cpu: now, t, until: t + wait, wait };
+    if (lowered) this._fail(t, knob, value, false);
+    if (lowered || !helps) return null;
+    this[knob] = value;
+    return this._changed(t, 'cpu');
   }
 
   /** Remember a value that was too much. Outside a trial (another view, a walk) only when it happens again soon. */
@@ -495,6 +551,7 @@ export class DrsController {
       this.scale = scale;
     } else return null;
     this._trial = before;
+    if (this.scale > before.scale) this._cpuFrom = null;
     return this._changed(t, 'up');
   }
 
