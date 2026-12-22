@@ -279,9 +279,9 @@ export function potted(k, p, kind = 'pot', s = 1) {
 
 /**
  * Creeper on a wall frame: a trunk at (u, v0), pads of leaves that climb to v1 and reach `wide` to both sides. All levels
- * sample the same pads, leaves lie over each other like scales and cover them. avoid: [[u0, u1, v0, v1]] stays free.
+ * sample the same pads, leaves lie over each other like scales and cover them. avoid: [[u0, u1, v0, v1]] stays free; thick: > 1 packs the leaves closer.
  */
-export function vine(k, at, u, v0, v1, wide, { colors = LEAVES, bloom = null, avoid = [], size = 0.3 } = {}) {
+export function vine(k, at, u, v0, v1, wide, { colors = LEAVES, bloom = null, avoid = [], size = 0.3, thick = 1 } = {}) {
   const L = k.level, h = v1 - v0, seed = u * 3.7 + v1 * 2.1 + wide * 5.3, side = Math.sin(seed) > 0 ? 1 : -1, hash = (i, j) => { const q = Math.sin(i * 127.1 + j * 311.7 + seed * 74.7) * 43758.5453; return q - Math.floor(q); };
   const pads = [[0.05, 0.02, 0.3, 0.09], [-0.1, 0.2, 0.26, 0.15], [0.12, 0.38, 0.36, 0.14], [-0.3, 0.55, 0.5, 0.13], [0.5, 0.6, 0.42, 0.11], [0.05, 0.75, 0.55, 0.14], [-0.68, 0.7, 0.4, 0.1], [0.62, 0.83, 0.34, 0.09], [-0.22, 0.92, 0.36, 0.1]].map(([a, b, r, q]) => [u + side * a * wide, v0 + b * h, r * wide, Math.max(q * h, 0.3)]);
   const field = (x, y) => { // > 0 inside; the rim is ragged
@@ -296,13 +296,13 @@ export function vine(k, at, u, v0, v1, wide, { colors = LEAVES, bloom = null, av
     for (let j = 0; j + 1 < n; j++) { const p = row[j], q = row[j + 1], c = (y) => mul(mix(colors[0], colors[1], 0.35), lerp(0.72, 1.02, (y - v0) / h)); if (p && q) k.face(BUSH, [at(p[0], p[2], 0.08), at(p[1], p[2], 0.08), at(q[1], q[2], 0.08), at(q[0], q[2], 0.08)], [c(p[2]), c(p[2]), c(q[2]), c(q[2])]); }
     return;
   }
-  const g = size * (L ? 1.85 : 1.15), rows = Math.ceil(h * 1.06 / (g * 0.8)), cols = Math.ceil((wide * 2.3) / g), deep = mix(colors[0], '#2f6a3c', 0.5);
+  const g = size * (L ? 1.85 : 1.15), rows = Math.ceil(h * 1.06 / (g * 0.8 / thick)), cols = Math.ceil((wide * 2.3) / g), deep = mix(colors[0], '#2f6a3c', 0.5);
   // What lies under the leaves: dark cells of the same field.
   if (L < 2) { const c = g * 1.5; for (let j = 0; j * c < h; j++) for (let i = -Math.ceil(wide * 1.2 / c); i * c < wide * 1.2; i++) { const x = u + i * c, y = v0 + j * c, P = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => [x + a * c, y + b * c]); if (P.every(([a, b]) => field(a, b) > (L ? 0.22 : 0.34))) k.face(BUSH, P.map(([a, b]) => at(a, b, 0.03)), mul(deep, 0.92)); } }
   for (let j = 0; j < rows; j++) for (let i = 0; i <= cols; i++) { // from the foot up: upper leaves over lower ones
-    const x = u - wide * 1.15 + (i + (j % 2) * 0.5 + (hash(i, j) - 0.5) * 0.5) * g, y = v0 + (j + 0.35 + (hash(j, i + 9) - 0.5) * 0.4) * g * 0.8, f = field(x, y);
+    const x = u - wide * 1.15 + (i + (j % 2) * 0.5 + (hash(i, j) - 0.5) * 0.5) * g, y = v0 + (j + 0.35 + (hash(j, i + 9) - 0.5) * 0.4) * g * 0.8 / thick, f = field(x, y);
     if (f < 0) continue;
-    const r1 = hash(i + 3, j + 5), r2 = hash(i + 11, j + 2), rim = smoothstep(0, 0.45, f), z = g * lerp(0.62, 0.86, r1) * (L ? 1.12 : 1), lean = (r2 - 0.5) * 1.0 - (x - u) / wide * 0.3, X = Math.cos(lean), Y = Math.sin(lean), o = 0.05 + rim * 0.09 + r1 * 0.03;
+    const r1 = hash(i + 3, j + 5), r2 = hash(i + 11, j + 2), rim = smoothstep(0, 0.45, f), z = g * lerp(0.62, 0.86, r1) * (L ? 1.12 : 1.2), lean = (r2 - 0.5) * 1.0 - (x - u) / wide * 0.3, X = Math.cos(lean), Y = Math.sin(lean), o = 0.05 + rim * 0.09 + r1 * 0.03;
     const c = mul(mix(colors[r2 < 0.55 ? 0 : r2 < 0.85 ? 1 : 2], '#d3e27c', 0.16 * (y - v0) / h * r1), lerp(0.84, 1.08, r1) * lerp(0.84, 1.06, (y - v0) / h)), n = dir((r2 - 0.5) * 0.7, 0.35 + (r1 - 0.5) * 0.4, 1);
     const P = (a, b, e) => at(x + (a * X - b * Y) * z, y + (a * Y + b * X) * z, o + e * z);
     const pts = L ? [[0, 0.62, -0.05, 0.8], [-0.72, 0.1, 0.05, 1], [0, -0.9, 0.24, 1.16], [0.72, 0.1, 0.05, 1]] : [[0, 0.4, -0.02, 0.74], [-0.62, 0.42, 0, 0.94], [-0.6, -0.12, 0.08, 1.02], [0, -0.86, 0.26, 1.2], [0.6, -0.12, 0.08, 1.02], [0.62, 0.42, 0, 0.94]];

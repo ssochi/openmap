@@ -644,7 +644,7 @@ function oldHouse(k, params) {
   }
   if (!stepped && L < 2) for (const at of [W.left, W.right]) window_(k, at, z * 0.225 * (at === W.left ? 1 : -1), gw.v, gw.w, gw.h, { frame: p.accent, sill: '#c9a878', set: 0.12, wall: p.wall, inside: p.floors > 1 ? 'half' : 'curtain' });
   if (stepped && L < 2) for (const at of [W.left, W.right]) for (const q of sw) window_(k, at, q.u, q.v, q.w, q.h, { frame: '#7d4a36', bars: [1, 1], inside: '', sill: '#8f9c9c', hood: '#8f9c9c', set: 0.14, wall: p.wall });
-  if (stepped) vine(k, W.left, z - 1.5, 0.2, top * 0.72, 1.55, { size: 0.36, avoid: [[z * 0.45 - 0.55, z * 0.45 + 0.55, top - 1.5, top - 0.2]] });
+  if (stepped) vine(k, W.left, z - 1.5, 0.2, top * 0.72, 1.4, { size: 0.36, thick: k.level ? 1 : 1.55, avoid: [[z * 0.45 - 0.55, z * 0.45 + 0.55, top - 1.5, top - 0.2]] });
   // Front: posts, doors, windows.
   if (L < 2) for (let i = 0; i <= n; i++) k.beam(WOOD, F(lerp(-e + 0.12, e - 0.12, i / n), 0.02, 0.07), F(lerp(-e + 0.12, e - 0.12, i / n), top, 0.07), 0.22, 0.18, { colors: c, end: null, up: [0, 0, 1], back: false });
   if (L < 2) for (let f = 1; f <= p.floors; f++) k.beam(WOOD, F(-e, G + (f - 1) * U - 0.12, 0.09), F(e, G + (f - 1) * U - 0.12, 0.09), 0.26, 0.18, { colors: c, end: null, up: [0, 0, 1], back: false });
@@ -676,6 +676,11 @@ function oldBack(k, S, W) {
   vine(k, W.back, -p.w / 2 + 0.9, 0.2, top * 0.95, 1.3, { bloom: '#f3b6c6', avoid: Array.from({ length: p.floors }, (_, f) => [-p.w * 0.25 - 0.75, -p.w * 0.25 + 0.75, (f ? G + (f - 1) * U : 0) + 0.9, (f ? G + (f - 1) * U : 0) + 2.3]) });
   if (L > 1) return;
   if (!L) { vent(k, W.back, 0, 2.35, 0.5, 0.36, '#b9a58a'); pipe(k, W.back, p.w / 2 - 0.35, 0.1, top - 0.1, { r: 0.055, color: '#9aa7a6' }); }
+  // The frame shows on the back too, so that no field of plaster is wider than a room.
+  const post = mul(p.timber, 1.1), more = p.floors > 1 && !L, beam = (a, b, c, d) => panel(k, WOOD, W.back, a, b, c, d, 0, 0.07, post, L ? 'f' : more ? 'fulr' : 'flr', more ? 0.025 : 0);
+  for (const u of [-p.w * 0.36, p.w * 0.03 + 0.45, p.w * 0.36 + 0.1]) beam(u - 0.1, u + 0.1, 0.74, top - 0.05);
+  if (p.floors > 1) beam(-p.w / 2 + 0.05, p.w / 2 - 0.05, G - 0.12, G + 0.1);
+  if (p.gable === 'stepped' && !L) bricks(k, side, 0.9, 1.75, 1.5, 0.95, mix(p.wall, '#ffcf86', 0.2), p.w + 0.9);
   // Stacked logs against the gable.
   const u0 = -h + 0.57, n = 6, r = 0.145;
   if (L) panel(k, WOOD, side, u0 - r, u0 + n * r * 2, 0, 0.8, 0.05, 0.55, '#a07650', 'fulr');
@@ -707,7 +712,7 @@ function steppedGables(k, p, { e, z, ridge, rise, over, white }) {
     for (const q of [-1, 1]) k.sheet(CLAY, 3, 1, (u, t) => { const w = u * 2 - 1; return { p: [x + q * lerp(0.4, 0.04, t), y1 + lerp(0.03, 0.24, t) + tip * Math.abs(w) ** 3, m + w * l], c: mix(c[0], c[1], lerp(0.75, 0.25, t)) }; }, { flip: q > 0, smooth: true });
     k.sheet(CLAY, 1, 3, (u, t) => { const w = 1 - t * 2; return { p: [x + (u * 2 - 1) * 0.4, y1 + 0.02 + tip * Math.abs(w) ** 3, m + w * l], c: mul(c[0], 0.85) }; }, { flip: true });
     for (const q of [-1, 1]) { const f = [[x - 0.4, y1 + 0.03 + tip, m + q * l], [x + 0.4, y1 + 0.03 + tip, m + q * l], [x, y1 + 0.27 + tip, m + q * l]]; k.face(CLAY, q > 0 ? f : f.reverse(), mul(c[1], 0.82)); }
-    for (let i = 0, n = Math.round(l * 2 / 1.05); i <= n; i++) for (const q of [-1, 1]) { const w = (i / n) * 1.84 - 0.92, y = y1 + tip * Math.abs(w) ** 3; k.rod(CLAY, [[x + q * 0.41, y + 0.045, m + w * l], [x + q * 0.05, y + 0.25, m + w * l]], 0.056, 0.056, { sides: 4, colors: c, caps: [true, false], end: mul(p.roofTiles[1], 1.15) }); }
+    for (let i = 0, n = Math.round(l * 2 / 1.4); i <= n; i++) for (const q of [-1, 1]) { const w = (i / n) * 1.84 - 0.92, y = y1 + tip * Math.abs(w) ** 3; k.rod(CLAY, [[x + q * 0.41, y + 0.045, m + w * l], [x + q * 0.05, y + 0.25, m + w * l]], 0.056, 0.056, { sides: 4, colors: c, caps: [true, false], end: mul(p.roofTiles[1], 1.15) }); }
     k.rod(CLAY, [[-1.05, 0.17], [-0.94, 0.05], [-0.78, 0.01], [0.78, 0.01], [0.94, 0.05], [1.05, 0.17]].map(([w, y]) => [x, y1 + 0.27 + y, m + w * l]), 0.085, 0.085, { sides: 5, colors: c, end: mul(p.roofTiles[1], 1.1) });
   }
 }
