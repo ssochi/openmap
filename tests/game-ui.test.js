@@ -579,7 +579,7 @@ test('battle: a whole fight by keys, events shown, numbers of the rules on the b
     const can = legal(state), w = s.watch(s.ui.battle.choose(state, can));
     if (turn === 0) {
       const d = can.moves[1].damage;
-      assert.ok(s.all('.moves')[0].children[1].textContent.includes(range(d)));
+      assert.ok(s.all('.b-mv')[1].textContent.includes(range(d)));
       await s.press('KeyZ');
     }
     await s.press(state.needReplace ? `Digit${can.switches[0] + 1}` : can.moves[1].ok ? 'Digit2' : 'Digit1');
@@ -596,7 +596,7 @@ test('battle: a whole fight by keys, events shown, numbers of the rules on the b
   assert.ok(r.done);
   s.ui.battle.close();
   await s.run(3);
-  assert.equal(s.one('.bt'), null);
+  assert.equal(s.one('.b-root'), null);
 });
 
 test('battle: buttons that cannot be used say why; leaving asks once more; a talisman changes what is possible', async () => {
@@ -638,7 +638,7 @@ test('battle: the screen says what the other one is up to, how much it hurts, an
   state.foe.team.push(createYao('dingdang', 8));
   s.ui.battle.sync(state);
   s.ui.battle.show({ type: 'switch', side: 'foe', index: 1 });
-  assert.ok(s.one('.habit').hidden, 'the habit of the one who left');
+  assert.ok(s.one('.b-habit').hidden, 'the habit of the one who left');
 });
 
 test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {
@@ -675,7 +675,7 @@ test('drawing: left alone, by key, by hand, and without the gesture', async () =
     const hit = (1 - RING.from) / (RING.to - RING.from) * RING.seconds;
     if (how === 'key') { await s.press('Space'); await s.run(1.1 + hit - 0.1); await s.press('Space'); await s.run(1); assert.ok(w.done && w.value.grade !== 'ok', w.value?.grade); }
     if (how === 'hand') {
-      const el = s.one('.trace'), p = strokePath(0);
+      const el = s.one('.t-root'), p = strokePath(0);
       el.fire('pointerdown', { clientX: p[0], clientY: p[1] });
       for (let i = 0; i < p.length; i += 6) el.fire('pointermove', { clientX: p[i], clientY: p[i + 1] });
       el.fire('pointermove', { clientX: p.at(-2), clientY: p.at(-1) }); el.fire('pointerup');
@@ -684,7 +684,7 @@ test('drawing: left alone, by key, by hand, and without the gesture', async () =
       await s.run(0.8);
       assert.deepEqual(w.value, { grade: 'perfect' });
     }
-    assert.equal(s.one('.trace'), null);
+    assert.equal(s.one('.t-root'), null);
   }
 });
 
@@ -696,6 +696,9 @@ test('result: a new companion, a seal, a flight', async () => {
   assert.match(s.text(), /立约成了/);
   await s.press('Space');
   assert.ok(!w.done && /行山证/.test(s.text()));
+  await s.press('Space');
+  assert.ok(!w.done, 'the seal comes down first');
+  await s.run(1);
   await s.press('Space');
   assert.ok(w.done);
 });
