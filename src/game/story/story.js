@@ -111,6 +111,7 @@ export class Story {
       if (s.id === id) { state.pos = [...from.pos]; state.hour = s.hour; }
     }
     for (const who of Object.keys(PEOPLE)) if (STEP[id].index >= (who === 'gaoliang' || who === 'tiansui' ? STEP.hall.index : STEP.radio.index)) flags[`met_${who}`] = true;
+    if (STEP[id].index >= STEP.radio.index) flags.at_town = true;
     state.party = id === 'start' ? [] : party.map(([kind, level]) => this.make(kind, level));
     for (const y of state.party) state.seen[y.id] = state.caught[y.id] = true;
     state.loadout = state.talismans.slice(0, 3);
@@ -132,7 +133,9 @@ export class Story {
     game.input.setPrompt(null);
     game.audio.hum(0);
     game.ui.unanchor('hum');
+    game.ui.unanchor('tune');
     game.rig.release?.(0);
+    this.facing = null;
     this.quiet(true);
   }
 
@@ -190,9 +193,11 @@ export class Story {
     }
   }
 
-  /** The step is done. */
-  next(id) {
+  /** The step is done; `note`: what the master writes about it. */
+  next(id, note = null) {
     this.state.step = id;
+    this.notes.length = 0; // what was not read by now is stale
+    if (note) this.note(note);
     this.roles.clear();
     this.aim(null);
     this.game.wild.enabled = this.index > STEP.firstPact.index;
@@ -232,7 +237,7 @@ export class Story {
     game.input.setPrompt(null);
     game.ui.unanchor('near');
     game.player.stop?.();
-    this.framed = null;
+    this.framed = this.facing = null;
     try { return await fn(); } finally { if (epoch === this.epoch) this.unlock(); }
   }
   unlock() {
@@ -241,7 +246,7 @@ export class Story {
     this.framed = null;
     this.folk.release();
     if (['phone', 'think', 'talk'].includes(game.player.actor.anim)) this.hero('idle');
-    game.rig.release?.(0.8);
+    game.rig.release?.(0.8, this.facing === null ? {} : { yaw: this.facing }); // on he goes, the way he looks
     game.setMode('field');
   }
 
@@ -278,7 +283,7 @@ export class Story {
 
   near(p, r) { const { player } = this.game; return hypot(p.x - player.x, p.z - player.z) < r; }
   hero(anim, duration) { this.game.player.actor.play(anim, duration ? { duration } : undefined); }
-  face(x, z) { const { player } = this.game; if (player.face) player.face(x, z); else player.actor.faceTo(x, z); }
+  face(x, z) { const { player } = this.game; this.facing = atan2(x - player.x, z - player.z); if (player.face) player.face(x, z); else player.actor.faceTo(x, z); }
 
   /** How much of the way from a to b is free, 0..1. */
   open(ax, ay, az, bx, by, bz) { return this.game.ground.sight?.(ax, ay, az, bx, by, bz) ?? 1; }
@@ -286,7 +291,8 @@ export class Story {
   /** Over the shoulder of the hero to somebody. */
   frame(actor, seconds = 0.6) {
     const { game } = this, { player: p, rig } = game, dx = actor.x - p.x, dz = actor.z - p.z, d = hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, tall = actor.def.height * actor.scale;
-    const back = rig.portrait ? 2.7 : 1.75, wide = rig.portrait ? 0.9 : 1.35, at = [p.x + dx * 0.72, (p.y + 1.2) * 0.3 + (actor.y + tall * 0.68) * 0.7, p.z + dz * 0.72];
+    const near = tall < 1 ? 2 : 2.4, back = (rig.portrait ? 2.7 : 1.75) - max(0, d - near), wide = rig.portrait ? 0.9 : 1.35; // whoever is far off is looked at from nearer
+    const at = [p.x + dx * 0.72, (p.y + 1.2) * 0.3 + (actor.y + tall * 0.68) * 0.7, p.z + dz * 0.72];
     let best = 0, from = null;
     for (const side of [1, -1]) {
       const x = p.x - ux * back - uz * wide * side, z = p.z - uz * back + ux * wide * side, y = max(p.y + 1.85, game.ground.heightAt(x, z) + 0.7);
@@ -336,6 +342,8 @@ export class Story {
     return a;
   }
   drop(a) { const i = this.extras.indexOf(a); if (i >= 0) this.extras.splice(i, 1); this.folk.stop(a); this.game.actors.remove(a); }
+  /** Grows small and is gone. */
+  async vanish(a) { for (let k = 0.9; k > 0; k -= 0.1) { a.fade = k; await this.wait(0.04); } this.drop(a); }
   revive(a) { a.visible = true; a.fade = 1; a.mood = 'calm'; a.play('idle'); }
 
   make(id, level) { return rules.createYao(id, level, { uid: `${id}-${level}-${Math.floor((this.game.time ?? 0) * 10).toString(36)}-${(this.made = (this.made ?? 0) + 1)}` }); }
@@ -354,6 +362,10 @@ export class Story {
   }
   showDeal() { this.deal.variant = this.flags.deal ?? null; this.deal.visible = DEALS.includes(this.flags.deal); }
 
+  /** An evening like this is worth a level or two: whoever is nearly old enough for the next form gets there. */
+  ripen(id, least) {
+    for (const y of this.party) for (const e = YAO[y.id].evolve; y.id === id && e && y.level >= least && y.level < e.level;) { y.xp = max(y.xp, team.need(y.level)); team.gainXp([y], [y]); }
+  }
   /** Who is old enough to grow up now. */
   ripe() { return this.party.find((y) => team.canEvolve(y, this.flags)) ?? null; }
   /** The little scene of growing up -> false when nobody is ready. */
@@ -378,6 +390,7 @@ export class Story {
     if (!grown) grown = this.extra(yao.id, spot.x, spot.z, { yaw: spot.yaw });
     grown.x = spot.x; grown.z = spot.z; grown.y = ground.heightAt(spot.x, spot.z); grown.yaw = grown.heading = spot.yaw;
     grown.flash = 1;
+    game.puffs?.pop?.(spot.x, grown.y + 0.5, spot.z, 1);
     audio.sfx('evolve', grown);
     grown.play('happy', { duration: 1.6 });
     game.rig.shake?.(0.3);
@@ -461,6 +474,7 @@ export class Story {
       if (id === 'tiansui') this.stands();
       player.teleport(x - 3.4, z, Math.PI / 2);
       this.folk.put(id, x + 3.4, z, -Math.PI / 2);
+      if (id === 'gaoliang') this.folk.put('tiansui', x + 4.4, z - 6.4, -0.6); // she watches from the edge
       game.companion.snap?.();
       this.frame(p.actor, 0);
       await this.live(ui.fade(0, 0.3));
@@ -590,7 +604,7 @@ export class Story {
     this.hero('sit', 2.4);
     let night = 0;
     if (this.flags.end) night = await this.ask('rest');
-    if (night) { await this.live(ui.fade(1, 0.6)); game.setHour(night === 1 ? 7.5 : 20.6); await this.wait(0.4); }
+    if (night) { await this.live(ui.fade(1, 0.6)); game.setHour(night === 1 ? 7.5 : 19.8); await this.wait(0.4); }
     this.heal();
     state.rest = p.id;
     audio.sfx('heal', player);
@@ -607,11 +621,13 @@ export class Story {
   buzz(k) { this.game.audio.hum(k, this.game.player); }
   /** The first n lines of the tune, with nothing else playing. */
   async tune(n) {
-    const { audio } = this.game;
+    const { audio, ui, player: p } = this.game;
     this.mute = true;
     audio.music(null, { fade: 0.4 });
     await this.wait(0.6);
+    ui.anchor('tune', { x: p.x, y: p.y + 2, z: p.z }, { icon: '♪', tone: 'calm' });
     await this.wait(min(12, (audio.melody(n) || 2) + 0.3));
+    ui.unanchor('tune');
     this.mute = false;
     this.piece = undefined;
   }
@@ -722,7 +738,7 @@ export class Story {
   hum() {
     const { game } = this, { player: p, ui, audio } = game, d = hypot(p.x - SPOTS.repeller.x, p.z - SPOTS.repeller.z), k = max(0, 1 - d / 170);
     if (game.mode === 'battle') return;
-    const n = this.humAt ??= { x: 0, y: 0, z: 0 }, step = k <= 0 ? -1 : d < 32 ? 2 : d < 80 ? 1 : 0, shown = this.humming && !this.busy && game.mode === 'field' && step >= 0 && game.time % 5 < 1.7 ? step : -1;
+    const n = this.humAt ??= { x: 0, y: 0, z: 0 }, step = k <= 0 ? -1 : d < 32 ? 2 : d < 80 ? 1 : 0, shown = this.humming && !this.busy && game.mode === 'field' && !this.found && step >= 0 && game.time % 5 < 1.7 ? step : -1;
     if (this.humming) audio.hum(0.12 + 0.75 * k * k, p);
     n.x = p.x; n.y = p.y + 2; n.z = p.z;
     if (shown === this.humShown) return;

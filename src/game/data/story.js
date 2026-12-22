@@ -34,7 +34,7 @@ export const STEPS = [
     from: { pos: [HALL.gate.x, HALL.gate.z + 3.5, Math.PI], party: [['zaobeng', 9], ['weishan', 9], ['jieke', 9]], paper: 8, flags: { three: true, duel_luxiaoman: 'win' }, rest: 'square' } },
   { id: 'seal', hour: 18.3, goal: '请田老师盖印', hints: ['证递过去就行。她手很稳。'],
     from: { pos: [HALL.arena.x - 4, HALL.arena.z + 2, H], party: [['zaobeng', 10], ['weishan', 10], ['jieke', 9]], flags: { west: true, east: true, duel_gaoliang: 'win', duel_tiansui: 'win' } } },
-  { id: 'free', hour: 20.4, goal: '想去哪儿，就去哪儿', hints: null,
+  { id: 'free', hour: 19.8, goal: '想去哪儿，就去哪儿', hints: null,
     from: { pos: [HALL.gate.x, HALL.gate.z + 4, 0], party: [['zaobeng2', 11], ['weishan', 10], ['jieke', 10]], talismans: ['hu', 'lei', 'ding', 'chun'], flags: { mancang: true, end: true }, seals: ['mancang'] } },
 ];
 export const STEP = Object.fromEntries(STEPS.map((s, i) => [s.id, { ...s, index: i }]));

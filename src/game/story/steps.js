@@ -45,7 +45,7 @@ async function must(s, id, reach, late) {
     if (done()) break;
     const behind = late();
     await s.scene(async () => {
-      if (behind) await s.overtake(id);
+      s.frame(await s.overtake(id));
       if (!(await challenge(behind ? 'late' : 'hail')) && behind) await s.duel(id); // asked twice is enough
     });
   }
@@ -63,8 +63,9 @@ export const PLAY = {
     companion.visible = false;
     await s.scene(async () => {
       const { x, z } = player, y = player.y, far = [HALL.x, HALL.y + 6, HALL.z - 20], d = Math.hypot(far[0] - x, far[2] - z), ux = (far[0] - x) / d, uz = (far[2] - z) / d;
-      player.face?.(far[0], far[2]);
+      s.face(far[0], far[2]);
       game.rig.shot({ from: [x - ux * 5 - uz * 2.4, y + 3.4, z - uz * 5 + ux * 2.4], at: far, fov: 46, seconds: 0 });
+      await s.wait(0.05);
       await s.live(ui.fade(0, 0.8));
       place('temple', ui);
       game.rig.shot({ from: [x - ux * 3.2 - uz * 1.5, y + 2.1, z - uz * 3.2 + ux * 1.5], at: [x + ux * 5, y + 0.9, z + uz * 5], fov: 48, seconds: 3.4 });
@@ -81,13 +82,13 @@ export const PLAY = {
       companion.refresh?.();
       companion.visible = true;
       if (companion.actor) { const a = companion.actor; a.x = chu.x + (x - chu.x) * 0.15 + 1; a.z = chu.z + (z - chu.z) * 0.15; a.y = game.ground.heightAt(a.x, a.z); }
-      player.face?.(chu.x, chu.z);
-      s.look({ x: (x + chu.x) / 2, y: y + 0.7, z: (z + chu.z) / 2 }, { side: 4.6, up: 1.5, seconds: 0.7 });
+      s.face(chu.x, chu.z);
+      s.look({ x: x + (chu.x - x) * 0.3, y: y + 0.8, z: z + (chu.z - z) * 0.3 }, { side: 4.4, up: 0.9, seconds: 0.7 });
       await s.say(SCENES.stove);
       companion.actor?.play('happy', { duration: 1.2 });
       audio.sfx('caught', player);
       await s.say(SCENES.stoveAfter);
-      player.face?.(far[0], far[2]);
+      s.face(far[0], far[2]);
       ui.toast((game.isTouch ? WORDS.touch : WORDS.keys)[0], { seconds: 6 });
       ui.toast((game.isTouch ? WORDS.touch : WORDS.keys)[1], { seconds: 6 });
     }, 'cut');
@@ -105,8 +106,7 @@ export const PLAY = {
       s.hero('idle');
       await s.say(SCENES.thiefWon);
     });
-    s.note('peanuts');
-    s.next('firstPact');
+    s.next('firstPact', 'peanuts');
   },
 
   async firstPact(s) {
@@ -141,15 +141,13 @@ export const PLAY = {
         s.hero('idle');
       });
     }
-    s.note('pine');
-    s.next('bridge');
+    s.next('bridge', 'pine');
   },
 
   async bridge(s) {
     const { player } = s.game;
     await must(s, 'dingxiaohe', 7, () => inTown(player.x, player.z) && player.z > BRIDGE.z + 6);
-    s.note('pavilion');
-    s.next('parcel');
+    s.next('parcel', 'pavilion');
   },
 
   // ------------------------------------------------------------------ the town
@@ -170,8 +168,7 @@ export const PLAY = {
     s.aim('xiaoyu');
     if (!inTown(player.x, player.z)) { await s.until(() => s.flags.licence || inTown(player.x, player.z)); s.note('town'); game.setHour(Math.max(game.hour, 11.5), 16); }
     await s.until(() => s.flags.licence);
-    s.note('licence');
-    s.next('radio');
+    s.next('radio', 'licence');
   },
 
   async radio(s) {
@@ -186,8 +183,7 @@ export const PLAY = {
     });
     s.aim('laoni');
     await s.until(() => s.flags.radio);
-    s.note('radio');
-    s.next('bamboo');
+    s.next('bamboo', 'radio');
   },
 
   // ------------------------------------------------------------------ the hum
@@ -207,7 +203,7 @@ export const PLAY = {
         s.humming = false;
         s.buzz(0.85);
         if (first) {
-          s.look({ x: box.x, y: ground.heightAt(box.x, box.z) + 1.1, z: box.z }, { from: [box.x + Math.sin(to + 0.5) * 7, 2.6, box.z + Math.cos(to + 0.5) * 7], seconds: 1.4 });
+          s.look({ x: box.x + Math.sin(to) * 1.2, y: ground.heightAt(box.x, box.z) + 0.85, z: box.z + Math.cos(to) * 1.2 }, { from: [box.x + Math.sin(to + 0.45) * 6.2, 2.7, box.z + Math.cos(to + 0.45) * 6.2], seconds: 1.4 });
           await s.wait(1.2);
           await s.say(SCENES.hum);
           await Promise.race([s.live(s.folk.go(aunt, player.x + (box.x - player.x) * 0.25 + Math.cos(to) * 1.6, player.z + (box.z - player.z) * 0.25 - Math.sin(to) * 1.6, 3.4)), s.wait(3)]);
@@ -216,7 +212,7 @@ export const PLAY = {
           s.frame(aunt);
           await s.say(SCENES.humMeet);
           await s.say((await s.ask('humWhy')) === 0 ? SCENES.humAsk : SCENES.humSleep);
-          s.look(mid, { from: [box.x + Math.sin(to - 0.5) * 6.5, 2.2, box.z + Math.cos(to - 0.5) * 6.5], seconds: 0.8 });
+          s.look({ x: box.x + Math.sin(to) * 2.3, y: mid.y - 0.35, z: box.z + Math.cos(to) * 2.3 }, { from: [box.x + Math.sin(to - 0.12) * 6.4, 1.9, box.z + Math.cos(to - 0.12) * 6.4], seconds: 0.8 });
           for (const a of three) { a.faceTo(player.x, player.z); a.play('alert'); }
           audio.sfx('alert', three[1]);
           await s.say(SCENES.humAngry);
@@ -234,7 +230,7 @@ export const PLAY = {
         s.folk.put('luoshen', yard.x + Math.cos(to) * 1.8, yard.z - Math.sin(to) * 1.8, to + Math.PI);
         s.face(aunt.x, aunt.z); aunt.faceTo(player.x, player.z);
         s.buzz(0.6);
-        s.look(mid, { from: [yard.x + Math.sin(to) * 5 + Math.cos(to) * 3, 2.8, yard.z + Math.cos(to) * 5 - Math.sin(to) * 3], seconds: 0.8 });
+        s.look(mid, { from: [yard.x + Math.sin(to) * 2.6 + Math.cos(to) * 3.4, 2.5, yard.z + Math.cos(to) * 2.6 - Math.sin(to) * 3.4], seconds: 0.8 });
         await s.say(SCENES.humOver);
         const deal = DEALS[await s.ask('deal')] ?? 'song';
         for (const a of three) { a.mood = 'happy'; a.play('happy', { duration: 1.4 }); }
@@ -254,13 +250,12 @@ export const PLAY = {
         await s.tune(1);
         await s.say(SCENES.tuneEnd);
         s.hero('idle');
-        for (const a of three) { a.play('idle'); s.folk.go(a, box.x + (a.x - box.x) * 5, box.z + (a.z - box.z) * 5, 2.4).then(() => s.drop(a)); }
+        for (const a of three) { a.play('idle'); s.folk.go(a, box.x + (a.x - box.x) * 5, box.z + (a.z - box.z) * 5, 2.4).then(() => s.vanish(a)); }
       }, 'cut');
     }
     s.humming = false;
     s.showDeal();
-    s.note('tune');
-    s.next('explore');
+    s.next('explore', 'tune');
   },
 
   async explore(s) {
@@ -289,11 +284,9 @@ export const PLAY = {
       await s.until(inside);
       await s.scene(async () => {
         place('hall', ui);
-        const g = s.folk.get('gaoliang').actor;
-        g.faceTo(player.x, player.z);
-        g.play('wave', { duration: 1.4 });
-        s.look({ x: HALL.x, y: HALL.y + 2, z: HALL.z + 4 }, { from: [HALL.x + 3, 5.4, HALL.gate.z + 6], seconds: 1.6 });
-        await s.wait(1.4);
+        s.look({ x: HALL.x, y: HALL.y + 2.4, z: HALL.z - 4 }, { from: [HALL.x + 1.5, 4.6, HALL.gate.z - 2], seconds: 1.6 });
+        await s.wait(1.8);
+        s.frame(await s.overtake('gaoliang'));
         await s.say(SCENES.hall);
         flags.hallMet = true;
       });
@@ -356,29 +349,35 @@ export const PLAY = {
       await s.say(SCENES.sealed.slice(2));
       await s.say(SCENES.silos);
       // Night falls, the lamps climb the silos.
-      game.setHour(20.4, 6);
+      game.setHour(19.8, 5);
       s.lamps.set(true);
-      const [[ax, az], [bx, bz]] = HALL.silos;
-      rig.shot({ from: [HALL.x - 5, HALL.y + 7, HALL.z + 46], at: [(ax + bx) / 2, HALL.y + 8, (az + bz) / 2], fov: 46, seconds: 2.4 });
+      const wide = rig.portrait ? 1.5 : 1, silos = [HALL.x, HALL.y + 8.4, HALL.z - 24], from = (x, h, z) => [HALL.x + x * wide, HALL.y + h, HALL.z + z * wide];
+      rig.shot({ from: from(-42, 12.4, -56), at: silos, fov: 46, seconds: 0 });
+      await s.wait(0.05); // a cut: the next move starts from there
+      rig.shot({ from: from(-36, 9.4, -54), at: silos, fov: 42, seconds: 7 });
       for (let i = 0; i < 5; i++) { await s.wait(0.55); audio.sfx('ui-ok', { gain: 0.7, pitch: 0.8 + i * 0.12 }); }
       s.folk.cheer(true);
       audio.sfx('levelup');
       await s.wait(3);
+      s.ripen('zaobeng', 8);
       if (!(await s.grow())) { s.frame(game.companion.actor ?? player.actor); await s.say(SCENES.notYet); }
       s.look({ x: player.x, y: player.y + 1.2, z: player.z }, { from: [player.x - 2.6, 1.9, player.z + 3.4], seconds: 1.2 });
       s.hero('phone');
       await s.call(SCENES.home);
       s.hero('idle');
+      rig.shot({ from: from(-52, 18.4, 26), at: [HALL.x, HALL.y + 7, HALL.z - 20], fov: 46, seconds: 0 });
+      await s.wait(0.05);
+      rig.shot({ from: from(-44, 24.4, 40), at: [HALL.x, HALL.y + 5, HALL.z - 14], fov: 46, seconds: 14 });
       await s.tune(2);
       await s.say(SCENES.longer);
+      s.look({ x: player.x, y: player.y + 1.2, z: player.z }, { from: [player.x - 2.6, 1.9, player.z + 3.4], seconds: 0 });
       s.hero('phone');
       await s.call(SCENES.end);
       s.hero('idle');
       s.flags.end = true;
       for (const [title, sub] of WORDS.credits) { ui.banner(title, sub); await s.wait(3.4); }
     }, 'cut');
-    s.note('free');
-    s.next('free');
+    s.next('free', 'free');
   },
 
   async free(s) {

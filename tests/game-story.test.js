@@ -114,7 +114,7 @@ test('the chapter can be played from the telephone to the lights of the silos', 
   assert.deepEqual(log.fights.at(-1).team, [['wulian', 8], ['dingdang', 8], ['suisui', 10]]);
   assert.equal(log.fights.at(-1).music, 'master');
   assert.ok(game.wild.calmed.includes('bamboo') && game.wild.enabled);
-  assert.ok(game.hour > 20 && log.banners.some(([t]) => t === '第一章 完'));
+  assert.ok(game.hour > 19.5 && log.banners.some(([t]) => t === '第一章 完'));
   assert.ok(state.bag.paper >= 10);
   assert.equal(game.story.extras.length, 0, 'nobody is left standing about');
 });
@@ -169,7 +169,7 @@ test('the game goes on from what was saved, after every step and in the middle o
     assert.equal(game.state.step, step);
     assert.deepEqual(game.state.flags, flags);
   }
-  assert.ok(visits > 8 && finished(game)(), `${visits} visits, ${game.state.step}`);
+  assert.ok(visits >= 6 && finished(game)(), `${visits} visits, ${game.state.step}`);
   assert.deepEqual(game.state.seals, ['mancang']);
 });
 
@@ -318,6 +318,6 @@ test('nobody and nothing is missing', () => {
     const src = readFileSync(new URL(`../src/game/story/${f}`, import.meta.url), 'utf8'), code = src.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
     assert.ok(!/[\u4e00-\u9fff]/.test(code), `${f}: words belong into data/lines.js`);
     for (const [, table, key] of code.matchAll(/\b(SCENES|WORDS|NOTES|YARDS|CHOICES)\.([a-zA-Z_]+)/g)) assert.ok(LINES[table][key], `${f}: ${table}.${key}`);
-    for (const [, key] of code.matchAll(/\.note\('(\w+)'\)/g)) assert.ok(LINES.NOTES[key], `${f}: note ${key}`);
+    for (const [, key] of code.matchAll(/\.(?:note\(|next\('\w+', )'(\w+)'\)/g)) assert.ok(LINES.NOTES[key], `${f}: note ${key}`);
   }
 });

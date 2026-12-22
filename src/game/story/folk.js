@@ -4,6 +4,7 @@ import { CROWD, FOLK, HABITS } from '../data/story.js';
 import { HALL, PEOPLE } from '../data/places.js';
 
 const LOOK = 6, TURN = 3, HELLO = 5; // m: eyes on the player, whole body, a wave
+const STROLL = 13; // m from home: walks back by himself
 const FAR = 70; // m beyond which nobody moves
 const BODY = 0.68; // m between the middle of a person and of the player
 const SITS = new Set(['write', 'sit']);
@@ -73,6 +74,7 @@ export class Folk {
 
   put(id, x, z, yaw = 0) {
     const p = this.get(id), a = p.actor;
+    this.stop(a);
     p.away = true; p.seat = null; p.gone = false;
     a.x = x; a.z = z; a.y = this.game.ground.heightAt(x, z);
     a.yaw = a.heading = yaw; a.speed = 0; a.visible = true; a.fade = 1; a.mood = 'calm';
@@ -86,6 +88,7 @@ export class Folk {
   /** Turns to a place and looks up from whatever it was; the story has it until rest(). */
   attend(id, x, z) {
     const p = this.get(id), a = p.actor;
+    this.stop(a);
     this.busy = id;
     a.speed = 0;
     if (!SITS.has(a.anim)) { a.faceTo(x, z); if (a.anim !== 'idle') a.play('idle'); }
@@ -99,16 +102,18 @@ export class Folk {
     this.busy = null;
     if (!p) return;
     p.hello = 40;
-    if (!p.away) { p.actor.heading = p.home.yaw; this.rest(p); } else p.actor.play('idle');
+    if (!p.away) { p.actor.heading = p.home.yaw; this.rest(p); return; }
+    p.actor.play('idle');
+    if (!p.gone && Math.hypot(p.actor.x - p.home.x, p.actor.z - p.home.z) < STROLL) this.go(p.actor, p.home.x, p.home.z, 1.5).then((there) => { if (there && p.away && this.busy !== p.id) this.home(p.id); });
   }
 
-  /** Walks an actor in a straight line -> Promise. */
+  /** Walks an actor in a straight line -> Promise<did it get there>. */
   go(actor, x, z, speed = 1.6) {
     this.stop(actor);
     if (actor.anim !== 'idle') actor.play('idle');
     return new Promise((done) => { this.moves.push({ actor, x, z, speed, done }); });
   }
-  stop(actor) { const i = this.moves.findIndex((m) => m.actor === actor); if (i >= 0) { const [m] = this.moves.splice(i, 1); actor.speed = 0; m.done(); } }
+  stop(actor) { const i = this.moves.findIndex((m) => m.actor === actor); if (i >= 0) { const [m] = this.moves.splice(i, 1); actor.speed = 0; m.done(false); } }
 
   /** Fills the stands with whoever the player has met, or sends everybody home. */
   crowd(on, met = () => true) {
@@ -178,7 +183,7 @@ export class Folk {
 
   advance(m, dt) {
     const { actor: a } = m, dx = m.x - a.x, dz = m.z - a.z, left = Math.hypot(dx, dz), step = m.speed * dt;
-    if (left <= step || left < 0.05) { a.x = m.x; a.z = m.z; a.y = this.game.ground.heightAt(a.x, a.z); a.speed = 0; this.moves.splice(this.moves.indexOf(m), 1); m.done(); return; }
+    if (left <= step || left < 0.05) { a.x = m.x; a.z = m.z; a.y = this.game.ground.heightAt(a.x, a.z); a.speed = 0; this.moves.splice(this.moves.indexOf(m), 1); m.done(true); return; }
     a.speed = m.speed;
     a.faceTo(m.x, m.z);
     a.x += (dx / left) * step; a.z += (dz / left) * step;
