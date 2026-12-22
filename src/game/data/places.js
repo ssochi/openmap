@@ -6,17 +6,26 @@ export const SIZE = 512;
 export const PLAYABLE = 246; // nobody walks further than this from the centre, in x or z
 
 /** Lines on the ground: [x, z, height]. Heights are what the terrain is graded to. */
-export const ROAD = [[-245, 72, 12.5], [-185, 58, 12.2], [-131, 46, 12.4], [-90, 42, 12.6], [0, 40, 13.2], [80, 38, 14.4], [130, 30, 15.6], [180, 8, 18.5], [228, -22, 21.5]]; // asphalt, 6 m, marked
+export const ROAD = [[-238, 70.3, 12.5], [-185, 58, 12.2], [-131, 46, 12.4], [-90, 42, 12.6], [0, 40, 13.2], [80, 38, 14.4], [130, 30, 15.6], [180, 8, 18.5], [226, -20.8, 21.4]]; // asphalt, 6 m, marked; a tunnel at both ends
 export const TEA_ROAD = [[10, 40, 13.2], [13, 62, 13.6], [22, 98, 16], [16, 130, 22], [48, 150, 28], [24, 174, 33.5], [62, 196, 39], [96, 190, 41]]; // concrete, 3.5 m
 export const OLD_LANE = [[10, 40, 13.2], [8, 12, 13.2], [2, -14, 13.1], [-20, -36, 13.4], [-36, -44, 14.2]]; // slabs, 3 m
-export const RIVER = [[212, -168, 33], [178, -132, 27], [140, -104, 22], [92, -80, 17.5], [34, -66, 13], [-24, -58, 11.2], [-80, -44, 10], [-116, -10, 9.4], [-131, 46, 8.8], [-128, 104, 8.2], [-148, 164, 7.4], [-172, 240, 6.6]]; // height = water, 9 m wide
-export const STEPS = [[-95, -182, 58], [-62, -168, 53], [-62, -150, 50], [-122, -140, 43], [-124, -122, 39], [-68, -114, 32], [-66, -98, 28], [-112, -88, 22.5], [-104, -72, 19], [-62, -72, 15], [-46, -62, 14.4]]; // stone steps down from the temple, 2.4 m
+export const RIVER = [[200, -174, 33], [196, -164, 33], [194, -160, 27.6], [189, -148, 27.2], [176, -131, 25.6], [140, -104, 20.5], [92, -80, 16], [34, -66, 12.6], [-24, -58, 11.2], [-80, -44, 10], [-116, -10, 9.4], [-131, 46, 8.8], [-128, 104, 8.2], [-148, 164, 7.4], [-168, 206, 6.8]]; // height = water, 8 m wide; the map script lets it fall in steps
+export const LAKES = [{ id: 'reservoir', x: 201, z: -199, radius: 28, level: 33 }, { id: 'pond', x: -178, z: 220, radius: 17, level: 6.8 }]; // both ends of the river
+export const STEPS = [[-95, -182, 58], [-62, -168, 51], [-62, -150, 45], [-122, -140, 40.5], [-124, -122, 37], [-68, -114, 31], [-66, -98, 27], [-112, -88, 22], [-104, -72, 18.5], [-62, -72, 15], [-46, -62, 14.4]]; // stone steps down from the temple, 2.4 m
 export const TRAILS = {
-  bamboo: [[16, 130, 22], [-30, 142, 23], [-74, 150, 21], [-108, 162, 16], [-112, 132, 12], [-112, 96, 11.5], [-114, 58, 12]],
-  meadow: [[-155, 51, 12.3], [-190, 86, 12], [-206, 128, 13], [-172, 122, 10.5], [-150, 96, 10]],
+  bamboo: [[16, 130, 22], [-30, 142, 23], [-74, 146, 21], [-96, 160, 18.5], [-108, 162, 16], [-112, 132, 12], [-112, 96, 11.5], [-114, 58, 12]],
+  grove: [[-30, 142, 23], [-22, 170, 27], [-44, 198, 28], [-72, 188, 24], [-84, 168, 20.6]],
+  meadow: [[-155, 51, 12.3], [-190, 86, 12], [-206, 128, 13], [-172, 122, 10.5], [-150, 109, 9.6], [-142, 117, 8.8]],
+  ford: [[-142, 117, 8.8], [-122, 119, 8.8], [-112, 120, 11.6]],
+  pond: [[-108, 162, 16], [-126, 182, 11.5], [-146, 198, 8.4], [-176, 193, 8], [-200, 170, 10.5], [-206, 128, 13]],
+  tea: [[48, 150, 28], [72, 162, 33], [86, 184, 40], [96, 190, 41]],
   quarry: [[96, 190, 41], [140, 176, 43], [176, 150, 40], [190, 112, 34], [176, 70, 26], [160, 18, 17.2]],
-  upstream: [[134, 28, 15.7], [146, -20, 18], [150, -62, 21.5], [160, -98, 27], [150, -140, 30]],
-}; // trodden earth, 1.8 m
+  upstream: [[134, 28, 15.7], [146, -20, 18], [152, -62, 21], [168, -98, 25.4], [165.5, -112.5, 24.8], [156.5, -124.5, 24.8], [148, -140, 28], [160, -157, 32.4], [167, -171, 34.2]],
+  north: [[148, -140, 28], [112, -134, 26.5], [66, -122, 23], [20, -112, 20.5], [-22, -98, 18], [-46, -78, 15], [-48, -63.5, 14.5]],
+  west: [[-124, -122, 37], [-136, -112, 36.5], [-152, -92, 30.5], [-168, -62, 23], [-184, -28, 16], [-190, 10, 13.4], [-186, 57, 12.2]],
+}; // trodden earth, 1.8 m; pond, ford and upstream wade through the stream on stepping stones
+/** Where trails wade through the stream: [x, z, direction of the crossing (rotation: 0 = along x)]. */
+export const FORDS = [[-132.6, 118, 0], [-163.5, 195.2, -0.16], [161.3, -118.2, -0.88]];
 
 /** Houses: w along the front, d deep. `use` 'shell' has no function. Models: src/game/town/buildings.js HOUSES[id]. */
 export const BUILDINGS = [
@@ -48,7 +57,7 @@ export const HALL = {
 export const SQUARE = { x: -20, z: 12, w: 38, d: 34, y: 13.1 };
 export const COURT = { x: 74, z: 11, w: 28, d: 16, y: 14.8 }; // basketball
 export const BRIDGE = { x: -41, z: -53, length: 17, w: 3.2, y: 14.3, rise: 1.6, rotation: 0.42 }; // stone arch between steps and lane; length runs along local z
-export const ROAD_BRIDGE = { x: -131, z: 46, length: 18, w: 8, y: 12.4, rotation: 1.35 };
+export const ROAD_BRIDGE = { x: -131, z: 46, length: 18, w: 8, y: 12.4, rotation: 1.74 };
 export const PAVILIONS = [ // free tea and hot water: heals the party, sets the place to wake up
   { id: 'bridge', name: '桥头歇脚亭', x: -58, z: -78, y: 15.2 },
   { id: 'square', name: '广场歇脚亭', x: -6, z: 26, y: 13.2 },
@@ -61,11 +70,11 @@ export const MARKERS = [[-34, -42], [-124, 48], [-107, 64], [19, 72], [140, 32],
 
 /** Spots of the story. */
 export const SPOTS = {
-  start: { x: -95, z: -191, yaw: 0 }, // in front of the temple gate, looking south over the town
+  start: { x: -94, z: -184.8, yaw: 0.55 }, // on the edge of the temple terrace, looking over the whole town to the silos
   firstFight: { x: -62, z: -159 }, firstPact: { x: -92, z: -145 },
-  lookout: { x: -132, z: -112 }, // old lookout rock on the pine path
-  steppingStones: { x: -140, z: 118 }, teaTop: { x: 92, z: 200 }, eggs: { x: 196, z: 146 }, reservoir: { x: 158, z: -128 },
-  repeller: { x: -84, z: 158 }, bambooClearing: { x: -82, z: 156, radius: 9 },
+  lookout: { x: -136, z: -108 }, // old lookout rock on the pine path
+  steppingStones: { x: -140, z: 118 }, teaTop: { x: 92, z: 200 }, eggs: { x: 196, z: 146 }, reservoir: { x: 167, z: -171 },
+  repeller: { x: -86, z: 162 }, bambooClearing: { x: -84, z: 158, radius: 9 }, pond: { x: -160, z: 214 },
 };
 
 /** People: where they stand; yaw as rotation. `who` has a model of the same id. */
