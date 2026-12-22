@@ -7,7 +7,7 @@ import { Vector3 } from 'three';
 import { merge } from '../../../modeler/index.js';
 import { onBone } from '../../../assets/animals-kit.js';
 import { CH, LID_GAIN, PROP_FIT, personRig } from './rig.js';
-import { CLOTH, TAU, brick, clamp, flow, lerp, made, mix, pad, roundBox, shade, skin, slip, smoothTable, smoothstep, strand, tone, tube, vert, wash } from './kit.js';
+import { CLOTH, TAU, brick, clamp, lerp, made, mix, pad, roundBox, shade, skin, slip, smoothTable, smoothstep, strand, tone, tube, vert, wash } from './kit.js';
 import { faceOf, head } from './face.js';
 
 /** Size of a head against the measures in face.js: a little larger than life, so that faces read from afar. */

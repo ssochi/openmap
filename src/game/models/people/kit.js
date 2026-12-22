@@ -133,12 +133,6 @@ export function brick([x, y, z], [w, h, d], paint) {
   return m;
 }
 
-/** Box with rounded upright edges, centred at `at`; size [w, h, d]; cut = share of the height that is chamfered. */
-export function block(at, [w, h, d], paint, { sides = 8, p = 5, cut = 0.12, inset = 0.86 } = {}) {
-  const [x, y, z] = at, a = w / 2, b = d / 2;
-  return tube([[x, y - h / 2, z, a * inset, b * inset], [x, y - h / 2 + h * cut, z, a, b], [x, y + h / 2 - h * cut, z, a, b], [x, y + h / 2, z, a * inset, b * inset]], paint, { sides, p, turn: 0.5 });
-}
-
 /**
  * Flattened strand along points, for locks of hair, straps and sticks: width(t) lies across `out`, thick(t) along it.
  * out: (point, t) => outward direction. paint(t, k in 0..1 around: 0 = outside).
