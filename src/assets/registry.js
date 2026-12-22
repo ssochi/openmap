@@ -99,7 +99,7 @@ export const LOD_RECIPES = {
   crown: (poly, o, ctx) => crownProxy(poly, ctx.level >= 3
     ? { k: 2, detail: 0, scale: 2.1, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
     : ctx.level <= 1
-    ? { k: 9, detail: 1, scale: 1.75, wrap: 0.5, rim: 0.15, rimGrow: 1, wood: 0.12, budget: 750, seed: ctx.seed, ...o }
+    ? { k: 9, detail: 0, scale: 1.6, wrap: 0.5, rim: 0.3, rimGrow: 1.6, coat: true, detail3: 'leafy', wood: 0.14, budget: 900, seed: ctx.seed, ...o }
     : { k: 10, detail: 0, scale: 1.9, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),
   conifer: (poly, o, ctx) => (ctx.level >= 3 ? spireProxy(poly, { tiers: 2, segments: 5, wood: 0, budget: 40, ...o }) : boughProxy(poly, ctx.level <= 1
     ? { under: true, wood: 0.12, budget: 750, ...o }

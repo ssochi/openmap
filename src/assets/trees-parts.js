@@ -234,7 +234,7 @@ function rel(p, cl, out = new Vector3()) {
 export function buildCrown(clumps, opts = {}) {
   const {
     colors, h, seed = 1, cards = 600, cardSize = 0.5, sway = 0.14, flutter = 0.05, hang = 0, up = 0,
-    core = 0.72, coreShade = 0.8, tiles = 2, openBelow = false, detail = 1, under = 0.55, accent = null, accentAmount = 0,
+    core = 0.72, coreShade = 0.8, tiles = 2, openBelow = false, detail = 1, under = 0.75, accent = null, accentAmount = 0,
     globalNormals = 0.55, tilt = 0.6, lift = 0.05, noise = 0.16, cardMaterial = LEAF_CARD, coreMaterial = LEAF_CORE,
   } = opts;
   const r = makeRng(seed);
@@ -304,7 +304,8 @@ export function buildCrown(clumps, opts = {}) {
         .displace({ noise: 'fbm', scale: 1.5, strength: 0.2, seed: r.int(1, 9999), octaves: 2 })
         .rotateY(r() * TAU);
       b.warp((q) => {
-        q.y *= q.y >= 0 ? cl.squash : cl.squash * cl.flat;
+        // The lower half is drawn up: seen from below the core stays behind the leaves instead of closing them with a disc.
+        q.y *= q.y >= 0 ? cl.squash : cl.squash * cl.flat * 0.5;
         q.multiplyScalar(cl.r * k).add(cl.c);
       });
       // Drop faces buried inside other cores, and the underside: from below the crown is open

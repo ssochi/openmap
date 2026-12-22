@@ -172,7 +172,7 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   // Phones: one noise per pixel, stretched per material (bark along the trunk, wood across the grain).
   vec3 m = mode < 1.5 ? vec3(2.2) : mode < 2.5 ? vec3(1.7) : mode < 3.5 ? vec3(7.0, 1.2, 7.0) : mode < 5.5 ? vec3(3.0, 12.0, 3.0) : vec3(6.0);
   float b = olNoise3(p * m) - 0.5;
-  if (mode > 5.5) b = clamp(b * 5.0, -0.9, 0.9);
+  if (mode > 5.5) b = clamp(b * 5.0, -0.9, 0.9) * (1.0 - smoothstep(50.0, 130.0, vViewPosition.z));
   return albedo * mix(vec3(1.0), (1.0 + b * 0.2) * (vec3(1.0) + b * vec3(0.05, 0.0, -0.05)), k);
 #else
   float v = 0.0;
@@ -213,7 +213,7 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   } else if (mode > 5.5) {
     // leafy: overlapping dabs, the inside of a crown seen between its leaf cards
     float a = smoothstep(0.36, 0.64, olNoise3(p * 5.5)), c = smoothstep(0.4, 0.6, olNoise3(p * 11.0 + 9.0));
-    v = (a - 0.5) * 0.34 + (c - 0.5) * 0.26;
+    v = ((a - 0.5) * 0.34 + (c - 0.5) * 0.26) * (1.0 - smoothstep(70.0, 220.0, vViewPosition.z)); // finer than a pixel beyond
     hue = mix(vec3(0.95, 1.0, 1.02), vec3(1.05, 1.02, 0.88), a);
     olRelief = a * 0.05 + c * 0.03;
   } else {

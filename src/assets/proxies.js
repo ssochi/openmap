@@ -198,13 +198,15 @@ function unitBlob(detail) {
  *                    and the largest share of the budget the wood may take; limbs: false keeps only the
  *                    trunk below the crown
  *   rim, rimGrow     fraction of the cards kept as a leafy rim (outermost first) and their enlargement
+ *   coat             true: the kept cards are spread evenly over the whole outer crown instead (a leafy coat)
+ *   detail3          procedural detail of the opaque material (DETAIL_MODES), e.g. 'leafy'
  *   budget           triangle cap: the wood takes its share, the blobs coarsen to fit, the rim gets the rest
  *   seed             k-means seed
  */
 export function blobProxy(poly, {
   k = 6, detail = 0, scale = 2, wrap = 0, cone = 0.6, quantile = 0.9, bend = 0.6, tone = 0.95, crease = 0.2, desat = 0.03,
   wood = 0, woodShare = 0.2, limbs = true,
-  rim = 0, rimGrow = 1.3, budget = Infinity, seed = 1, minPoints = 6,
+  rim = 0, rimGrow = 1.3, coat = false, detail3 = null, budget = Infinity, seed = 1, minPoints = 6,
 } = {}) {
   const parts = foliageParts(poly);
   const leafFaces = parts.cards.length ? parts.cards : parts.foliage;
@@ -212,6 +214,7 @@ export function blobProxy(poly, {
   const cardVerts = uniqueVerts(leafFaces);
   const allVerts = uniqueVerts([...parts.cards, ...parts.foliage]);
   const opaque = proxyMaterial(dominantMaterial(poly, leafFaces));
+  if (detail3) opaque.detail = detail3;
   const r = makeRng(`proxy:${seed}`);
 
   // Crown frame: a low centre (like the generator's crown shading) for the rim score.
@@ -385,7 +388,10 @@ export function blobProxy(poly, {
     let want = Math.round(islands.length * rim);
     const perCard = islands.length ? tris(islands[0].faces) : 2;
     if (Number.isFinite(left)) want = Math.max(0, Math.min(want, Math.floor(left / Math.max(perCard, 1))));
-    const keep = order.slice(0, want).sort((a, b) => a - b);
+    // Coat: every n-th card (in build order, so all clumps get their share) of the outer three quarters.
+    const outer = coat ? order.slice(0, Math.round(order.length * 0.75)).sort((a, b) => a - b) : null;
+    const keep = outer ? Array.from({ length: Math.min(want, outer.length) }, (_, i) => outer[Math.floor((i * outer.length) / Math.min(want, outer.length))])
+      : order.slice(0, want).sort((a, b) => a - b);
     if (keep.length) {
       const cardDesc = dominantMaterial(poly, parts.cards);
       out.materials.push({ ...cardDesc });

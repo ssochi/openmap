@@ -84,7 +84,7 @@ defineAsset('tree.oak', {
     return broadleaf(p, rng, {
       // Field tree: a long bare trunk, limbs spreading into a wide, flat-bottomed umbrella of a few big masses.
       fork: [0.38, 0.5], lean: 0.24, roots: [4, 5], limbs: [4, 5], clumps: [8, 10], size: [0.4, 0.56], squash: [0.5, 0.66], wide: 0.3, low: -0.22,
-      crownBase: 0.1, reach: 0.66, rise: [0.2, 0.36], lopsided: 0.26, spreadK: [1.12, 1.42], heightK: [0.82, 1.18], cardCount: 850, gnarl: 0.2, bow: 0.26,
+      crownBase: 0.1, reach: 0.66, rise: [0.2, 0.36], lopsided: 0.26, spreadK: [1.12, 1.42], heightK: [0.82, 1.18], cardCount: 760, gnarl: 0.2, bow: 0.26,
     });
   },
 });
@@ -99,7 +99,7 @@ defineAsset('tree.elder', {
     leaves: ['#2e6b48', '#5b9b43', '#a2cf60'],
     bark: ['#7d6e5d', '#bcae97'],
     cards: 1,
-    leafSize: 0.52,
+    leafSize: 0.58,
     accent: '#d9a23a',
     accentAmount: 0,
     moss: '#6e8f3c', // moss on the roots and lower trunk ...
@@ -108,7 +108,7 @@ defineAsset('tree.elder', {
   build(p, rng) {
     return broadleaf(p, rng, {
       fork: [0.24, 0.3], lean: 0.12, wobble: 0.2, roots: [6, 7], rootReach: 3.6, limbs: [4, 5], clumps: [13, 15], size: [0.3, 0.44],
-      squash: [0.55, 0.8], wide: 0.34, low: -0.5, crownBase: 0.16, reach: 0.6, rise: [0.16, 0.34], lopsided: 0.18, cardCount: 1150, spreadK: [1, 1.1],
+      squash: [0.55, 0.8], wide: 0.34, low: -0.5, crownBase: 0.16, reach: 0.6, rise: [0.16, 0.34], lopsided: 0.18, cardCount: 900, spreadK: [1, 1.1],
       crown: { tiles: 3 }, gnarl: 0.15, bow: 0.2,
     });
   },

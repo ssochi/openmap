@@ -3,7 +3,7 @@
 // at a point on the ground, leans towards the sun and turns about its own axis to face the camera. The beams
 // follow the time of day (colour, lean) and disappear at night, under a very low sun and close to the camera.
 import {
-  AdditiveBlending, BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, ShaderMaterial, Sphere, Vector3,
+  AddEquation, BufferAttribute, CustomBlending, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OneFactor, OneMinusSrcColorFactor, ShaderMaterial, Sphere, Vector3,
 } from 'three';
 import { rng } from '../modeler/math.js';
 import { RENDER_ORDER } from '../render/order.js';
@@ -94,7 +94,9 @@ export function createLightShafts(terrain, options = {}) {
     vertexShader: VERT,
     fragmentShader: FRAG,
     uniforms: { ...sceneUniforms, uStrength: { value: o.strength } },
-    transparent: true, depthWrite: false, blending: AdditiveBlending, side: 2,
+    transparent: true, depthWrite: false, side: 2,
+    // Screen blending: beams lighten what is dark behind them and never burn out bright haze, with or without a post pass.
+    blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcColorFactor,
   });
   const mesh = new Mesh(geo, material);
   mesh.name = 'light-shafts';
