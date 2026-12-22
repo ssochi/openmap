@@ -46,13 +46,14 @@ export const MAPS = [
   {
     id: 'demo',
     title: '湖谷',
-    subtitle: '雪山、瀑布、湖泊和台地 · 512 m',
+    subtitle: '雪山瀑布下的湖谷，湖岬上立着古门 · 512 m',
     load: () => import('../../maps/demo.js'),
     viewpoints: [
-      { name: '雪山瀑布', position: [-40, 30, 60], target: [-150, 60, -150], mode: 'fly' },
-      { name: '湖边', position: [120, 28, 95], target: [40, 8, 10], mode: 'fly' },
-      { name: '林间小路', position: [-40, null, 205], target: [-75, null, 120], mode: 'walk' },
-      { name: '台地顶上', position: [150, null, -40], target: [0, null, 40], mode: 'walk' },
+      { name: '湖岬古门', position: [40, 40, 22], target: [84, 35, -34], mode: 'fly' },
+      { name: '瀑布下的营地', position: [5, null, -18], target: [-20, 17, -54], mode: 'walk' },
+      { name: '林间小路', position: [-54, null, 80], target: [-66, null, 36], mode: 'walk' },
+      { name: '踏石渡口', position: [47, 17, 121], target: [67, 12, 78], mode: 'fly' },
+      { name: '门下远眺', position: [78, 39.5, -21], target: [42, 10, 50], mode: 'fly' },
     ],
   },
   {
@@ -73,10 +74,11 @@ export const MAPS = [
   {
     id: 'hello',
     title: '小岛',
-    subtitle: '最简单的示例地图 · 384 m',
+    subtitle: '最简单的示例地图：瀑布、小湖和山丘上的石门 · 384 m',
     load: () => import('../../maps/hello.js'),
     viewpoints: [
-      { name: '湖边', position: [45, null, 30], target: [0, null, 0], mode: 'walk' },
+      { name: '湖边', position: [27, null, 33], target: [-14, 14, -40], mode: 'walk' },
+      { name: '石门小丘', position: [58, null, 14], target: [49, 14, -30], mode: 'walk' },
     ],
   },
 ];
