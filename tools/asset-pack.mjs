@@ -28,14 +28,14 @@ function buildTime(keys) {
   return performance.now() - t0;
 }
 
-export async function buildAssetPack(ids = MAPS.map((m) => m.id), { all = false } = {}) {
+export async function buildAssetPack(ids = MAPS.map((m) => m.id), { all = false, maps = MAPS } = {}) {
   const entries = new Map();
   for (const tier of ['full', 'mobile']) {
     setShaderTier(tier);
     releaseAssetCaches({ parts: true }); // some levels differ between the tiers
     recordParts((e) => entries.set(`${tier}|${e.key}`, { tier, ...e }));
     for (const id of ids) {
-      const mod = await MAPS.find((m) => m.id === id).load();
+      const mod = await maps.find((m) => m.id === id).load();
       const map = new WorldMap(mod.config || {});
       await mod.default(map);
       map.build(new Scene());
