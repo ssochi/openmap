@@ -2,28 +2,31 @@
 // and the fire inside shines out of the gap. When it grows up the lid stays open and the fire comes out.
 import { makeRig } from '../../../assets/animals-kit.js';
 import { defineYao } from './define.js';
-import { blob, cheek, disc, face, faceBones, limb, lod, made, mix, PAIR, skin, smoothstep, spot, turned, twice } from './kit.js';
+import { PAIR, blob, blush, disc, faceBones, gaze, girth, limb, lod, made, mix, rolled, skin, smoothstep, spline, spot, tongue, turn, turned, twice } from './kit.js';
 import { bump, clamp, habit, hold, key, lerp, max, sin, wave } from './motion.js';
 
 const SMALL = {
   id: 'zaobeng', height: 0.56, radius: 0.24, k: 1,
-  pot: [[0, 0.062], [0.075, 0.064], [0.142, 0.115], [0.172, 0.2], [0.168, 0.28], [0.142, 0.345], [0.13, 0.372]],
-  rim: [0.13, 0.372], lid: 0.172, dome: 0.075, eye: [0.042, 0.056], eyeY: 0.255, eyeYaw: 28, mouthY: 0.193, flame: 0.55, arms: 1, rest: 0,
-  coat: '#ee6a3a', dark: '#c2452c', belly: '#ffe2b0', legs: '#d2502f', feet: '#7a3036', iron: '#4b5164', blush: '#ff6f61',
+  pot: [[0, 0.06], [0.078, 0.06], [0.106, 0.078], [0.15, 0.125], [0.174, 0.2], [0.168, 0.275], [0.143, 0.335], [0.128, 0.366]],
+  rim: [0.13, 0.372], lid: 0.172, dome: 0.075, eye: [0.042, 0.056], eyeY: 0.25, eyeYaw: 28, mouthY: 0.187, flame: 0.55, arms: 1, rest: 0,
+  // Glaze: lower edge, then its drips [angle, length, width].
+  glaze: 0.33, drips: [[0.1, 0.034, 0.15], [-0.62, 0.012, 0.2], [0.98, 0.05, 0.16], [-1.18, 0.092, 0.17], [1.62, 0.115, 0.19], [2.25, 0.05, 0.17], [2.85, 0.12, 0.2], [-1.85, 0.045, 0.18], [-2.45, 0.1, 0.18]],
+  coat: '#ec7440', dark: '#a93f2c', light: '#f9a35c', belly: '#ffe3b4', legs: '#c9492d', feet: '#6b2a35', iron: '#4a5168', blush: '#ff6f61', gloss: '#8e3029', thin: '#d8752f',
 };
 const BIG = {
   id: 'zaobeng2', height: 0.98, radius: 0.36, k: 1.42,
-  pot: [[0, 0.075], [0.07, 0.077], [0.13, 0.115], [0.166, 0.19], [0.17, 0.275], [0.15, 0.352], [0.138, 0.385]],
-  rim: [0.138, 0.385], lid: 0.182, dome: 0.07, eye: [0.038, 0.049], eyeY: 0.27, eyeYaw: 27, mouthY: 0.207, flame: 1, arms: 1.35, rest: -1.72,
-  coat: '#d24a30', dark: '#8f2c2a', belly: '#ffd092', legs: '#a93529', feet: '#54262f', iron: '#3f4457', blush: '#ff8a4c',
+  pot: [[0, 0.075], [0.074, 0.075], [0.1, 0.088], [0.142, 0.125], [0.17, 0.19], [0.176, 0.27], [0.156, 0.345], [0.136, 0.378]],
+  rim: [0.138, 0.385], lid: 0.182, dome: 0.07, eye: [0.038, 0.049], eyeY: 0.262, eyeYaw: 27, mouthY: 0.2, flame: 1, arms: 1.35, rest: -1.72,
+  glaze: 0.322, drips: [[0, 0.028, 0.1], [0.92, 0.075, 0.15], [-0.98, 0.05, 0.14], [1.42, 0.15, 0.17], [-1.5, 0.12, 0.18], [1.95, 0.06, 0.16], [2.45, 0.14, 0.18], [3.05, 0.08, 0.17], [-2.1, 0.07, 0.16], [-2.6, 0.16, 0.18]],
+  coat: '#cf4f30', dark: '#7c2528', light: '#ee8240', belly: '#ffcf8e', legs: '#9c3128', feet: '#48222c', iron: '#3d4256', blush: '#ff8a4c', gloss: '#5f2027', thin: '#b9502a',
 };
 
 function build(S, level) {
   const { k } = S, [rr, ry] = S.rim, parts = [], big = S.rest !== 0;
-  const s3 = (p) => p.map((v) => v * k), hinge = s3([0, ry + 0.02, -rr * 0.95]);
-  const bellyAt = (p) => smoothstep(1.05, 0.6, Math.hypot(p.x / (0.13 * k), (p.y - 0.13 * k) / (0.115 * k))) * smoothstep(0, 0.07 * k, p.z);
-  const coat = (p) => mix(mix(mix(S.dark, S.coat, smoothstep(0.05 * k, 0.17 * k, p.y)), '#f58a4a', 0.55 * smoothstep(0.2 * k, 0.34 * k, p.y)), S.belly, bellyAt(p));
-  const body = turned(S.pot.map(([r, y]) => [r * k, y * k]), { sides: lod(level, 19, 7), rings: lod(level, 8, 4), sz: 0.96, paint: coat });
+  const s3 = (p) => p.map((v) => v * k), hinge = s3([0, ry + 0.02, -rr * 0.95]), wide = girth(S.pot);
+  const bellyAt = (p) => smoothstep(1.1, 0.55, Math.hypot(p.x / (0.13 * k), (p.y - 0.125 * k) / (0.112 * k))) * smoothstep(0, 0.07 * k, p.z);
+  const coat = (p) => mix(mix(mix(S.dark, S.coat, smoothstep(0.055 * k, 0.19 * k, p.y)), S.light, 0.6 * smoothstep(0.17 * k, 0.33 * k, p.y)), S.belly, bellyAt(p));
+  const body = turned(S.pot.map(([r, y]) => [r * k, y * k]), { sides: lod(level, 22, 8), rings: lod(level, 7, 4), sz: 0.96, paint: coat });
   const hit = skin(body);
   const eyes = [1, -1].map((s) => spot(hit, { yaw: s * S.eyeYaw, y: S.eyeY * k })), mouth = spot(hit, { y: S.mouthY * k });
   const rig = makeRig({
@@ -40,53 +43,101 @@ function build(S, level) {
   });
   parts.push([made('clay', body), 'pot']);
 
-  // Rim of the pot and the embers in it.
-  const lip = [[rr - 0.012, ry - 0.014], [rr + 0.018, ry - 0.006], [rr + 0.014, ry + 0.016], [rr - 0.014, ry + 0.018]];
-  if (level < 2) parts.push([turned(lip.map((v) => s3(v)), { sides: lod(level, 20, 8), rings: 0, sz: 0.96, paint: (p, f) => mix(S.dark, '#ffb04a', f.t) }), 'pot']);
-  parts.push([turned([[rr - 0.004, ry - 0.004], [rr - 0.022, ry + 0.034], [0, ry + 0.044]].map((v) => s3(v)), { sides: lod(level, 14, 6), rings: 0, paint: (p, f) => mix('#ffb52e', '#fff3a8', f.t) }), 'pot']);
-
-  // The lid: an iron hat with a wooden knob.
+  // Glaze that ran down from the rim while the pot was fired, and stopped in fat drops: it wears it like a fringe.
+  const far = (a, b) => { const d = Math.abs(a - b) % (Math.PI * 2); return Math.min(d, Math.PI * 2 - d); }, glazed = (y) => mix(S.gloss, S.thin, smoothstep(0.3 * k, ry * k, y) * 0.85);
+  const edge = (a) => S.drips.reduce((y, [at, len, w]) => y - 0.42 * len * Math.exp(-((far(a, at) / (w * 1.05)) ** 2)), S.glaze - 0.003 * Math.sin(a * 3 + 1));
+  const rows = level === 2 ? [[0, 0.004], [1, 0.005]] : level ? [[0, -0.004], [0.16, 0.0065], [1, 0.005]] : [[0, -0.004], [0.07, 0.0045], [0.2, 0.0085], [0.5, 0.0055], [1, 0.005]];
+  const glaze = turned(rows.map(([t]) => [1, t]), {
+    sides: level === 2 ? 8 : level ? 20 : 38, rings: 0, sz: 0.96,
+    shape: (p, { a, t }) => { const y0 = level === 2 ? S.glaze - 0.02 : edge(a), i = Math.round(t * (rows.length - 1)), y = lerp(y0, ry - 0.004, rows[i][0]), r = wide(y) + rows[i][1]; p.set(Math.sin(a) * r * k, y * k, Math.cos(a) * r * 0.96 * k); },
+    paint: (p) => glazed(p.y),
+  });
+  parts.push([made('enamel', glaze), 'pot']);
+  if (level < 2) for (const [a, len, w] of S.drips) {
+    if (len < 0.03) continue;
+    const y1 = S.glaze - len, wr = w * 0.115, top = S.glaze + 0.006, end = y1 + wr * 0.7, dx = Math.sin(a), dz = Math.cos(a), at = (y, r, out) => { const q = wide(y) + out; return [dx * q, y, dz * q * 0.96, r]; };
+    parts.push([made('enamel', limb([at(top, wr * 1.5, -0.003), at(lerp(top, end, 0.4), wr * 1.08, 0.0025), at(lerp(top, end, 0.75), wr * 0.92, 0.0025), at(end, wr * 1.02, 0.003)].map((v) => s3(v)), { sides: level ? 4 : 6, rings: level ? 2 : 4, caps: level ? 1 : 2, flat: 0.5, face: [dx, 0, dz], paint: (t, p) => mix(glazed(p.y), '#5c1f22', 0.35 * smoothstep(0.5, 1, t)) })), 'pot']);
+  }
+  // The lip is rolled over; the glaze wore thin on it.
+  parts.push([made('enamel', rolled(rr * k, (ry + 0.004) * k, 0.017 * k, { h: 0.0135 * k, sides: lod(level, 21, 8), around: [6, 4, 3][level], sz: 0.96, paint: (p) => mix(S.gloss, mix(S.thin, '#ffb35a', 0.5), smoothstep((ry - 0.006) * k, (ry + 0.016) * k, p.y)) })), 'pot']);
+  // Embers: a bed of coals that shows in the gap.
   const y0 = ry + 0.042, R = S.lid;
-  const hat = [[0, y0 + 0.018], [R * 0.97, y0 - 0.005], [R * 1.06, y0 + 0.006], [R * 1.0, y0 + 0.023], [R * 0.78, y0 + S.dome * 0.64], [R * 0.42, y0 + S.dome * 0.94], [0, y0 + S.dome]];
-  const cap = turned((level === 2 ? hat.filter((_, i) => i !== 1 && i !== 4) : hat).map((v) => s3(v)), { sides: lod(level, 22, 8), rings: 0, sz: 0.98, paint: (p, { t }) => {
-    const y = p.y / k - y0;
-    return t < 0.2 ? mix('#ffb03a', '#a8482e', t * 6) : y < 0.026 ? mix('#a9aec0', S.iron, smoothstep(0.014, 0.026, y)) : mix(S.iron, '#969db6', smoothstep(0.02, S.dome, y) * 0.8);
+  parts.push([made('glow', turned([[rr - 0.012, ry - 0.004], [rr - 0.02, ry + 0.016], [rr - 0.032, ry + (big ? 0.022 : 0.038)], [0, ry + (big ? 0.02 : 0.046)]].map((v) => s3(v)), { sides: lod(level, 11, 6), rings: 0, paint: (p, f) => mix('#e2441c', '#ffc848', smoothstep(0, 0.6, f.t)) })), 'pot']);
+  if (big && !level) for (let i = 0; i < 8; i++) {
+    const a = i * 0.785 + 0.3, r = 0.098 + 0.008 * Math.sin(i * 5);
+    parts.push([made('glow', blob(s3([Math.sin(a) * r, ry + 0.024, Math.cos(a) * r]), s3([0.026 + 0.004 * Math.sin(i * 3), 0.017, 0.022]), { sides: 6, rings: 3, pow: 0.8, paint: (p) => mix('#ff9a28', '#6e2420', smoothstep(-0.006 * k, 0.014 * k, p.y)) })), 'pot']);
+  }
+  // The stove mouth in its back: a clay arch, the fire behind two iron bars.
+  if (level < 2) {
+    const m = spot(hit, { yaw: 180, y: 0.155 * k }), arch = (a) => (Math.cos(a) < -0.35 ? 0.35 / -Math.cos(a) * 1.35 : 1), w = (big ? 0.056 : 0.05) * k, rim = [];
+    for (let i = 0; i <= 12; i++) { const a = Math.PI + (i / 12) * Math.PI * 2, q = arch(a); rim.push([Math.sin(a) * w * q, Math.cos(a) * w * q]); }
+    parts.push([made('clay', disc(m, { rx: w * 1.06, lift: 0.001, rings: 1, sides: level ? 10 : 18, form: arch, paint: '#4a1c20' })), 'pot'], [made('glow', disc(m, { rx: w * 0.9, lift: 0.003, rings: 1, sides: level ? 10 : 18, form: arch, paint: (r, x, y) => mix('#ffdf74', '#ea4a1c', smoothstep(-0.5, 0.9, y + r * 0.25)) })), 'pot']);
+    const P = rim.map(([x, y]) => { const v = m(x, y, 0.004 * k); return [v.p.x, v.p.y, v.p.z, 0.0125 * k]; });
+    parts.push([made('clay', limb(P, { sides: level ? 4 : 6, rings: level ? 10 : 18, caps: 1, face: [0, 0, -1], paint: (t, p, c) => mix(S.dark, S.light, 0.5 + 0.5 * c) })), 'pot']);
+    for (const x of [-0.34, 0.34]) { const a = m(x * w, -0.5 * w, 0.005 * k).p, b = m(x * w, 0.95 * w, 0.005 * k).p; parts.push([made('iron', limb([[...a.toArray(), 0.0062 * k], [(a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2 - 0.004 * k, 0.0062 * k], [...b.toArray(), 0.0062 * k]], { sides: level ? 4 : 6, rings: level ? 1 : 3, caps: 1, paint: '#4a4f63' })), 'pot']); }
+  }
+
+  // The lid: a cast iron hat with a rolled brim, one raised ring and a turned wooden knob; a little crooked on the small one.
+  const D = S.dome, tilt = (m) => (big ? m : turn(m, { z: 4, about: [0, y0, 0] }));
+  const hat = level === 2 ? [[0, y0 + 0.018], [R * 1.06, y0 + 0.006], [R, y0 + 0.023], [R * 0.42, y0 + D * 0.94], [0, y0 + D]]
+    : [[0, y0 + D * 0.55], [R * 0.45, y0 + D * 0.42], [R * 0.86, y0 + 0.012], [R * 0.95, y0 - 0.003], [R * 1.02, y0 - 0.006], [R * 1.075, y0 + 0.001], [R * 1.085, y0 + 0.01], [R * 1.05, y0 + 0.0185], [R * 0.99, y0 + 0.0225], [R * 0.95, y0 + 0.0245], [R * 0.86, y0 + D * 0.53],
+      [R * 0.7, y0 + D * 0.73], [R * 0.645, y0 + D * 0.78], [R * 0.625, y0 + D * 0.865], [R * 0.57, y0 + D * 0.885], [R * 0.545, y0 + D * 0.84], [R * 0.4, y0 + D * 0.92], [R * 0.2, y0 + D * 0.98], [0, y0 + D]].filter((_, i) => !(level ? [2, 4, 5, 8, 9, 12, 13, 15, 17] : [2, 9, 12, 17]).includes(i));
+  const inner = level === 2 ? 0.2 : level ? 0.21 : 0.14;
+  const cap = turned(hat.map((v) => s3(v)), { sides: lod(level, 20, 8), rings: 0, sz: 0.98, paint: (p, { t }) => {
+    const y = p.y / k - y0, r = Math.hypot(p.x, p.z) / (R * k);
+    if (t < inner) return mix(big ? '#5a2a2c' : '#ff9a34', '#2c2430', smoothstep(0.1, 0.95, r)); // soot, and the fire on it
+    return y < 0.023 && r > 0.9 ? mix(S.iron, '#9aa3bb', smoothstep(0.004, 0.018, y)) : mix(mix('#343a4e', S.iron, smoothstep(0.02, D * 0.5, y)), '#7c87a3', smoothstep(D * 0.5, D, y) * 0.75);
   } });
-  parts.push([made('iron', cap), 'lid']);
+  parts.push([tilt(made('iron', cap)), 'lid']);
   // Vents: the fire shows through the iron from above, too.
   if (level < 2) {
     const top = skin(cap);
-    for (const yaw of [0, 60, -60, 135, -135]) parts.push([disc(spot(top, { yaw, y: (y0 + S.dome * 0.5) * k, tip: 62, out: R * 0.62 * k }), { rx: 0.017 * k, ry: 0.024 * k, rings: 1, sides: level ? 5 : 8, lift: 0.003, paint: (r) => mix('#fff6b0', '#ff9a2a', r) }), 'lid']);
+    for (const yaw of [0, 72, -72, 144, -144]) {
+      const at = spot(top, { yaw, y: (y0 + D * 0.5) * k, tip: 62, out: R * 0.77 * k });
+      parts.push([made('iron', disc(at, { rx: 0.026 * k, ry: 0.02 * k, rings: 1, sides: level ? 7 : 14, lift: 0.0015, bulge: 0.0025, paint: '#6d7690' })), 'lid']);
+      parts.push([made('glow', disc(at, { rx: 0.019 * k, ry: 0.013 * k, rings: 1, sides: level ? 6 : 12, lift: 0.0042, paint: (r) => mix('#ffe98a', '#ff8a1e', r) })), 'lid']);
+    }
   }
-  parts.push([blob(s3([0, y0 + S.dome + 0.016, 0]), s3([0.033, 0.028, 0.033]), { sides: lod(level, 9, 5), rings: lod(level, 5, 3), paint: (p) => mix('#a9662f', '#f0b765', smoothstep(-0.02 * k, 0.02 * k, p.y)) }), 'lid']);
+  const knob = [[0, 0], [0.026, 0.0], [0.026, 0.006], [0.015, 0.012], [0.014, 0.018], [0.027, 0.026], [0.033, 0.038], [0.028, 0.051], [0.014, 0.058], [0, 0.06]].map(([r, y]) => s3([r, y0 + D - 0.004 + y * 0.82]));
+  parts.push([tilt(made('wood', level === 2 ? blob(s3([0, y0 + D + 0.02, 0]), 0.03 * k, { sides: 5, rings: 3, paint: '#c98a48' }) : turned(knob, { sides: lod(level, 8, 6), rings: level ? 4 : 9, paint: (p) => mix('#8a4a2a', '#eab06a', smoothstep((y0 + D + 0.006) * k, (y0 + D + 0.044) * k, p.y)) }))), 'lid']);
+  if (level < 2) parts.push([tilt(made('brass', rolled(0.026 * k, (y0 + D + 0.001) * k, 0.006 * k, { sides: lod(level, 9, 6), around: level ? 3 : 4, paint: '#d9a13f' }))), 'lid']);
 
-  // Fire: one fat curl and two small ones.
-  const lick = (x, z, h, r, lean) => limb([[x, ry - 0.02, z, r * 0.7], [x * 1.1, ry + h * 0.3, z, r], [x * 1.1 + lean, ry + h * 0.62, z - 0.01, r * 0.62], [x + lean * 0.4, ry + h, z, r * 0.1]].map((v) => s3(v)), {
-    sides: lod(level, 7, 4), rings: lod(level, 5, 3), caps: 1, paint: (t) => mix(mix('#fff3a8', '#ffb02a', smoothstep(0.05, 0.5, t)), '#f0522a', smoothstep(0.45, 1, t)),
-  });
-  const F = big ? 1 : 0.8;
-  parts.push([lick(0, 0, 0.27 * F, 0.088, 0.03), 'flame']);
-  if (level < 2) parts.push([lick(0.055, 0.02, 0.15 * F, 0.05, 0.02), 'flame'], [lick(-0.06, -0.01, 0.17 * F, 0.052, -0.026), 'flame']);
+  // Fire: a crown of tongues round a tall one.
+  const F = big ? 1 : 0.8, fire = big
+    ? [[0, 0, 0.29, 0.082, [0.045, -0.02]], [0.062, 0.03, 0.17, 0.05, [0.04, 0.02]], [-0.066, 0.02, 0.2, 0.052, [-0.035, 0]], [0.02, -0.055, 0.22, 0.052, [0.06, -0.05]], [-0.01, 0.068, 0.11, 0.04, [-0.03, 0.03]], [-0.05, -0.05, 0.15, 0.045, [-0.05, -0.04]]]
+    : [[0, 0, 0.27, 0.08, [0.04, 0]], [0.055, 0.02, 0.15, 0.048, [0.03, 0.02]], [-0.06, -0.01, 0.17, 0.05, [-0.03, 0]]];
+  for (const [x, z, h, r, lean] of level === 2 ? fire.slice(0, 1) : level ? fire.slice(0, 3) : fire) parts.push([tongue(level, { at: s3([x, ry - 0.016, z]), h: (h * F + 0.004) * k, hot: z > 0.05 ? 1.7 : 1, r: r * k * (level === 2 ? 1.25 : 1), lean: lean.map((v) => v * k) }), 'flame']);
 
-  // Feelers with glowing tips (they carry the outline of a cricket).
+  // Feelers: ringed whips with an ember in a little cup at the end (they carry the outline of a cricket).
   for (const s of [1, -1]) {
-    const path = [[s * 0.085, ry - 0.012, 0.105, 0.013], [s * 0.15, ry + 0.03, 0.185, 0.0125], [s * 0.205, ry + 0.12, 0.2, 0.012], [s * 0.235, ry + 0.185, 0.14, 0.011]].map((v) => s3(v));
-    parts.push([limb(path, { sides: lod(level, 5, 3), rings: lod(level, 5, 2), caps: 1, paint: (t) => mix(S.dark, S.feet, t) }), 'feeler']);
-    parts.push([blob(path[3].slice(0, 3), 0.03 * k, { sides: lod(level, 8, 4), rings: lod(level, 4, 2), paint: (p) => mix('#ff7a1f', '#ffe07a', smoothstep(-0.02 * k, 0.02 * k, p.y)) }), 'feeler']);
+    const path = (big ? [[s * 0.088, ry - 0.022, 0.108, 0.016], [s * 0.15, ry + 0.02, 0.185, 0.0135], [s * 0.215, ry + 0.115, 0.2, 0.0105], [s * 0.245, ry + 0.185, 0.14, 0.0085]]
+      : [[s * 0.082, ry - 0.022, 0.105, 0.0155], [s * 0.15, ry + 0.022, 0.185, 0.0125], [s * 0.21, ry + 0.112, 0.2, 0.0095], [s * 0.235, ry + 0.182, 0.14, 0.0075]]).map((v) => s3(v)), tip = path[3].slice(0, 3);
+    parts.push([made('horn', limb(path, { sides: lod(level, 4, 3), rings: lod(level, 6, 2), caps: 1, paint: (t) => mix(S.legs, S.feet, smoothstep(0, 0.75, t)) })), 'feeler']);
+    if (level < 2) { parts.push([made('horn', blob(spline(path, 0.05).slice(0, 3), 0.022 * k, { sides: lod(level, 5, 4), rings: lod(level, 3, 2), paint: S.legs })), 'feeler']); parts.push([made('horn', turned([[0.007, -0.016], [0.02, -0.01], [0.0275, 0.002], [0.0285, 0.007], [0.025, 0.008]].map((v) => s3(v)), { at: tip, sides: lod(level, 6, 5), rings: 0, paint: (p) => mix(S.feet, S.legs, smoothstep(-0.012 * k, 0.008 * k, p.y)) })), 'feeler']); }
+    parts.push([made('glow', blob([tip[0], tip[1] + 0.016 * k, tip[2]], s3([0.025, 0.034, 0.025]), { sides: lod(level, 6, 4), rings: lod(level, 5, 3), shape: (p) => { const u = smoothstep(0, 0.036 * k, p.y); p.x *= 1 - 0.45 * u; p.z *= 1 - 0.45 * u; }, paint: (p) => mix(mix('#ff7a1c', '#ffdc70', smoothstep(-0.03 * k, -0.006 * k, p.y)), '#ff6a20', smoothstep(0.008 * k, 0.034 * k, p.y)) })), 'feeler']);
   }
 
   for (const [n, s] of PAIR) {
-    const q = S.arms;
-    parts.push([limb([[s * 0.145, 0.215, 0.055, 0.026], [s * 0.185, 0.195, 0.085, 0.025 * q], [s * 0.2, 0.165, 0.125, 0.032 * q]].map((v) => s3(v)), { sides: lod(level, 7, 3), rings: lod(level, 3, 1), caps: level ? 1 : 2, paint: (t) => mix(S.legs, S.feet, smoothstep(0.45, 0.75, t)) }), `arm${n}`]);
-    // Hind legs: a fat drumstick up to the knee, the shin down again, a long foot.
-    parts.push([limb([[s * 0.12, 0.13, -0.03, 0.05], [s * 0.175, 0.185, -0.08, 0.066], [s * 0.208, 0.29, -0.135, 0.037]].map((v) => s3(v)), { sides: lod(level, 9, 4), rings: lod(level, 4, 2), caps: level ? 1 : 2, paint: (t, p, c) => mix(mix(S.legs, S.coat, 0.6 * (0.5 + 0.5 * c)), S.dark, smoothstep(0.6, 1, t)) }), `hip${n}`]);
-    parts.push([limb([[s * 0.21, 0.29, -0.137, 0.03], [s * 0.212, 0.16, -0.125, 0.026], [s * 0.208, 0.05, -0.105, 0.028]].map((v) => s3(v)), { sides: lod(level, 6, 3), rings: lod(level, 3, 1), caps: 1, paint: (t) => mix(S.legs, S.feet, smoothstep(0.35, 0.8, t)) }), `knee${n}`]);
-    parts.push([limb([[s * 0.207, 0.034, -0.13, 0.03], [s * 0.215, 0.037, -0.04, 0.037], [s * 0.225, 0.032, 0.05, 0.031]].map((v) => s3(v)), { sides: lod(level, 7, 4), rings: lod(level, 2, 1), caps: level ? 1 : 2, both: true, paint: (t, p) => mix('#4a2028', S.feet, smoothstep(0, 0.06 * k, p.y)) }), `knee${n}`]);
+    const q = S.arms, shin = (t) => mix(S.legs, S.feet, smoothstep(0.2, 0.85, t));
+    // Arms: thin at the shoulder, a mitten with a thumb.
+    parts.push([made('horn', limb([[s * 0.142, 0.217, 0.055, 0.022], [s * 0.175, 0.203, 0.08, 0.0225 * q], [s * 0.194, 0.178, 0.112, 0.029 * q], [s * 0.198, 0.158, 0.132, 0.029 * q]].map((v) => s3(v)), { sides: lod(level, 7, 3), rings: lod(level, 4, 1), caps: level ? 1 : 3, paint: (t) => mix(S.legs, S.feet, smoothstep(0.3, 0.75, t)) })), `arm${n}`]);
+    if (level < 2) parts.push([made('horn', limb([[s * 0.185, 0.178, 0.12, 0.012 * q], [s * 0.168, 0.178, 0.142, 0.0135 * q], [s * 0.162, 0.186, 0.156, 0.011 * q]].map((v) => s3(v)), { sides: level ? 4 : 6, rings: level ? 1 : 2, caps: level ? 1 : 2, paint: S.feet })), `arm${n}`]);
+    // Hind legs: a fat drumstick up to the knee, the shin down again with its spurs, a long foot.
+    parts.push([made('horn', limb([[s * 0.112, 0.118, -0.018, 0.045], [s * 0.15, 0.148, -0.05, 0.07], [s * 0.185, 0.21, -0.095, 0.062], [s * 0.204, 0.268, -0.127, 0.038], [s * 0.21, 0.3, -0.142, 0.03]].map((v) => s3(v)), { sides: lod(level, 9, 4), rings: lod(level, 7, 2), caps: level ? 1 : 2, paint: (t, p, c) => mix(mix(S.legs, S.coat, 0.75 * smoothstep(-0.4, 0.9, c)), S.dark, Math.max(smoothstep(0.62, 1, t), 0.5 * smoothstep(0.2, -0.8, c))) })), `hip${n}`]);
+    parts.push([made('horn', limb([[s * 0.21, 0.29, -0.137, 0.031], [s * 0.212, 0.215, -0.131, 0.021], [s * 0.21, 0.12, -0.118, 0.0205], [s * 0.208, 0.045, -0.102, 0.026]].map((v) => s3(v)), { sides: lod(level, 6, 3), rings: lod(level, 5, 1), caps: 1, paint: shin })), `knee${n}`]);
+    if (level < 2) for (const [y, l] of big ? [[0.225, 0.036], [0.175, 0.034], [0.125, 0.028]] : [[0.205, 0.026], [0.145, 0.024]]) parts.push([made('horn', limb([[s * 0.211, y, -0.136, 0.012], [s * 0.215, y + 0.004, -0.15 - l * 0.4, 0.009], [s * 0.218, y + 0.016, -0.148 - l, 0.0015]].map((v) => s3(v)), { sides: lod(level, 4, 3), rings: level ? 1 : 2, caps: 1, paint: (t) => mix(S.feet, '#f0b98a', smoothstep(0.3, 1, t)) })), `knee${n}`]);
+    parts.push([made('horn', limb([[s * 0.206, 0.03, -0.128, 0.026], [s * 0.21, 0.034, -0.07, 0.034], [s * 0.217, 0.034, 0, 0.036], [s * 0.226, 0.033, 0.052, 0.0335]].map((v) => s3(v)), { sides: lod(level, 7, 4), rings: lod(level, 3, 1), caps: level ? 1 : 2, both: true, paint: (t, p) => mix(mix('#34161f', S.feet, smoothstep(0, 0.05 * k, p.y)), S.legs, 0.55 * smoothstep(0.035 * k, 0.07 * k, p.y)) })), `knee${n}`]);
   }
 
-  for (const p of parts) if (/feeler|arm|hip|knee/.test(p[1])) made('shell', p[0]);
-  parts.push(...face(level, { eyes, mouth, rx: S.eye[0] * k, ry: S.eye[1] * k, iris: '#e0702a', home: 'pot', smile: [0.02 * k, 0.012 * k], open: [0.027 * k, 0.026 * k], tilt: -4, brow: big ? 1.25 : 1 }));
-  if (level < 2) for (const s of [1, -1]) parts.push([cheek(spot(hit, { yaw: s * 50, y: (S.mouthY + 0.004) * k }), 0.027 * k, S.blush, coat, level), 'pot']);
+  if (big && level < 2) {
+    // Grown up: an iron collar with brass rivets.
+    const y = 0.349, r = wide(y) + 0.008;
+    parts.push([made('iron', rolled(r * k, y * k, 0.0075 * k, { h: 0.0125 * k, sides: lod(level, 21), around: level ? 3 : 5, sz: 0.96, paint: (p) => mix('#2f3447', '#717b96', smoothstep((y - 0.01) * k, (y + 0.012) * k, p.y)) })), 'pot']);
+    if (!level) for (let i = 0; i < 9; i++) { const a = ((i + 0.5) / 9) * Math.PI * 2; parts.push([made('brass', blob(s3([Math.sin(a) * (r + 0.0075), y, Math.cos(a) * (r + 0.0075) * 0.96]), 0.0068 * k, { sides: 6, rings: 3, paint: '#dba447' })), 'pot']); }
+  }
+
+  parts.push(...gaze(level, { eyes, mouth, rx: S.eye[0] * k, ry: S.eye[1] * k, iris: big ? '#f08a24' : '#e0702a', home: 'pot', smile: [0.02 * k, 0.012 * k], open: [0.027 * k, 0.026 * k], tilt: big ? 6 : -4, brow: big ? 1.25 : 1, lash: big ? 1.35 : 0.85 }));
+  if (level < 2) for (const s of [1, -1]) parts.push([made('clay', blush(spot(hit, { yaw: s * 50, y: (S.mouthY + 0.004) * k }), 0.027 * k, S.blush, coat, level)), 'pot']);
   return { rig, parts };
 }
 
