@@ -27,15 +27,19 @@ async function run(name, width, height, touch) {
   await g.step(0.5);
   if (!(await g.touch.press('阿芒，下山'))) fail('no hero to choose');
   await until('the call', () => !!document.querySelector('.say'));
-  await g.game((o) => { o.story.jump('bridge'); });
-  await until('walking', (o) => o.mode === 'field');
-  await g.step(1);
+  for (let i = 0; i < 40 && !(await g.game((o) => o.mode === 'field' && !document.querySelector('.say, .opts'))); i++) { // the telephone call, tapped through
+    const spot = await g.evaluate(() => { const r = (document.querySelector('.opts .b') ?? document.querySelector('.say'))?.getBoundingClientRect(); return r && [r.x + r.width / 2, r.y + r.height / 2]; });
+    if (spot) await (touch ? g.touch.tap(...spot) : g.page.mouse.click(...spot));
+    await g.step(0.7);
+  }
+  await until('walking', (o) => o.mode === 'field' && o.state.step === 'firstFight', 10);
+  if (!(await g.game((o) => !!o.audio.context))) fail('no sound after the first tap');
   const from = await g.game((o) => [o.player.x, o.player.z]);
   if (touch) { await g.touch.drag([width * 0.24, height * 0.76], [width * 0.24, height * 0.76 - 55], { hold: true, id: 1 }); await g.step(1); await g.touch.up(1); } else { await g.page.keyboard.down('KeyW'); await g.step(1); await g.page.keyboard.up('KeyW'); }
   const to = await g.game((o) => [o.player.x, o.player.z]);
   if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1) fail('the hero does not walk');
   await picture('field');
-  const info = await g.game((o) => ({ level: o.engine.quality, draws: o.engine.draws, triangles: o.engine.triangles, programs: o.engine.renderer.info.programs.length, packed: Object.keys(globalThis.__OPENMAP_ASSETS ?? {}).length === 0 }));
+  const info = await g.game((o) => ({ level: o.engine.quality, draws: o.engine.draws, triangles: o.engine.triangles, programs: o.engine.renderer.info.programs.length }));
   say(JSON.stringify(info));
   for (const k of ['draws', 'triangles']) if (info[k] > BUDGET[name][k]) fail(`${info[k]} ${k}, at most ${BUDGET[name][k]}`);
   if (await g.evaluate(() => { globalThis.__lose = window.__game.engine.renderer.getContext().getExtension('WEBGL_lose_context'); __lose?.loseContext(); return !!globalThis.__lose; })) {
@@ -55,8 +59,17 @@ async function run(name, width, height, touch) {
   await g.ready();
   await g.step(1);
   await picture('again');
+  if (touch) { // the phone is turned and turned back
+    await g.page.setViewportSize({ width: height, height: width });
+    await g.page.waitForTimeout(300);
+    await g.step(0.5);
+    await picture('turned');
+    await g.page.setViewportSize({ width, height });
+    await g.page.waitForTimeout(300);
+    await g.step(0.3);
+  }
   if (!(await g.touch.press('继续'))) fail('the progress is gone after a reload');
-  await until('going on', (o) => o.mode === 'field' && o.state.step === 'bridge');
+  await until('going on', (o) => o.mode === 'field' && o.state.step === 'firstFight');
   say('went on after a reload');
   await g.close();
 }

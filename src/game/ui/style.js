@@ -79,7 +79,7 @@ const css = `
 .hud .b { position: relative; min-height: 48u; height: 48u; }
 .hud .kbd { position: absolute; right: -4u; bottom: -5u; background: var(--paper); }
 
-.toasts { position: absolute; z-index: 15; top: calc(var(--st) + 118u); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 7u; }
+.toasts { position: absolute; z-index: 15; top: calc(var(--st) + 70u + 48t); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 7u; }
 .toasts .later { display: none; } .in-menu .toasts { top: auto; bottom: calc(var(--sb) + 96u); }
 .toast { max-width: min(420u, 88%); padding: 8u 16u 9u 12u; font-size: 15t; font-weight: 600; display: flex; gap: 8u; align-items: center; animation: ds-down .22s; transition: opacity .22s, transform .22s; pointer-events: none; }
 .toast .ico { width: 21u; height: 21u; }
@@ -126,6 +126,7 @@ const css = `
 .hills { position: absolute !important; left: 0; right: 0; bottom: 0; height: calc(var(--sb) + 330u); overflow: hidden; pointer-events: none; animation: ds-hills .7s cubic-bezier(.2,.8,.3,1); transition: height .35s; }
 .hills > svg { position: absolute; left: 0; top: 0; width: 100%; height: calc(var(--sb) + 420u); } .title.choosing .hills { height: calc(var(--sb) + 560u); background: linear-gradient(transparent 300u, var(--pine) 300u); }
 .hills .duet { width: 50u; height: 79u; margin: 0; left: calc(50% + 28u); top: 77u; transition: opacity .2s; } .title.choosing .duet { opacity: 0; }
+.title.known .hills { height: calc(var(--sb) + 398u); }
 @keyframes ds-hills { from { transform: translateY(60%); } }
 .title .foot { display: flex; flex-direction: column; align-items: center; gap: 12u; width: 100%; color: #fff8e6; }
 .title .go1 { width: min(300u, 84vw); min-height: 60u; font-size: 22t; letter-spacing: .1em; }
@@ -248,7 +249,7 @@ const css = `
   .trace .paper { width: 246u; height: 344u; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
-  .title { padding-top: calc(var(--st) + 10u); } .title .logo { width: 330u; } .title .foot { gap: 7u; } .hills { height: calc(var(--sb) + 188u); } .title.choosing .hills { height: calc(var(--sb) + 385u); } .hills .trail { display: none; } .title .law { color: #fff8e6; text-shadow: 0 0 4u var(--pine), 0 0 4u var(--pine), 0 0 6u var(--pine), 0 0 8u var(--pine); } .hills .duet { left: 56u; top: 62u; } .title .kept { width: 270u; } .title .duo2 { width: 300u; } .heroes .b { height: 158u; width: 220u; flex-direction: column; padding: 0 8u 8u 98u; text-align: left; align-items: flex-start; justify-content: center; } .heroes .pic { left: 6u; margin: 0; bottom: 0; width: 98u; height: 130u; } .heroes .nm { box-shadow: none; } .title.choosing .logo { display: none; } .title .duo { flex-direction: row !important; }
+  .title { padding-top: calc(var(--st) + 10u); } .title .logo { width: 330u; } .title .foot { gap: 7u; } .hills { height: calc(var(--sb) + 188u); } .title.known .hills { height: calc(var(--sb) + 210u); } .title.choosing .hills { height: calc(var(--sb) + 385u); } .hills .trail { display: none; } .title .law { color: #fff8e6; text-shadow: 0 0 4u var(--pine), 0 0 4u var(--pine), 0 0 6u var(--pine), 0 0 8u var(--pine); } .hills .duet { left: 56u; top: 62u; } .title .kept { width: 270u; } .title .duo2 { width: 300u; } .heroes .b { height: 158u; width: 220u; flex-direction: column; padding: 0 8u 8u 98u; text-align: left; align-items: flex-start; justify-content: center; } .heroes .pic { left: 6u; margin: 0; bottom: 0; width: 98u; height: 130u; } .heroes .nm { box-shadow: none; } .title.choosing .logo { display: none; } .title .duo { flex-direction: row !important; }
   .title .duo { gap: 12u; justify-content: center; }
   .coach { position: fixed; bottom: auto; top: calc(var(--st) + 12u); right: calc(var(--sr) + 96u); } .base { grid-template-columns: 276u minmax(0, 520u); } .acts .b { font-size: 16u; } .acts .pc { font-size: 16u; } .moves .b { min-height: 62u; padding: 4u 9u 6u; } .deck { grid-template-columns: 1fr 1fr 116u; }
   .menu { padding: 10u; } .tabs { width: 112u; gap: 4u; } .tabs .b { padding: 4u 10u; font-size: 15t; } .list { width: 250u; } .tiles { grid-template-columns: repeat(3, 1fr); }

@@ -97,7 +97,7 @@ export const ROAD_CSS = `
 .duet .kid { position: absolute; inset: 0; } .duet .pal { position: absolute; width: 66%; right: 84%; bottom: -3%; } .hop svg { display: block; width: 100%; height: auto; }
 .hop { display: block; font-style: normal; animation: rd-hop .52s ease-in-out infinite alternate; will-change: transform; transform-origin: 50% 100%; } .hop.b2 { animation-duration: .39s; animation-delay: -.2s; }
 .say2 { width: min(340u, 88vw); text-align: center; display: grid; gap: 7u; justify-items: center; }
-.load .word { font-size: 16t; font-weight: 700; } .load .line { width: min(230u, 60vw); height: 10u; position: relative; } .load .line > div { position: absolute; inset: 0; } .load .track { opacity: .18; } .load .fill { clip-path: inset(0 100% 0 0); transition: clip-path .35s; }
+.load .word { font-size: 16t; font-weight: 700; } .load .line { width: min(230u, 60vw); height: 10u; position: relative; } .load .line > div { position: absolute; inset: 0; } .load .track { opacity: .18; } .load .fill { clip-path: inset(0 100% 0 0); transition: clip-path .7s cubic-bezier(.3,.1,.5,1); } .road .done { transition: stroke-dasharray .7s cubic-bezier(.3,.1,.5,1); }
 .load .tip { font-size: 14t; font-weight: 500; line-height: 1.55; color: #675a4e; min-height: 3.100em; text-wrap: balance; }
 @keyframes rd-hop { from { transform: translateY(0) rotate(-3deg); } to { transform: translateY(-9%) rotate(3deg); } }
 @keyframes rd-drift { from { transform: translateX(-12%); } to { transform: translateX(22%); } }

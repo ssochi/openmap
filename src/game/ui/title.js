@@ -99,7 +99,7 @@ export class Front {
         shut();
         resolve({ hero: chosen, fresh });
       };
-      const show = (...kids) => { foot.replaceChildren(...kids.filter(Boolean)); el.classList.toggle('choosing', step === 'pick'); if (ctx.root.dataset.keys === '1') ctx.layers.focus(layer.first); };
+      const show = (...kids) => { foot.replaceChildren(...kids.filter(Boolean)); el.classList.toggle('choosing', step === 'pick'); el.classList.toggle('known', kids.length > 2 && !!kids[0]); if (ctx.root.dataset.keys === '1') ctx.layers.focus(layer.first); };
       const start = () => {
         step = 'start';
         const go = hasSave ? button('main.go1', '继续', () => done(false)) : button('main.go1', '下山去', pick), read = button('go2', '读入进度', paste, 'book');
