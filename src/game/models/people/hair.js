@@ -150,10 +150,10 @@ function topknot(ctx, color, light, pin, ribbon) {
   bun(ctx, c, 0.086, color, light, { squash: 0.9, strands: 5 });
   if (level < 2) B(made(CLOTH, tube([[0, y - 0.016 * hu, c[2] + 0.006, 0.062 * hu, 0.06 * hu], [0, y - 0.004 * hu, c[2] + 0.004, 0.067 * hu, 0.066 * hu], [0, y + 0.01 * hu, c[2], 0.065 * hu, 0.064 * hu], [0, y + 0.02 * hu, c[2], 0.052 * hu, 0.052 * hu]], ({ i, a }) => wash(ribbon, [-0.6, 0.2, 0.1, -0.5][i] + 0.12 * Math.sin(a * 5)), { sides: level ? 7 : 10, caps: [false, false] })), 'head');
   if (!level) { // knot and two tails of the ribbon, lying on the back of the head
-    const k = [0, y, c[2] - 0.084 * hu], Z = (t, l) => { const p = ctx.face.at(Math.PI, t, l * hu); return p.z; }, Y = (t) => m.chin + t * m.hh;
+    const k = [0, y, c[2] - 0.08 * hu], Z = (t, l) => { const p = ctx.face.at(Math.PI, t, l * hu); return p.z; }, Y = (t) => m.chin + t * m.hh;
     B(made(CLOTH, ball(k, [0.02 * hu, 0.016 * hu, 0.014 * hu], ({ t }) => wash(ribbon, t - 0.5), { sides: 7, rings: 3 })), 'head');
     for (const [x, len, w] of [[-1, 0.36, 0.0125], [1, 0.44, 0.0135]]) {
-      const pts = flow([[x * 0.006, k[1], k[2]], [x * 0.03 * hu, Y(0.88), Z(0.88, 0.084)], [x * 0.05 * hu, Y(0.7), Z(0.72, 0.08)], [x * 0.068 * hu, Y(1 - len - 0.08), Z(0.5, 0.075)], [x * 0.09 * hu, Y(1 - len - 0.16), Z(0.42, 0.09)]], 6);
+      const pts = flow([[x * 0.006, k[1], k[2]], [x * 0.03 * hu, Y(0.88), Z(0.88, 0.07)], [x * 0.05 * hu, Y(0.7), Z(0.72, 0.06)], [x * 0.068 * hu, Y(1 - len - 0.08), Z(0.5, 0.055)], [x * 0.09 * hu, Y(1 - len - 0.16), Z(0.42, 0.062)]], 6);
       B(made(CLOTH, strand(pts, (t) => w * hu * (0.55 + 0.75 * t), 0.0032, [0.25 * x, 0.12, -1], (t, q) => wash(ribbon, 0.35 * Math.sin(t * 9 + x) - 0.25 * q), { sides: 4 })), 'head');
     }
   }

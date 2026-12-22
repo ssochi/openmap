@@ -26,7 +26,7 @@ export const satchel = (c) => (ctx) => {
   on(made(CLOTH, roundBox([0, 0, 0], [W, H, D], bag, { sides: [12, 8, 4][level], rings: [4, 4, 3][level], p: level === 2 ? 40 : 4.6, q: level ? 8 : 4.2, shape: level ? null : (p) => { const k = smoothstep(0.3, -0.7, p.y / (H / 2)); p.x *= 1 + 0.045 * k; p.z *= 1 + 0.16 * k; } })));
   if (level === 2) return;
   // Flap: over the back edge, over the top and down the front, with round corners.
-  const prof = level ? [[H / 2 + 0.004, 0.01], [H / 2 - 0.004, -D / 2 - 0.006], [-0.046, -D / 2 - 0.014]] : flow([[H / 2 - 0.012, 0.036], [H / 2 + 0.009, 0.018], [H / 2 + 0.011, -0.024], [H / 2 - 0.012, -D / 2 - 0.008], [H / 2 - 0.06, -D / 2 - 0.0135], [0, -D / 2 - 0.0165], [-0.056, -D / 2 - 0.0165]], 6), cols = level ? 3 : 8, last = prof.length - 1;
+  const prof = level ? [[H / 2 + 0.004, 0.01], [H / 2 - 0.004, -D / 2 - 0.006], [-0.046, -D / 2 - 0.014]] : flow([[H / 2 - 0.012, 0.036], [H / 2 + 0.009, 0.018], [H / 2 + 0.011, -0.024], [H / 2 - 0.012, -D / 2 - 0.008], [H / 2 - 0.06, -D / 2 - 0.0135], [0, -D / 2 - 0.0165], [-0.056, -D / 2 - 0.0165]], 6), cols = level ? 3 : 7, last = prof.length - 1;
   const half = W / 2 + 0.006, lower = (u, i) => (prof[last][0] - prof[0][0]) * -0.22 * Math.max(0, Math.abs(u) - 0.55) ** 2 * 5 * (i / last) ** 4;
   const at = (u, i) => new Vector3(-u * half * (i > 2 || level ? 1 : 0.97), prof[i][0] + lower(u, i), prof[i][1] + 0.016 * Math.abs(u) ** 5 * (level ? 0.4 : 1));
   const flap = skin(prof.map((_, i) => Array.from({ length: cols + 1 }, (_, k) => vert(at((k / cols) * 2 - 1, i), wash(c.bag, 0.5 - 0.42 * (i / last) - 0.2 * Math.abs((k / cols) * 2 - 1) ** 4)))), { closed: false }), q = new Vector3();

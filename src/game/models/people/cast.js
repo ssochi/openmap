@@ -11,7 +11,7 @@ const HERO = {
 const hero = (over) => ({
   fine: true, height: 1.5, head: 1.06, skin: '#ffdcc0', sway: 'seal',
   top: { color: HERO.coat, lining: HERO.bag, trim: HERO.teal, trimH: 0.019, sleeveR: 'wide', sleeveL: 'rolled', hem: 0.545, flare: 1.13, cinch: true, tail: 0.045 },
-  legs: { color: HERO.trousers, end: 0.125, cuff: 0.98, wide: 1.06, cargo: true, cuffColor: HERO.teal }, shoes: { color: HERO.shoe, sole: HERO.bag, toe: '#ffffff', heel: HERO.teal, lace: HERO.teal, sock: '#f4ead6', thick: 1.2, len: 1.04 },
+  legs: { color: HERO.trousers, end: 0.125, cuff: 0.98, wide: 1.06, cargo: true, cuffColor: HERO.teal }, shoes: { color: HERO.shoe, sole: HERO.bag, toe: '#ffffff', heel: HERO.teal, lace: HERO.teal, sock: '#2f6a5f', surface: 'velvet', thick: 1.2, len: 1.04 },
   wear: [crossCollar(HERO.teal, { inner: '#f4e3c0', tee: '#f1efe8' }), sash(HERO.teal), satchel({ bag: HERO.bag, trim: HERO.teal, sign: '#fbf0d6', paper: HERO.paper, radio: HERO.radio, brass: HERO.brass, leather: HERO.leather })],
   ...over,
 });
@@ -21,7 +21,7 @@ const swing = (y, gain = 0.7) => ({ parent: 'head', pivot: [0, y, 0], axis: 'z',
 
 const GREY = '#b9b6b2', SILVER = '#dcd9d2', BLACK = '#2c2625', BROWN = '#4a332a';
 const OLD = { h: 0.74, w: 0.92, lid: 0.12, flick: 0.4 };
-const sneakers = (color, sole = '#f4f1ea', more = {}) => ({ color, sole, heel: null, ...more });
+const sneakers = (color, sole = '#f4f1ea', more = {}) => ({ color, sole, heel: null, surface: 'velvet', ...more });
 
 // busy: the left hand holds something; hat: no hair above the forehead; hang: a bone for what hangs from the hand.
 export const CAST = {
