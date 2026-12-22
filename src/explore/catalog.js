@@ -12,14 +12,16 @@ export const MAPS = [
   {
     id: 'bench-vista',
     title: '远眺',
-    subtitle: '台地、树林与地图外的三层远山 · 1.5 km',
+    subtitle: '断拱长渠、石冠孤丘与地图外的三层远山 · 1.5 km',
     heavy: true,
     load: () => import('../../maps/bench-vista.js'),
     viewpoints: [
-      { name: '高空俯瞰', position: [-60, 260, 700], target: [0, 120, -400], mode: 'fly' },
-      { name: '松林山腰', position: [-80, 150, -80], target: [-430, 130, -660], mode: 'fly' },
-      { name: '湖畔', position: [95, null, 0], target: [40, null, 60], mode: 'walk' },
-      { name: '谷底树林', position: [-300, null, 60], target: [-300, null, -200], mode: 'walk' },
+      { name: '高空俯瞰', position: [10, 125, 560], target: [0, 30, 100], mode: 'fly' },
+      { name: '松林山腰', position: [-118, 117, -252], target: [40, 34, 100], mode: 'fly' },
+      { name: '湖畔', position: [95, null, 362], target: [44, 44, 122], mode: 'walk' },
+      { name: '谷底树林', position: [-88, null, 384], target: [-100, null, 340], mode: 'walk' },
+      { name: '断拱渡河', position: [-140, null, 214], target: [20, 46, 130], mode: 'walk' },
+      { name: '石冠之内', position: [65, null, 132], target: [-60, 72, 10], mode: 'walk' },
     ],
   },
   {
