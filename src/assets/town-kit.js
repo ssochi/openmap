@@ -200,7 +200,7 @@ export function closeIn(mesh, level, { strength = 0.72, ground = true, cells = [
   for (const f of mesh.faces) if (mesh.materials[f.mat].glow || mesh.materials[f.mat].emissive) for (const v of f.v) lit.add(v);
   verts.forEach((v, i) => {
     if (!v.col) return;
-    const k = lerp(1, ao[i], lit.has(v) ? 0.35 : 1);
+    const k = Math.max(v.open ?? 0, lerp(1, ao[i], lit.has(v) ? 0.35 : 1));
     v.col = v.col.clone();
     v.col.r *= lerp(0.44, 1, k); v.col.g *= lerp(0.42, 1, k); v.col.b *= lerp(0.5, 1, k);
   });
@@ -275,7 +275,8 @@ export function wall(k, desc, at, u0, u1, v0, v1, paint, { o = 0, step = 1.7, li
     return out;
   };
   const L = k.level, U = cuts(u0, u1, L ? [] : lines[0], k.pick(step, 1e9)), V = cuts(v0, v1, L > 1 ? [] : [0, 0.85, ...(L ? [] : lines[1])], k.pick(step, 4.2, 1e9));
-  k.sheet(desc, U.length - 1, V.length - 1, (_, __, i, j) => ({ p: at(U[i], V[j], o), c: paint(U[i], V[j]) }), { smooth: false });
+  const rows = k.sheet(desc, U.length - 1, V.length - 1, (_, __, i, j) => ({ p: at(U[i], V[j], o), c: paint(U[i], V[j]) }), { smooth: false });
+  rows.forEach((r, j) => { if (j && j < rows.length - 1) for (const v of r) v.open = L ? 0.9 : 0.72; }); // so few corners would smear the shade of small things over the wall
 }
 
 /**

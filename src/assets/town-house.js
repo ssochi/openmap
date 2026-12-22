@@ -384,6 +384,7 @@ function sideWalls(k, S, W) {
       if (L < 2 && q.floor && !back && rng() < 0.8) aircon(k, at, (at === W.left ? -1 : 1) * h * 0.3, q.v - 1.15);
     }
     pipe(k, at, h - 0.28, 0.1, top + 0.1, { r: 0.06 });
+    if (at === W.right && p.floors === 2) vine(k, at, h * 0.6, 0.05, top * 0.82, 1.6, { n: 64, bloom: '#f3b6c6' }); // the open side of the row
     if (back) { // what a back wall has: a kitchen flue, vents, a meter box, a creeper
       vent(k, at, 0, 2.5, 0.5, 0.36);
       if (!L) { pipe(k, at, h * 0.5 - 1.1, 2.0, top + 0.6, { r: 0.09, color: '#c6cfce', out: 0.15 }); panel(k, PAINT, at, 0.62, 1.12, 1.2, 1.85, 0, 0.16, '#c9d2cf'); rect(k, GLASS, at, 0.72, 1.02, 1.5, 1.72, 0.165, PANE[0], PANE[1]); }

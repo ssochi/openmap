@@ -116,7 +116,7 @@ export function flowerBox(k, at, u0, u1, v, out, colors = ['#e8604f', '#f4b63f',
   for (let i = 0; i < m; i++) { // leaves over the rim, flowers on top: t runs round the cushion from its front foot
     const u = lerp(u0 + 0.05, u1 - 0.05, (i + rng()) / m), f = i % 3 === 0, t = f ? rng.range(0.55, 1.35) : i % 2 ? rng.range(-0.1, 0.4) : rng.range(0.9, 1.5), s = bump(u), S = Math.sin(t), C = Math.cos(t);
     const P = (a, along, off) => at(u + a, v + 0.15 + S * 0.2 * s + S * off - C * along, mid + C * (out - 0.06) * 0.6 * s + C * off + S * along), nn = dir(0, S + 0.25, C + 0.1);
-    if (f) { flower(k, P(0, 0, 0.035), nn, rng.range(0.08, 0.105), rng.pick(colors)); continue; }
+    if (f) { flower(k, P(0, 0, 0.045), dir(0, S * 0.6 + 0.1, C + 0.75), rng.range(0.08, 0.105), rng.pick(colors)); continue; }
     const q = rng.range(0.08, 0.11), lean = rng.range(-0.07, 0.07), c = mul(rng.pick(LEAVES), rng.range(1.02, 1.18));
     leaf(k, [P(0, -0.04, 0), P(q * 0.5, 0.05, 0.05), P(lean, 0.17, 0.06), P(-q * 0.5, 0.05, 0.05)], [mul(c, 0.8), c, mul(c, 1.18), c], nn);
   }
