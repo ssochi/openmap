@@ -19,20 +19,21 @@ import { defineAsset } from './registry.js';
 import { Kit, col, mix, mul } from './village-kit.js';
 
 // What things are made of. Every descriptor is one draw where a model stands alone; the settlement layer of a map draws all
-// of them at once. `detail` stays 'none': faces are clean.
+// of them at once. `detail` stays 'none' and only surfaces without a pattern are used: on faces as big as a wall every
+// pattern reads as dirt. Matte, soft, satin and mirror-like things are told apart by their light alone.
 const made = (surface, o = {}) => ({ color: '#ffffff', detail: 'none', softness: 0.09, noise: 0.012, surface, ...o });
-export const WALL = made('plaster', { softness: 0.12 }); // plaster, concrete, foam
+export const WALL = made('plain', { softness: 0.13 }); // plaster, concrete, foam: matte, perfectly clean faces
 export const PAINT = made('paint'); // lacquer, painted sheet metal, plastic
-export const METAL = made('iron'); // bare steel
+export const METAL = made('enamel'); // bare steel: clean, it mirrors a little sky
 export const BRASS = made('brass');
-export const WOOD = made('wood', { softness: 0.12 });
-export const STONE = made('stone', { softness: 0.12 });
-export const CLAY = made('clay', { softness: 0.12 }); // roof tiles, pots, food
-export const GLAZE = made('enamel'); // glazed tiles, china
-export const STRAW = made('straw', { softness: 0.14 });
-export const CLOTH = made('cloth', { softness: 0.14, side: 'double', wind: 1 });
-export const LEAF = made('leaf', { softness: 0.16, side: 'double', wind: 1 }); // single leaves and petals
-export const BUSH = made('leaf', { softness: 0.16 }); // closed leafy masses
+export const WOOD = made('horn', { softness: 0.12 }); // oiled timber: a faint sheen, no grain
+export const STONE = made('plain', { softness: 0.12 });
+export const CLAY = made('velvet', { softness: 0.12 }); // roof tiles, pots, food
+export const GLAZE = made('paint', { softness: 0.1 }); // glazed tiles, china: enamel would mirror the sky so much that big tiled faces and the floor of the hall turn grey
+export const STRAW = made('velvet', { softness: 0.14 });
+export const CLOTH = made('velvet', { softness: 0.14, side: 'double', wind: 1 });
+export const LEAF = made('velvet', { softness: 0.16, side: 'double', wind: 1 }); // single leaves and petals
+export const BUSH = made('velvet', { softness: 0.16 }); // closed leafy masses
 export const GLASS = made('glass', { glow: 'night' }); // panes and lamp shades: lit when it gets dark
 export const GLOW = made('glow', { emissive: '#ffffff' }); // small signal lamps, always lit
 
@@ -135,7 +136,7 @@ export class TownKit extends Kit {
   /** Round pole through points; darker below, no wobble. */
   rod(desc, pts, r0, r1 = r0, { sides = 8, colors = ['#75614b', '#a48d70'], end = '#cdb389', caps = [true, true], wind = 0 } = {}) {
     const P = pts.map((p) => new Vector3(...p)), n = P.length, d = col(colors[0]), l = col(colors[1]), m = this.mesh(desc), rows = [];
-    if (!this.level) sides = Math.min(sides, Math.round(4 + 45 * Math.max(r0, r1)));
+    if (!this.level) sides = Math.min(sides, Math.round(4 + 60 * Math.max(r0, r1)));
     sides = Math.max(3, this.level ? Math.ceil(sides * 0.55) : sides > 4 && this.high(pts[0]) ? Math.ceil(sides * 0.7) : sides);
     let u = null;
     for (let i = 0; i < n; i++) {
@@ -156,7 +157,7 @@ export class TownKit extends Kit {
   }
 
   turn(desc, profile, sides, color, o = {}) {
-    if (!this.level) { sides = Math.min(sides, Math.round(6 + 24 * Math.max(...profile.map((q) => q[0])))); if (sides > 6 && this.high([0, profile[0][1], 0])) sides = Math.ceil(sides * 0.72); } // small things need few
+    if (!this.level) { sides = Math.min(sides, Math.round(9 + 30 * Math.max(...profile.map((q) => q[0])))); if (sides > 6 && this.high([0, profile[0][1], 0])) sides = Math.ceil(sides * 0.72); } // small things need few
     return super.turn(desc, profile, sides, typeof color === 'function' ? color : () => mul(color, 1), { phase: 0.3, ...o });
   }
 
@@ -200,7 +201,7 @@ export function closeIn(mesh, level, { strength = 0.72, ground = true, cells = [
   for (const f of mesh.faces) if (mesh.materials[f.mat].glow || mesh.materials[f.mat].emissive) for (const v of f.v) lit.add(v);
   verts.forEach((v, i) => {
     if (!v.col) return;
-    const k = lerp(1, ao[i], lit.has(v) ? 0.35 : 1);
+    const k = Math.max(v.open ?? 0, lerp(1, ao[i], lit.has(v) ? 0.35 : 1));
     v.col = v.col.clone();
     v.col.r *= lerp(0.44, 1, k); v.col.g *= lerp(0.42, 1, k); v.col.b *= lerp(0.5, 1, k);
   });
@@ -258,9 +259,9 @@ const wave = (x, y, s) => Math.sin(x * 0.71 + s) * Math.sin(y * 0.53 + s * 1.7 +
 
 /** Paint of a wall that has stood for a while. top: height where it is bleached most; stains: [{ u, w, v }] sills above it. */
 export function weathered(color, { top = 6, seed = 0, stains = [], moss = '#8d9468', foot = 0.9 } = {}) {
-  const base = col(color), cool = mix(mul(base, 0.9), '#b9a99a', 0.06), warm = mul(mix(base, '#fff1cf', 0.16), 1.03);
+  const base = col(color), cool = mix(mul(base, 0.86), '#b08f8a', 0.09), warm = mul(mix(base, '#fff1cf', 0.2), 1.04);
   return (u, v) => {
-    const c = mix(cool, warm, smoothstep(-0.1, 1.05, v / top)).multiplyScalar(1 + wave(u, v, seed) * 0.035);
+    const c = mix(cool, warm, smoothstep(-0.1, 1.05, v / top)).multiplyScalar(1 + wave(u, v, seed) * 0.028);
     if (v < foot) { const k = (1 - Math.max(0, v) / foot) ** 1.4; c.lerp(mul(mix(base, moss, 0.6), 0.72), k * (0.4 + 0.12 * wave(u * 2.3, 0, seed + 2))); }
     for (const s of stains) { const d = s.v - v, side = Math.abs(u - s.u) - s.w / 2; if (d > -0.05 && d < 1.3 && side < 0.12) c.multiplyScalar(1 - 0.12 * (1 - Math.max(0, d) / 1.3) * (1 - smoothstep(-0.3, 0.12, side))); }
     return c;
@@ -275,7 +276,8 @@ export function wall(k, desc, at, u0, u1, v0, v1, paint, { o = 0, step = 1.7, li
     return out;
   };
   const L = k.level, U = cuts(u0, u1, L ? [] : lines[0], k.pick(step, 1e9)), V = cuts(v0, v1, L > 1 ? [] : [0, 0.85, ...(L ? [] : lines[1])], k.pick(step, 4.2, 1e9));
-  k.sheet(desc, U.length - 1, V.length - 1, (_, __, i, j) => ({ p: at(U[i], V[j], o), c: paint(U[i], V[j]) }), { smooth: false });
+  const rows = k.sheet(desc, U.length - 1, V.length - 1, (_, __, i, j) => ({ p: at(U[i], V[j], o), c: paint(U[i], V[j]) }), { smooth: false });
+  rows.forEach((r, j) => { if (j && j < rows.length - 1) for (const v of r) v.open = L ? 0.9 : 0.72; }); // so few corners would smear the shade of small things over the wall
 }
 
 /**

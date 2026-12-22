@@ -135,10 +135,10 @@ define('town.hallRoof', {
     const nx = 15, nz = k.pick(2, 2, 1);
     for (const s of [-1, 1]) for (let j = 0; j < nz; j++) {
       const a = lerp(d / 2 + 0.4, open - 0.2, j / nz), b = lerp(d / 2 + 0.4, open - 0.2, (j + 1) / nz), X = [-s * (w / 2 + 0.5), s * (w / 2 + 0.5)];
-      if (L > 1) { ribbed(k, METAL, [X[0], Y(a) + 0.12, s * a], [X[1], Y(a) + 0.12, s * a], [X[0], Y(b) + 0.12, s * b], [X[1], Y(b) + 0.12, s * b], mix(GRAIN, CREAM, 0.33), {}); k.face(METAL, [[X[1], Y(a), s * a], [X[0], Y(a), s * a], [X[0], Y(b), s * b], [X[1], Y(b), s * b]], mul(mix(GRAIN, CREAM, 0.33), 0.6)); continue; }
+      if (L > 1) { ribbed(k, PAINT, [X[0], Y(a) + 0.12, s * a], [X[1], Y(a) + 0.12, s * a], [X[0], Y(b) + 0.12, s * b], [X[1], Y(b) + 0.12, s * b], mix(GRAIN, CREAM, 0.33), {}); k.face(PAINT, [[X[1], Y(a), s * a], [X[0], Y(a), s * a], [X[0], Y(b), s * b], [X[1], Y(b), s * b]], mul(mix(GRAIN, CREAM, 0.33), 0.6)); continue; }
       for (let i = 0; i < nx; i++) {
         const x0 = lerp(X[0], X[1], i / nx), x1 = lerp(X[0], X[1], (i + 1) / nx), c = i % 3 === 1 ? CREAM : GRAIN;
-        ribbed(k, METAL, [x0, Y(a) + 0.12, s * a], [x1, Y(a) + 0.12, s * a], [x0, Y(b) + 0.12, s * b], [x1, Y(b) + 0.12, s * b], c, { step: 1.02, rib: 0.07, under: true });
+        ribbed(k, PAINT, [x0, Y(a) + 0.12, s * a], [x1, Y(a) + 0.12, s * a], [x0, Y(b) + 0.12, s * b], [x1, Y(b) + 0.12, s * b], c, { step: 1.02, rib: 0.07, under: true });
       }
     }
     // White edge beams round the opening and at the eaves.
@@ -201,8 +201,8 @@ define('town.silo', {
     hoop(H * 0.748, 0.32, BRICK); if (L < 2) hoop(H * 0.205 + 0.05, 0.24, '#d8cba9'); 
     // Cone and lantern on top.
     const cone = L ? [[R + 0.5, top - 0.12], [R + 0.55, top + 0.08], [R * 0.52, lerp(top, H, 0.62)], [R * 0.2, H - 0.42]] : [[R + 0.36, top - 0.16], [R + 0.56, top - 0.12], [R + 0.6, top - 0.02], [R + 0.52, top + 0.08], [R * 0.52, lerp(top, H, 0.62)], [R * 0.2, H - 0.42]];
-    k.turn(METAL, cone, n, (i, j) => mul(GRAIN, (L ? [0.75, 1.05, 1, 1.08] : [0.55, 0.8, 1.0, 1.1, 1.0, 1.1])[i] * (L ? 1 : j % 2 ? 0.98 : 1.03)), { cap: false, phase: 0 });
-    if (!L) for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; k.beam(METAL, Q(a, R + 0.5, top + 0.1), Q(a, R * 0.52, lerp(top, H, 0.62) + 0.03), 0.09, 0.09, { colors: [mul(GRAIN, 0.95), mul(GRAIN, 1.15)], end: null, r: 0, taper: 0.7 }); k.beam(METAL, Q(a, R * 0.52, lerp(top, H, 0.62) + 0.03), Q(a, R * 0.2, H - 0.4), 0.065, 0.08, { colors: [mul(GRAIN, 0.95), mul(GRAIN, 1.15)], end: null, r: 0, taper: 0.6 }); }
+    k.turn(PAINT, cone, n, (i, j) => mul(GRAIN, (L ? [0.75, 1.05, 1, 1.08] : [0.55, 0.8, 1.0, 1.1, 1.0, 1.1])[i] * (L ? 1 : j % 2 ? 0.98 : 1.03)), { cap: false, phase: 0 });
+    if (!L) for (let i = 0; i < 16; i++) { const a = (i / 16) * TAU; k.beam(PAINT, Q(a, R + 0.5, top + 0.1), Q(a, R * 0.52, lerp(top, H, 0.62) + 0.03), 0.09, 0.09, { colors: [mul(GRAIN, 0.95), mul(GRAIN, 1.15)], end: null, r: 0, taper: 0.7 }); k.beam(METAL, Q(a, R * 0.52, lerp(top, H, 0.62) + 0.03), Q(a, R * 0.2, H - 0.4), 0.065, 0.08, { colors: [mul(GRAIN, 0.95), mul(GRAIN, 1.15)], end: null, r: 0, taper: 0.6 }); }
     k.turn(PAINT, L ? [[R * 0.2, H - 0.62], [R * 0.2, H - 0.12], [R * 0.27, H - 0.1], [0, H + 0.42]] : [[R * 0.2, H - 0.62], [R * 0.2, H - 0.14], [R * 0.27, H - 0.12], [R * 0.285, H - 0.07], [R * 0.25, H], [R * 0.09, H + 0.24], [R * 0.02, H + 0.3], [R * 0.028, H + 0.38], [0, H + 0.45]], k.pick(18, 8, 5), (i) => (i > 1 ? mul(BRICK, L ? 1 : [0, 0, 0.7, 1, 1.08, 1.1, 1.2, 1.3, 1.3][i]) : mul(CREAM, 1)), { cap: false });
     // Gallery with lamps.
     const y = top, m = k.pick(20, 12, 0);
@@ -219,7 +219,7 @@ define('town.silo', {
       panel(k, PAINT, at, -0.95, 0.95, 0, 2.35, 0, 0.2, '#e8dcc2', 'fulr');
       if (L) { rect(k, PAINT, at, -0.8, 0.8, 0.05, 2.2, 0.21, BRICK); return; }
       for (const s of [-1, 1]) { const a = s < 0 ? -0.82 : 0.02, b = a + 0.8; panel(k, PAINT, at, a, b, 0.08, 2.2, 0.2, 0.25, BRICK, 'fulr'); rect(k, PAINT, at, a + 0.12, b - 0.12, 0.24, 1.0, 0.256, mul(BRICK, 0.82), mul(BRICK, 0.95)); rect(k, PAINT, at, a + 0.12, b - 0.12, 1.16, 2.04, 0.256, mul(BRICK, 0.82), mul(BRICK, 0.95)); k.rod(BRASS, [at(s * 0.1, 0.95, 0.27), at(s * 0.1, 0.98, 0.34), at(s * 0.1, 1.3, 0.34), at(s * 0.1, 1.33, 0.27)], 0.02, 0.02, { sides: 5, colors: ['#b98435', '#f0cf7a'], caps: [false, false] }); }
-      ribbed(k, METAL, at(-1.2, 2.5, 0.85), at(1.2, 2.5, 0.85), at(-1.2, 2.8, 0.02), at(1.2, 2.8, 0.02), GRAIN, { step: 0.4 });
+      ribbed(k, PAINT, at(-1.2, 2.5, 0.85), at(1.2, 2.5, 0.85), at(-1.2, 2.8, 0.02), at(1.2, 2.8, 0.02), GRAIN, { step: 0.4 });
     });
     const a = 2.05, C = (s, r, v) => [Math.sin(a) * (R + r) + Math.cos(a) * s, v, Math.cos(a) * (R + r) - Math.sin(a) * s];
     for (const s of [-0.24, 0.24]) k.beam(METAL, C(s, 0.25, 0.5), C(s, 0.25, y), 0.06, 0.06, { colors: [CHARCOAL, CHARCOAL], end: null, r: 0 });
@@ -250,7 +250,7 @@ define('town.hallFront', {
   signs: (p) => [{ id: 'hall-big', at: [0, 4.62, p.d / 2 + 0.94], w: 6.6, h: 1.5, glow: 0.9 }, { id: 'motto-l', at: [-3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }, { id: 'motto-r', at: [3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }],
   anchors: (p) => ({ glow: [[-4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8], [4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8]] }),
   build(k, p) {
-    const { w, d, h } = p, L = k.level, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, white = weathered(CREAM, { top: h, seed: 4, foot: 1.1 });
+    const { w, d, h } = p, L = k.level, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, white = weathered('#ffe0b0', { top: h, seed: 4, foot: 1.1 });
     for (const n of ['front', 'back', 'left', 'right']) wall(k, WALL, W[n], -W[n].half, W[n].half, -0.6, h, white, { step: 2.4 });
     const ridge = h + 2.05, hz = z + 0.7;
     for (const s of [-1, 1]) { const P = (q, v) => [s * e, v, s > 0 ? -q : q]; k.face(WALL, [P(-z, h), P(z, h), P(0, ridge - 0.25)], mul(CREAM, 1)); }
@@ -265,6 +265,16 @@ define('town.hallFront', {
       rect(k, WALL, F, u - 0.17, u + 0.17, 1.2, h - 1.35, 0.205, mul(BRICK, 0.88), mul(BRICK, 1.12));
     }
     if (L < 2) { panel(k, WALL, F, -e, e, h - 1.0, h - 0.8, 0, 0.12, BRICK, 'fud', 0.03); if (!L) panel(k, WALL, F, -e, e, h - 0.8, h - 0.74, 0, 0.16, CREAM, 'fud', 0.015); }
+    if (L < 2) for (const s of [-1, 1]) { // painted beam under the eaves: jade fields between gilt ends, a grain in each
+      const x0 = 4.62, x1 = e - 0.02, n = 3, y0 = h - 0.7, y1 = h - 0.24;
+      panel(k, PAINT, F, s > 0 ? x0 : -x1, s > 0 ? x1 : -x0, y0, y1, 0, 0.1, JADE, 'fud', 0.02);
+      if (!L) for (let i = 0; i < n; i++) {
+        const a = s * lerp(x0, x1, (i + 0.5) / n) , w = (x1 - x0) / n / 2 - 0.42, y = (y0 + y1) / 2, D = (r, q, o, m = 4) => Array.from({ length: m }, (_, j) => F(a + Math.cos((j / m) * TAU) * r, y + Math.sin((j / m) * TAU) * q, o));
+        rect(k, PAINT, F, a - w, a + w, y0 + 0.07, y1 - 0.07, 0.106, '#2f6f68', '#357a72');
+        for (const t of [-1, 1]) for (const [d, u, c] of [[0.05, 0.05, GILT], [0.15, 0.03, CREAM]]) rect(k, PAINT, F, a + t * (w + d) - u, a + t * (w + d) + u, y0 + 0.03, y1 - 0.03, 0.108, mul(c, 0.94), mul(c, 1.05));
+        k.face(PAINT, D(0.34, 0.15, 0.11), mul(GILT, 1.05)); k.face(PAINT, D(0.25, 0.105, 0.113), mul(BRICK, 1)); k.face(PAINT, D(0.11, 0.055, 0.116, 10), mul('#ffe6a8', 1));
+      }
+    }
     for (const s of [-1, 1]) for (const x of [6.4, 10.7]) {
       window_(k, F, s * x, 2.45, 1.7, 1.9, { frame: '#f7f2e4', bars: [2, 1], curtain: null, inside: 'shelf', sill: '#e6dcc6' });
       if (L > 1) continue;
@@ -311,7 +321,7 @@ define('town.hallFront', {
     const Bk = W.back;
     if (L < 2) for (const u of [-8, -2.6, 2.8, 8.2]) window_(k, Bk, u, 3.1, 1.3, 0.9, { frame: '#f7f2e4', bars: [2, 0], curtain: null, sill: '#e6dcc6' });
     if (!L) { for (const u of [-5.3, 5.5]) vent(k, Bk, u, 3.2, 0.8, 0.6); for (const u of [-e + 1.2, e - 1.2]) pipe(k, Bk, u, 0.1, h, { r: 0.07 }); }
-    for (const [u, v, q] of [[-e + 3, 4.4, 2.2], [e - 4.4, 3.4, 1.7]]) vine(k, Bk, u, 0.1, v, q, { n: 60 });
+    for (const [u, v, q] of [[-e + 3, 4.4, 2.2], [e - 4.4, 3.4, 1.7]]) vine(k, Bk, u, 0.1, v, q, { avoid: [-8, 8.2].map((x) => [x - 0.8, x + 0.8, 2.5, 3.7]) });
   },
 });
 

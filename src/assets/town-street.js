@@ -4,7 +4,7 @@ import {
   BRASS, BUSH, CLAY, CLOTH, CONCRETE, GLASS, GLAZE, GLOW, LEAVES, METAL, PAINT, PANE, RUBBER, SLATE, STEEL, STONE, TAU, WALL, WOOD,
   clamp, col, define, frame, lerp, loft, mix, mul, oval, panel, rect, smoothstep,
 } from './town-kit.js';
-import { CANVAS, blades, flower, lantern, leaf, tileRun, washing } from './town-parts.js';
+import { CANVAS, blades, flower, lantern, leaf, tileRun, pane, washing } from './town-parts.js';
 import { carton, steamers, stool, tyre } from './town-house.js';
 
 const steel = [mul(STEEL, 0.86), mul(STEEL, 1.08)], GOLD = '#f2c247', MOSS = '#8d9468';
@@ -71,17 +71,16 @@ define('town.lamp', {
 define('town.busStop', {
   description: 'Bus shelter (5 m along X, 2.6 m high), open towards +Z: green steel frame, light roof, glass back wall, a long bench, a time table and a map on the end wall (sign layer), the stop sign on its own post.',
   radius: 2.4, params: { color: '#2f8f7f' },
-  signs: () => [{ id: 'bus-table', at: [-1.35, 1.42, -0.6], w: 1.05, h: 1.3, glow: 0.7 }, { id: 'bus-poster', at: [1.4, 1.42, -0.6], w: 1.0, h: 1.3, glow: 0.7 }, { id: 'bus-name', at: [0, 2.62, 0.84], w: 3.4, h: 0.34, glow: 0.7 }, ...[1, -1].map((s) => ({ id: 'bus-flag', at: [2.95, 2.45, 0.63 + s * 0.035], ry: s > 0 ? 0 : Math.PI, w: 0.62, h: 0.78, glow: 0.4 }))],
+  signs: () => [{ id: 'bus-table', at: [-1.35, 1.42, -0.6], w: 1.05, h: 1.3, glow: 0.7 }, { id: 'bus-poster', at: [1.4, 1.42, -0.6], w: 1.0, h: 1.3, glow: 0.7 }, { id: 'bus-name', at: [0, 2.62, 0.84], w: 5.27, h: 0.31, glow: 0.7 }, ...[1, -1].map((s) => ({ id: 'bus-flag', at: [2.95, 2.45, 0.63 + s * 0.035], ry: s > 0 ? 0 : Math.PI, w: 0.62, h: 0.78, glow: 0.4 }))],
   anchors: () => ({ glow: [[0, 2.3, 0.1, 1.5, 0.7]] }),
   build(k, p) {
     const L = k.level, w = 5, c = [mul(p.color, 0.8), mul(p.color, 1.05)], foot = (x, z, r) => k.at([x, 0, z], {}, () => k.turn(STONE, [[r * 1.1, -0.1], [r * 1.1, 0.03], [r, 0.07], [r * 0.5, 0.09]], 10, (i) => mul('#c9c1b0', [0.8, 1, 1.1, 0.8][i]), { cap: false }));
     for (const x of [-w / 2 + 0.12, w / 2 - 0.12]) for (const z of [-0.65, 0.45]) if (L < 2 || z < 0) { if (L) k.beam(PAINT, [x, -0.2, z], [x, 2.48, z], 0.1, 0.1, { colors: c, end: null }); else { k.rod(PAINT, [[x, -0.2, z], [x, 2.48, z]], 0.055, 0.055, { sides: 10, colors: c, caps: [false, false] }); foot(x, z, 0.14); if (z > 0) k.rod(PAINT, [[x, 1.95, z], [x, 2.28, z - 0.1], [x, 2.48, z - 0.42]], 0.03, 0.03, { sides: 6, colors: c, caps: [false, false] }); } }
     k.box(PAINT, [0, 2.56, -0.04], [w + 0.4, 0.14, 1.68], '#f7f5ea', { faces: 'xXyYzZ', r: 0.05 }); k.box(PAINT, [0, 2.62, 0.808], [w + 0.44, 0.4, 0.05], p.color, { faces: 'xXYzZ', r: 0.015 });
     if (!L) { frame(k, PAINT, (u, v, o) => [u, 2.62 + v, 0.833 + o], -w / 2 - 0.17, w / 2 + 0.17, -0.155, 0.155, 0.035, -0.01, 0.025, mix(p.color, '#fff3cf', 0.5), { inner: 0, bevel: 0.01 }); k.box(GLASS, [0, 2.47, 0.05], [w * 0.7, 0.05, 0.16], '#fff6dc', { faces: 'xXyzZ' }); }
-    for (const s of [1, -1]) { // glass wall: hills and sky in it
-      const at = (u, v, o) => [s * u, v, -0.66 + s * o], a = -w / 2 + 0.2, b = -a, hi = mul(PANE[1], 1.1), lo = mix(PANE[0], PANE[1], 0.45);
-      rect(k, GLASS, at, a, b, 0.35, 2.3, 0.01, lo, L ? hi : mix(lo, hi, 0.4));
-      if (!L) for (let i = 0; i < 10; i++) { const u0 = lerp(a, b, i / 10), u1 = lerp(a, b, (i + 1) / 10), H = (u) => 1.25 + 0.2 * Math.sin(u * 1.5 * s + 1) + 0.09 * Math.sin(u * 3.7 * s); k.face(GLASS, [at(u0, H(u0), 0.013), at(u1, H(u1), 0.013), at(u1, 2.3, 0.013), at(u0, 2.3, 0.013)], [mul('#d8efef', 1), mul('#d8efef', 1), hi, hi]); }
+    for (const s of [1, -1]) { // glass wall between the posts, the sky on it
+      const at = (u, v, o) => [s * u, v, -0.66 + s * o], glass = [mix(PANE[0], PANE[1], 0.75), mix(PANE[1], '#ffffff', 0.35)], cut = L ? [-2.3, 2.3] : [-2.3, -0.72, 0.8, 2.3].map((x) => x * s).sort((a, b) => a - b);
+      for (let i = 0; i + 1 < cut.length; i++) pane(k, at, cut[i], cut[i + 1], 0.35, 2.3, 0.01, glass);
     }
     if (L < 2) { for (const x of [-1.95, -0.72, 0.8, 2]) k.beam(PAINT, [x, 0.3, -0.64], [x, 2.45, -0.64], 0.05, 0.05, { colors: c, end: null }); if (!L) for (const y of [0.33, 2.32]) k.beam(PAINT, [-w / 2 + 0.12, y, -0.65], [w / 2 - 0.12, y, -0.65], 0.06, 0.06, { colors: c, end: null }); }
     if (!L) for (const x of [-1.35, 1.4]) frame(k, PAINT, (u, v, o) => [x + u, 1.42 + v, -0.64 + o], -0.53, 0.53, -0.66, 0.66, 0.05, 0, 0.06, '#f4f2e8', { inner: 0.02, bevel: 0.014 });
@@ -100,8 +99,8 @@ const wheel = (k, x, z, r, w, spokes = 5) => k.at([x + w / 2, r, z], { rz: Math.
   tyre(k, r, w);
   if (L) { k.turn(METAL, [[r * 0.52, w * 0.5], [0, w * 0.55]], 5, STEEL, { cap: false }); k.turn(METAL, [[0, w * 0.45], [r * 0.52, w * 0.5]], 5, STEEL, { cap: false }); return; }
   const prof = [[r * 0.66, 0.96], [r * 0.6, 0.86], [r * 0.54, spokes ? 0.6 : 0.8], [r * 0.26, spokes ? 0.62 : 0.94], [r * 0.2, spokes ? 0.93 : 0.92], [0, 0.99]], c = [1.05, 0.8, spokes ? 0.6 : 0.95, spokes ? 0.66 : 1.05, spokes ? 1.05 : 0.85, 1.12];
-  k.turn(METAL, prof.map(([a, b]) => [a, b * w]), 14, (i) => mul(STEEL, c[i]), { cap: false });
-  k.turn(METAL, [...prof].reverse().map(([a, b]) => [a, (1 - b) * w]), 14, (i) => mul(STEEL, c[5 - i]), { cap: false });
+  k.turn(METAL, prof.map(([a, b]) => [a, b * w]), 12, (i) => mul(STEEL, c[i]), { cap: false });
+  k.turn(METAL, [...prof].reverse().map(([a, b]) => [a, (1 - b) * w]), 12, (i) => mul(STEEL, c[5 - i]), { cap: false });
   for (let i = 0; i < spokes; i++) { const a = (i / spokes) * TAU, X = Math.cos(a), Z = Math.sin(a); for (const y of [0.83, 0.17]) k.beam(METAL, [X * r * 0.18, y * w, Z * r * 0.18], [X * r * 0.58, y * w, Z * r * 0.58], r * 0.16, w * 0.12, { colors: ['#eef2f2', '#ffffff'], end: null, r: 0 }); }
 });
 
@@ -113,27 +112,27 @@ define('town.scooter', {
     wheel(k, 0, 0.62, 0.23, 0.12); wheel(k, 0, -0.56, 0.23, 0.13);
     // Swept bodies: sections along z [z, y0, y1, half width].
     const body = (rows, color, e = 2.6, desc = PAINT) => loft(k, desc, rows.map(([z, y0, y1, w, dz = 0]) => oval((x, y) => [x, y, z + dz * (y - y0)], w, y0, y1, n, e)), (i, j) => mul(color, 0.98 + 0.16 * Math.sin(((j + 0.5) / n) * TAU)));
-    body(L > 1 ? [[-0.88, 0.46, 0.76, 0.1], [-0.12, 0.28, 0.72, 0.17]] : [[-0.94, 0.56, 0.68, 0.05], [-0.88, 0.5, 0.74, 0.1], [-0.66, 0.4, 0.78, 0.165], [-0.36, 0.3, 0.77, 0.19], [-0.16, 0.26, 0.72, 0.18], [-0.1, 0.27, 0.6, 0.165]], c);
+    body(L > 1 ? [[-0.88, 0.46, 0.76, 0.1], [-0.12, 0.28, 0.72, 0.17]] : [[-0.94, 0.56, 0.68, 0.05], [-0.88, 0.5, 0.74, 0.1], [-0.66, 0.4, 0.78, 0.165], [-0.36, 0.3, 0.77, 0.19], [-0.18, 0.26, 0.73, 0.182], [-0.1, 0.28, 0.67, 0.16], [-0.055, 0.34, 0.57, 0.1]], c);
     body([[-0.16, 0.2, 0.31, 0.18], [0.1, 0.2, 0.3, 0.19], [0.4, 0.21, 0.32, 0.17]], mul(c, 0.86), 4);
     // Leg shield: a bent shell, cream inside.
-    const Z = (y) => 0.38 + (y - 0.28) * 0.24 + 0.05 * Math.sin((y - 0.28) * 4), W = (y) => lerp(0.2, 0.15, smoothstep(0.3, 1.02, y)) * (y > 0.9 ? 0.9 : 1), ny = k.pick(5, 2, 1), nx = k.pick(6, 3, 1);
+    const Z = (y) => 0.38 + (y - 0.28) * 0.24 + 0.05 * Math.sin((y - 0.28) * 4), W = (y) => lerp(0.2, 0.15, smoothstep(0.3, 1.02, y)) * (y > 0.9 ? 0.9 : 1), ny = k.pick(4, 2, 1), nx = k.pick(5, 3, 1);
     k.sheet(PAINT, nx, ny, (u, v) => { const y = lerp(0.26, 0.98, v), a = u * 2 - 1; return { p: [a * W(y), y, Z(y) + 0.055 - 0.09 * a * a], c: mul(c, lerp(0.92, 1.1, v) * (1 - 0.08 * a * a)) }; });
     k.sheet(PAINT, nx, ny, (u, v) => { const y = lerp(0.26, 0.98, v), a = 1 - u * 2; return { p: [a * W(y), y, Z(y) + 0.015 - 0.09 * a * a], c: mul(cream, lerp(0.75, 0.98, v)) }; });
     if (L < 2) for (const s of [-1, 1]) k.sheet(PAINT, 1, ny, (u, v) => { const y = lerp(0.26, 0.98, v), q = u * 0.04; return { p: [s * W(y), y, Z(y) - 0.035 - (s > 0 ? q : 0.04 - q)], c: mul(cream, 0.95) }; });
     if (L) k.box(PAINT, [0, 0.8, -0.42], [0.3, 0.12, 0.72], dark, { faces: 'xXYzZ', top: 0.82 });
-    else { body([[-0.84, 0.76, 0.82, 0.1], [-0.76, 0.73, 0.875, 0.14], [-0.52, 0.73, 0.88, 0.155], [-0.34, 0.73, 0.84, 0.15], [-0.14, 0.71, 0.82, 0.12], [-0.06, 0.7, 0.76, 0.07]], '#4a3f3c', 2.8, CANVAS); body([[-0.8, 0.715, 0.75, 0.13], [-0.1, 0.69, 0.73, 0.13]], '#eadfca', 3); }
+    else { body([[-0.84, 0.76, 0.82, 0.1], [-0.76, 0.73, 0.875, 0.14], [-0.44, 0.73, 0.87, 0.155], [-0.14, 0.71, 0.82, 0.12], [-0.06, 0.7, 0.76, 0.07]], '#4a3f3c', 2.8, CANVAS); body([[-0.8, 0.715, 0.75, 0.13], [-0.1, 0.69, 0.73, 0.13]], '#eadfca', 3); }
     if (L < 2) {
-      loft(k, PAINT, Array.from({ length: k.pick(6, 3) }, (_, i, m = k.pick(5, 2)) => { const a = lerp(2.5, 0.35, i / m), r = 0.27; return [[-0.085, -0.03], [-0.07, 0.012], [0, 0.03], [0.07, 0.012], [0.085, -0.03]].map(([x, q]) => [x * (i % m ? 1 : 0.8), 0.23 + Math.sin(a) * (r + q), 0.62 + Math.cos(a) * (r + q)]); }), (i, j) => mul(c, [0.8, 1, 1.12, 1, 0.8][j]), { closed: false, caps: [false, false] });
-      body([[0.42, 0.98, 1.1, 0.1], [0.48, 0.94, 1.16, 0.135], [0.57, 0.93, 1.13, 0.12], [0.6, 0.95, 1.08, 0.08]], c);
+      loft(k, PAINT, Array.from({ length: k.pick(8, 3) }, (_, i, m = k.pick(7, 2)) => { const a = lerp(2.5, 0.35, i / m), r = 0.27; return [[-0.085, -0.03], [-0.07, 0.012], [0, 0.03], [0.07, 0.012], [0.085, -0.03]].map(([x, q]) => [x * (i % m ? 1 : 0.8), 0.23 + Math.sin(a) * (r + q), 0.62 + Math.cos(a) * (r + q)]); }), (i, j) => mul(c, [0.8, 1, 1.12, 1, 0.8][j]), { closed: false, caps: [false, false] });
+      body(L ? [[0.42, 0.98, 1.1, 0.1], [0.48, 0.94, 1.16, 0.135], [0.6, 0.95, 1.08, 0.08]] : [[0.375, 1.0, 1.08, 0.05], [0.41, 0.95, 1.13, 0.11], [0.48, 0.925, 1.16, 0.137], [0.565, 0.93, 1.13, 0.12], [0.6, 0.95, 1.09, 0.08]], c, 2.3);
       if (L) k.box(GLASS, [0, 1.02, 0.6], [0.15, 0.13, 0.04], '#fff3cf', { faces: 'xXYZ' });
-      else k.at([0, 1.02, 0.595], { rx: Math.PI / 2 }, () => { k.turn(METAL, [[0.075, 0], [0.085, 0.02], [0.072, 0.035]], 14, (i) => mul(STEEL, [0.8, 1.1, 1][i]), { cap: false }); k.turn(GLASS, [[0.072, 0.03], [0.04, 0.045], [0, 0.05]], 12, '#fff3cf', { cap: false }); });
+      else k.at([0, 1.02, 0.595], { rx: Math.PI / 2 }, () => { k.turn(METAL, [[0.075, 0], [0.085, 0.02], [0.072, 0.035]], 12, (i) => mul(STEEL, [0.8, 1.1, 1][i]), { cap: false }); k.turn(GLASS, [[0.072, 0.03], [0.04, 0.045], [0, 0.05]], 10, '#fff3cf', { cap: false }); });
       if (L) k.beam(METAL, [-0.34, 1.12, 0.42], [0.34, 1.12, 0.42], 0.05, 0.05, { colors: [dark, dark], end: dark });
       else for (const s of [-1, 1]) {
         k.rod(METAL, [[s * 0.06, 1.1, 0.48], [s * 0.2, 1.14, 0.45], [s * 0.3, 1.13, 0.4]], 0.016, 0.016, { sides: 6, colors: steel, caps: [false, false] });
-        k.rod(PAINT, [[s * 0.25, 1.135, 0.425], [s * 0.38, 1.12, 0.36]], 0.026, 0.028, { sides: 7, colors: [dark, '#5a5f66'], end: '#5a5f66' });
+        k.rod(PAINT, [[s * 0.25, 1.135, 0.425], [s * 0.38, 1.12, 0.36]], 0.026, 0.028, { sides: 5, colors: [dark, '#5a5f66'], end: '#5a5f66' });
         k.rod(METAL, [[s * 0.22, 1.14, 0.44], [s * 0.27, 1.26, 0.45], [s * 0.3, 1.33, 0.43]], 0.009, 0.009, { sides: 4, colors: steel, caps: [false, false] });
-        k.at([s * 0.31, 1.385, 0.42], { rx: Math.PI / 2 - 0.1 }, () => { k.turn(PAINT, [[0, 0.03], [0.055, 0.025], [0.07, 0.005], [0.068, -0.01]].map(([a, b]) => [a, b]).reverse(), 12, (i) => mul(dark, [1.1, 1.3, 1.2, 1.1][i]), { cap: false }); k.turn(GLASS, [[0, -0.008], [0.064, -0.0085]], 12, PANE[1], { cap: false }); });
-        k.rod(METAL, [[s * 0.07, 0.24, 0.62], [s * 0.075, 0.5, 0.56], [s * 0.05, 0.8, 0.5]], 0.02, 0.022, { sides: 6, colors: steel, caps: [false, false] });
+        k.at([s * 0.31, 1.385, 0.42], { rx: Math.PI / 2 - 0.1 }, () => { k.turn(PAINT, [[0.068, -0.01], [0.07, 0.005], [0.05, 0.026], [0, 0.03]], 9, (i) => mul(dark, [1.1, 1.2, 1.3, 1.1][i]), { cap: false }); k.turn(GLASS, [[0, -0.008], [0.064, -0.0085]], 10, PANE[1], { cap: false }); });
+        k.rod(METAL, [[s * 0.07, 0.24, 0.62], [s * 0.075, 0.5, 0.56], [s * 0.05, 0.8, 0.5]], 0.02, 0.022, { sides: 5, colors: steel, caps: [false, false] });
         k.box(GLOW, [s * 0.1, 0.94, 0.575], [0.035, 0.03, 0.02], '#f5a23a', { faces: 'xXYZ', r: 0 });
       }
       if (L) k.box(GLOW, [0, 0.64, -0.905], [0.13, 0.06, 0.02], '#c93a2a', { faces: 'xXz' }); else loft(k, GLOW, [[-0.955, 0.04], [-0.93, 0.055]].map(([z, w]) => oval((x, y) => [x, y, z], w, 0.6, 0.655, 8, 2.4)), () => col('#c93a2a'));
@@ -248,9 +247,9 @@ define('town.planter', {
     // One hedge of rolling mounds, leaves in its outline, flowers in clumps of a colour.
     const ph = rng() * 6, B = (u) => 0.86 + 0.14 * Math.sin(u * 7 + ph) + 0.07 * Math.sin(u * 13 + ph), E = (a) => Math.sqrt(Math.max(0, 1 - Math.abs(a * 2 - 1) ** 5)), top = (u, a, t) => [u, 0.42 + Math.sin(t) * 0.42 * B(u) * E(a), Math.cos(t) * 0.27 * (0.75 + 0.25 * E(a))], base = mix(LEAVES[0], '#3f7a3c', 0.25);
     k.sheet(BUSH, 11, 6, (a, b) => { const u = (a - 0.5) * (w - 0.08), t = b * Math.PI; return { p: top(u, a, t), c: mul(base, lerp(0.6, 1.14, Math.sin(t) ** 0.8 * E(a)) * (0.9 + 0.12 * B(u))) }; });
-    for (let i = 0; i < 64; i++) { // leaves lying like scales on it
-      const a = 0.03 + 0.94 * ((i * 0.618) % 1), u = (a - 0.5) * (w - 0.08), t = lerp(0.1, 3.0, (i + rng()) / 64), q = top(u, a, t), S = Math.sin(t), C = Math.cos(t), l = rng.range(0.09, 0.13), lean = rng.range(-0.7, 0.7), c = mul(LEAVES[i % 3], lerp(0.85, 1.2, S) * rng.range(0.94, 1.06)), P = (x, d, o) => [q[0] + (x + lean * d) * l, q[1] + (S * o - Math.abs(C) * d) * l, q[2] + (C * o + Math.sign(C) * S * d) * l];
-      leaf(k, [P(0, -0.5, 0.02), P(0.36, 0.05, 0.2), P(0, 0.75, 0.42), P(-0.36, 0.05, 0.2)], [mul(c, 0.82), c, mul(c, 1.16), c], [0, S + 0.3, C]);
+    for (let i = 0; i < 84; i++) { // leaves lying like scales on it
+      const a = 0.03 + 0.94 * ((i * 0.618) % 1), u = (a - 0.5) * (w - 0.08), t = lerp(0.1, 3.0, (i + rng()) / 84), q = top(u, a, t), S = Math.sin(t), C = Math.cos(t), l = rng.range(0.11, 0.15), lean = rng.range(-0.7, 0.7), c = mul(LEAVES[i % 3], lerp(0.85, 1.2, S) * rng.range(0.94, 1.06)), P = (x, d, o) => [q[0] + (x + lean * d) * l, q[1] + (S * o - Math.abs(C) * d) * l, q[2] + (C * o + Math.sign(C) * S * d) * l];
+      leaf(k, [P(0, -0.5, 0.0), P(0.42, 0.05, 0.08), P(0, 0.7, 0.2), P(-0.42, 0.05, 0.08)], [mul(c, 0.82), c, mul(c, 1.16), c], [0, S + 0.3, C]);
     }
     for (let i = 0; i < 17; i++) { const a = (i + rng.range(0.1, 0.9)) / 17, u = (a - 0.5) * (w - 0.2), t = rng.range(0.55, 2.1), q = top(u, a, t); flower(k, [q[0], q[1] + 0.02, q[2] + Math.cos(t) * 0.02], [rng.range(-0.3, 0.3), Math.sin(t) + 0.2, Math.cos(t) + 0.1], rng.range(0.055, 0.075), p.flowers[Math.floor(a * 5) % p.flowers.length]); }
   },
@@ -335,19 +334,19 @@ define('town.stall', {
       // Cloth between two ribs: it hangs a little, and is drawn in at the edge.
       const Q = (u, r, o = 0) => { const h = Math.sin(u * Math.PI), e = r / R; return P(lerp(a, b, u), r * (1 - 0.055 * h * e), 2.56 - 0.5 * e ** 1.55 - 0.075 * h * e + o); };
       k.sheet(CANVAS, 4, 4, (u, v) => ({ p: Q(1 - u, lerp(R, 0.03, v)), c: mul(c, lerp(0.95, 1.06, v)) }));
-      k.sheet(CANVAS, 2, 4, (u, v) => ({ p: Q(u, lerp(R, 0.03, v), -0.035 * Math.sin(v * Math.PI) - 0.012), c: mul(c, 0.62) }));
+      k.sheet(CANVAS, 2, 2, (u, v) => ({ p: Q(u, lerp(R, 0.03, v), -0.035 * Math.sin(v * Math.PI) - 0.012), c: mul(c, 0.62) }));
       const m = 6, hem = (u, d, o) => { const q = Q(u, R); return [q[0] * (1 + o), q[1] - d, q[2] * (1 + o)]; }, arc = Array.from({ length: m + 1 }, (_, j) => hem(j / m, 0.1 + 0.075 * Math.abs(Math.sin((j / m) * TAU)), 0)), top = [hem(1, 0, 0.004), hem(0.5, 0, 0.004), hem(0, 0, 0.004)];
       k.face(CANVAS, [...arc, ...top].reverse(), [mul(c, 1), mul(c, 1), mul(c, 1), ...arc.map(() => mul(c, 0.88))]); k.face(CANVAS, [...arc, ...top].map(([x, y, z]) => [x * 0.99, y, z * 0.99]), mul(c, 0.66));
-      k.rod(PAINT, [P(a, R * 0.98, 2.035), P(a, R * 0.5, 2.36)], 0.011, 0.011, { sides: 4, colors: ['#e6ebe8', '#ffffff'], caps: [false, false] }); k.rod(PAINT, [P(a, R * 0.5, 2.36), P(a, 0.04, 2.1)], 0.009, 0.009, { sides: 3, colors: ['#e6ebe8', '#ffffff'], caps: [false, false] });
+      k.rod(PAINT, [P(a, R * 0.98, 2.035), P(a, R * 0.5, 2.36)], 0.012, 0.012, { sides: 3, colors: ['#e6ebe8', '#ffffff'], caps: [false, false] }); k.rod(PAINT, [P(a, R * 0.5, 2.36), P(a, 0.04, 2.1)], 0.009, 0.009, { sides: 3, colors: ['#e6ebe8', '#ffffff'], caps: [false, false] });
     }
     if (!L) { k.ball(PAINT, [0, 2.54, 0], [0.1, 0.13, 0.1], p.color, { sides: 9 }); k.turn(PAINT, [[0.05, 2.06], [0.05, 2.14]], 8, STEEL, { bottom: true }); }
-    k.turn(PAINT, L ? [[0.5, 0.68], [0.52, 0.71], [0.5, 0.74]] : [[0.44, 0.67], [0.505, 0.685], [0.52, 0.71], [0.51, 0.735], [0.48, 0.742]], k.pick(24, 9, 6), (i) => mul('#fbf6ea', L ? 1 : [0.7, 0.86, 1, 1.04, 1.02][i]), { bottom: true });
+    k.turn(PAINT, L ? [[0.5, 0.68], [0.52, 0.71], [0.5, 0.74]] : [[0.44, 0.67], [0.505, 0.685], [0.52, 0.71], [0.51, 0.735], [0.48, 0.742]], k.pick(18, 9, 6), (i) => mul('#fbf6ea', L ? 1 : [0.7, 0.86, 1, 1.04, 1.02][i]), { bottom: true });
     if (L < 2) k.turn(PAINT, L ? [[0.26, 0], [0.05, 0.08], [0.05, 0.68]] : [[0.3, 0], [0.3, 0.03], [0.24, 0.06], [0.08, 0.1], [0.055, 0.16], [0.055, 0.68]], k.pick(14, 5), (i) => mul(STEEL, L ? 1 : [0.75, 1.05, 1.1, 0.9, 0.95, 0.85][i]), { cap: false });
     if (L > 1) return;
     for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU + 0.5; k.at([Math.cos(a) * 0.86, 0, Math.sin(a) * 0.86], {}, () => stool(k, i % 2 ? '#4a92c4' : '#e2583c')); }
     if (L) return;
     k.at([0.12, 0.74, 0.1], {}, () => steamers(k, 1, 0.17));
-    for (const [x, z] of [[-0.24, 0.12], [-0.1, -0.24], [0.3, -0.18]]) k.at([x, 0.742, z], {}, () => { k.turn(GLAZE, [[0.045, 0], [0.05, 0.015], [0.09, 0.05], [0.102, 0.075], [0.094, 0.072], [0.075, 0.055], [0, 0.055]], 14, (i) => (i > 5 ? mul('#f2e2b8', 1) : mul('#fdfcf6', [0.7, 0.85, 1, 1.05, 0.95, 0.8][i])), { cap: false }); k.turn(GLAZE, [[0.0965, 0.0655], [0.1005, 0.0725]], 14, '#5b8fc0', { cap: false }); });
+    for (const [x, z] of [[-0.24, 0.12], [-0.1, -0.24], [0.3, -0.18]]) k.at([x, 0.742, z], {}, () => { k.turn(GLAZE, [[0.045, 0], [0.05, 0.015], [0.09, 0.05], [0.102, 0.075], [0.094, 0.072], [0.075, 0.055], [0, 0.055]], 11, (i) => (i > 5 ? mul('#f2e2b8', 1) : mul('#fdfcf6', [0.7, 0.85, 1, 1.05, 0.95, 0.8][i])), { cap: false }); k.turn(GLAZE, [[0.0965, 0.0655], [0.1005, 0.0725]], 10, '#5b8fc0', { cap: false }); });
     k.at([-0.02, 0.742, 0.32], { ry: 0.4 }, () => { k.turn(GLAZE, [[0.05, 0], [0.1, 0.012], [0.12, 0.024], [0.1, 0.018], [0, 0.012]], 14, (i) => mul('#fdfcf6', [0.7, 0.9, 1.05, 0.95, 0.92][i]), { cap: false }); for (const s of [-0.025, 0.025]) k.rod(CLAY, [[-0.13, 0.03, s], [0.0, 0.036, s * 1.3], [0.13, 0.03, s]], 0.022, 0.022, { sides: 6, colors: ['#c98a3c', '#efbd68'], end: '#f3cf8a' }); }); // fried dough sticks
     k.at([0.16, 0.742, -0.34], {}, () => { k.turn(CLAY, [[0.035, 0], [0.04, 0.05], [0.04, 0.09], [0.032, 0.095]], 9, '#4fae8c'); for (const a of [0.3, 1.5, 2.9, 4.4]) k.rod(WOOD, [[Math.cos(a) * 0.01, 0.06, Math.sin(a) * 0.01], [Math.cos(a) * 0.05, 0.24, Math.sin(a) * 0.05]], 0.005, 0.005, { sides: 3, colors: ['#c98a5a', '#e8b98a'], caps: [false, false] }); });
   },
@@ -509,8 +508,8 @@ define('town.pavilion', {
       // Hip: a fat roll, its end curling up.
       const h = k.pick(7, 3), H = Array.from({ length: h + 1 }, (_, i) => P(1, (i / h) * 0.97, 0.05));
       if (L) { for (let i = 0; i < h; i++) k.beam(CLAY, H[i], H[i + 1], 0.15, 0.16, { colors: [mul(dark, 0.9), dark], end: i ? null : dark }); return; }
-      const f = H[0], tip = [[f[0] + 0.2, f[1] + 0.34, f[2] + 0.2], [f[0] + 0.17, f[1] + 0.17, f[2] + 0.17], [f[0] + 0.08, f[1] + 0.04, f[2] + 0.08]];
-k.rod(CLAY, [...tip, ...H.slice(1)], 0.06, 0.105, { sides: 8, colors: [mul(dark, 0.85), mix(dark, pale, 0.35)], end: dark });
+      const f = H[0], tip = [[0.33, 0.44], [0.33, 0.29], [0.27, 0.15], [0.17, 0.05], [0.05, 0.01]].map(([o, y]) => [f[0] + o, f[1] + y, f[2] + o]); // sweeps up like a prow
+      k.rod(CLAY, [...tip, ...H.slice(1)], 0.05, 0.12, { sides: 8, colors: [mul(dark, 0.85), mix(dark, pale, 0.35)], end: dark });
     });
     k.at([0, top, 0], {}, () => k.turn(GLAZE, L ? [[0.2, -0.1], [0.24, 0.1], [0.12, 0.2], [0.21, 0.36], [0.08, 0.55], [0, 0.72]] : [[0.3, -0.16], [0.3, -0.08], [0.24, -0.05], [0.22, 0.04], [0.26, 0.07], [0.26, 0.11], [0.12, 0.15], [0.1, 0.19], [0.18, 0.25], [0.215, 0.34], [0.18, 0.43], [0.1, 0.5], [0.08, 0.53], [0.1, 0.57], [0.07, 0.64], [0.02, 0.71], [0, 0.75]], k.pick(16, 6, 4), (i) => mul(i > (L ? 2 : 6) ? '#c9604a' : SLATE[0], L ? 1 : [0.7, 0.95, 1, 0.8, 1, 1.15, 0.9, 0.7, 0.85, 1, 1.1, 1.0, 0.8, 1.05, 1.1, 1.15, 1.15][i]), { cap: false }));
     // Benches on three sides with a leaning rail.
@@ -553,6 +552,7 @@ define('town.tub', {
       const T = [P(a0, RR[2], Y[2]), P(a1, RR[2], Y[2]), P(a1, R * 0.93, Y[2] - 0.012), P(a0, R * 0.93, Y[2] - 0.012)]; k.face(WOOD, T.reverse(), mul(c, 1.16)); k.face(WOOD, [P(a0, R * 0.93, Y[2] - 0.012), P(a1, R * 0.93, Y[2] - 0.012), P(a1, R * 0.9, 0.34), P(a0, R * 0.9, 0.34)].reverse(), [mul(c, 0.62), mul(c, 0.62), mul(c, 0.95), mul(c, 0.95)]);
       if (tall) { k.rod(WOOD, [P((a0 + a1) / 2 - 0.09, R * 1.02, 0.565), P((a0 + a1) / 2 + 0.09, R * 1.02, 0.565)], 0.022, 0.022, { sides: 6, colors: ['#7a5232', '#7a5232'], end: '#5d3d25' }); }
     }
+    if (!L) k.turn(WOOD, [[R * 0.862, -0.05], [R * 0.98, 0.455]], n, (i) => mul(wood, [0.4, 0.55][i]), { cap: false }); // behind the joints
     const water = (r, y, c) => k.face(GLAZE, Array.from({ length: n }, (_, i) => [Math.cos((-i / n) * TAU) * r, y, Math.sin((-i / n) * TAU) * r]), mul(c, 1));
     water(R * 0.93, 0.38, '#7cc4c0'); if (!L) { water(R * 0.8, 0.383, '#93d5cc'); water(R * 0.5, 0.386, '#b0e4d6'); }
     if (L > 1) return;
@@ -631,13 +631,13 @@ define('town.tealeaf', {
   radius: 1, params: { length: 3 }, shade: false,
   build(k, p, rng) {
     const w = p.length, L = k.level, nu = k.pick(7, 4, 2), prof = k.pick([[0.42, -0.15], [0.53, 0.26], [0.47, 0.56], [0.27, 0.76], [0, 0.82], [-0.27, 0.76], [-0.47, 0.56], [-0.53, 0.26], [-0.42, -0.15]], [[0.46, -0.15], [0.5, 0.4], [0.26, 0.78], [-0.26, 0.78], [-0.5, 0.4], [-0.46, -0.15]], [[0.5, -0.15], [0.34, 0.74], [-0.34, 0.74], [-0.5, -0.15]]);
-    const D = { ...BUSH, wind: 0.3, side: 'double' }, ph = rng() * 6, puff = (x, s) => (L ? 1 : 1 + 0.06 * Math.sin(x * 4.3 + ph + s) + 0.04 * Math.sin(x * 7.1 + ph * 2)), shade = (v) => mix('#2c6432', L ? '#86bb4a' : '#6fa843', smoothstep(0.05, 0.95, v)), xs = Array.from({ length: nu + 1 }, (_, i) => lerp(-w / 2, w / 2, i / nu));
-    const V = xs.map((x, i) => prof.map(([z, y]) => { const e = i === 0 || i === nu ? 0.86 : 1, g = puff(x, z > 0 ? 0 : 1.2) * e; return k.vn([x, y > 0 ? y * g : y, z * g], mul(shade(y / 0.8), 0.93 + (g / e - 0.9) * 0.7), [i === 0 ? -0.8 : i === nu ? 0.8 : 0, Math.max(0, y) * 1.5, z * 1.6]); }));
+    const D = { ...BUSH, wind: 0.3, side: 'double' }, ph = rng() * 6, puff = (x, s) => (L ? 1 : 1 + 0.06 * Math.sin(x * 4.3 + ph + s) + 0.04 * Math.sin(x * 7.1 + ph * 2)), shade = (v) => mix('#2c6432', L ? '#86bb4a' : '#6fa843', smoothstep(0.05, 0.95, v)), xs = Array.from({ length: nu + 1 }, (_, i) => (L ? lerp(-w / 2, w / 2, i / nu) : i === 0 ? -w / 2 : i === nu ? w / 2 : lerp(-w / 2 + 0.2, w / 2 - 0.2, (i - 1) / (nu - 2)))); // ends rounded off like a loaf
+    const V = xs.map((x, i) => prof.map(([z, y]) => { const e = i === 0 || i === nu ? (L ? 0.86 : 0.7) : !L && (i === 1 || i === nu - 1) ? 0.96 : 1, g = puff(x, z > 0 ? 0 : 1.2) * e; return k.vn([x, y > 0 ? y * g : y, z * g], mul(shade(y / 0.8), 0.93 + (g / e - 0.9) * 0.7), [i === 0 ? -0.6 : i === nu ? 0.6 : 0, Math.max(0, y) * 1.5 + 0.1, z * 1.6]); }));
     for (let i = 0; i < nu; i++) for (let j = 0; j + 1 < prof.length; j++) k.out(L > 1 ? D : BUSH, [V[i][j], V[i + 1][j], V[i + 1][j + 1], V[i][j + 1]]);
     if (L > 1) return;
     for (const i of [0, nu]) k.out(BUSH, V[i].map((v) => v.clone()));
     if (!L) for (let i = 0; i < 40; i++) { // leaves all over it, the fresh ones on top
-      const x = lerp(-w / 2 + 0.06, w / 2 - 0.06, (i * 0.618 + 0.2) % 1), t = lerp(0.25, Math.PI - 0.25, (i + rng()) / 40), S = Math.sin(t), C = Math.cos(t), g = puff(x, C > 0 ? 0 : 1.2), top = S > 0.8, l = rng.range(0.13, 0.18) * (top ? 0.9 : 1), a = rng.range(-0.8, 0.8);
+      const x = lerp(-w / 2 + 0.22, w / 2 - 0.22, (i * 0.618 + 0.2) % 1), t = lerp(0.25, Math.PI - 0.25, (i + rng()) / 40), S = Math.sin(t), C = Math.cos(t), g = puff(x, C > 0 ? 0 : 1.2), top = S > 0.8, l = rng.range(0.13, 0.18) * (top ? 0.9 : 1), a = rng.range(-0.8, 0.8);
       const at = [x, 0.82 * Math.min(1, S ** 0.75) * g - 0.015, 0.53 * Math.sign(C) * Math.abs(C) ** 0.8 * g], n = [0, S + 0.15, C], c = mul(top ? rng.pick(['#a9d062', '#9cc857', '#b9dc76']) : rng.pick(['#5f9a42', '#6fa94a', '#4f8b3c']), rng.range(0.95, 1.06)), e = top ? [Math.cos(a * 3.5), 0.75, Math.sin(a * 3.5)] : [a, -0.65, Math.sign(C) * 0.55], r = top ? [-e[2] * 0.34, 0, e[0] * 0.34] : [0.36, a * 0.4, 0];
       const P = (d, q) => [at[0] + (e[0] * d + r[0] * q) * l, at[1] + (e[1] * d + r[1] * q) * l, at[2] + (e[2] * d + r[2] * q) * l];
       leaf(k, [P(-0.15, 0), P(0.4, 1), P(1, 0), P(0.4, -1)], [mul(c, 0.78), c, mul(c, 1.14), c], n);
