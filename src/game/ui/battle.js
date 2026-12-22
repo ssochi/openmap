@@ -89,7 +89,7 @@ export class BattleUI {
     this.nums = h('div.nums');
     this.pool = Array.from({ length: 6 }, () => h('div.num'));
     this.nums.append(...this.pool);
-    this.el = h('div.bt', {}, h('div.foeside', {}, this.own, this.foe.el, this.habit, this.intent), this.fast, this.base, this.cap, this.nums);
+    this.el = h('div.bt.old', {}, h('div.foeside', {}, this.own, this.foe.el, this.habit, this.intent), this.fast, this.base, this.cap, this.nums);
     ctx.root.append(this.el);
     this.sync(state);
   }

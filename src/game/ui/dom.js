@@ -69,17 +69,27 @@ const typing = (e) => /^(TEXTAREA|INPUT)$/.test(e.target?.tagName ?? '') && e.ta
 
 /**
  * The open windows of the interface, topmost last. While one is open it gets every key press (the game's input sees only
- * the releases). A layer: { el, ok(), back(), key(code, event) -> true when used, first: element to focus }.
+ * the releases). A layer: { el, ok(), back(), key(code, event) -> true when used, first: element to focus,
+ * framed: the frame of gold shows what is chosen (frame.js) and follows finger and mouse, too,
+ * ready() -> false while a key that was still meant for the screen before must not choose anything }.
  */
 export class Layers {
   constructor(root) {
     this.root = root;
     this.stack = [];
+    this.frame = null; // frame.js, set by ui.js
+    this.onMove = null; // the frame has moved to another thing by key or mouse: a soft tick
     this.global = null; // (code) -> true when used: keys that work with and without a window
     this.onKey = (e) => this.down(e);
     addEventListener('keydown', this.onKey, true);
     addEventListener('keyup', (e) => { if (this.stack.length && e.code === 'Space') e.preventDefault(); }, true); // no second click on a focused button
     addEventListener('pointerdown', () => { root.dataset.keys = '0'; }, true);
+    const over = (e) => {
+      const { top } = this, b = top?.framed && e.target?.closest?.('.b');
+      if (b && top.el.contains(b) && (e.type === 'pointerdown' || e.pointerType === 'mouse')) this.focus(b, e.type === 'pointerdown');
+    };
+    root.addEventListener('pointerover', over);
+    root.addEventListener('pointerdown', over);
   }
 
   get top() { return this.stack[this.stack.length - 1]; }
@@ -87,7 +97,7 @@ export class Layers {
   push(layer) {
     this.stack.push(layer);
     document.exitPointerLock?.();
-    if (this.root.dataset.keys === '1') this.focus(layer.first ?? this.items(layer)[0]);
+    if (layer.framed || this.root.dataset.keys === '1') this.focus(layer.first ?? this.items(layer)[0], true); else this.frame?.to(null);
     return layer;
   }
 
@@ -96,11 +106,18 @@ export class Layers {
     if (i < 0) return;
     this.stack.splice(i, 1);
     if (layer.el.contains?.(document.activeElement)) document.activeElement.blur?.();
-    if (this.top && this.root.dataset.keys === '1') this.focus(this.top.last ?? this.items(this.top)[0]);
+    const { top } = this;
+    if (top && (top.framed || this.root.dataset.keys === '1')) this.focus(top.last ?? top.first ?? this.items(top)[0], true); else this.frame?.to(null);
   }
 
   items(layer) { return [...layer.el.querySelectorAll('.b')].filter((e) => e.offsetParent !== null && !e.closest('[inert]')); }
-  focus(e) { e?.focus?.({ preventScroll: false }); }
+  /** The chosen thing of the topmost window. quiet: no tick. */
+  focus(e, quiet = false) {
+    const { top, frame } = this, mine = !!e && !!top?.framed && e.classList?.contains('b');
+    e?.focus?.({ preventScroll: this.root.dataset.keys !== '1' });
+    if (mine) top.last = e;
+    if (frame?.to(mine ? e : null) && mine && !quiet) this.onMove?.();
+  }
 
   down(e) {
     const layer = this.top;
@@ -127,6 +144,6 @@ export class Layers {
       this.focus(items[nextFocus(rects, items.indexOf(inside), dir)]);
       layer.last = document.activeElement;
     } else if (e.repeat) return;
-    else if (OK.has(e.code)) { if (inside?.classList.contains('b')) inside.click(); else if (layer.ok) layer.ok(); else this.focus(layer.first ?? this.items(layer)[0]); } else if (e.code === 'Escape' || e.code === 'Backspace') layer.back?.();
+    else if (OK.has(e.code)) { if (layer.ready?.() === false) return; if (inside?.classList.contains('b')) inside.click(); else if (layer.ok) layer.ok(); else this.focus(layer.first ?? this.items(layer)[0]); } else if (e.code === 'Escape' || e.code === 'Backspace') layer.back?.();
   }
 }

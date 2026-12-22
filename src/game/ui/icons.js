@@ -1,122 +1,109 @@
-// Pictures of the interface, drawn by hand as SVG: thick ink outlines with round ends and flat colours.
+// The signs of the interface, all in one hand: thin line glyphs with round ends on a 24 grid, one small gap in each where the
+// brush lifts; filled glyphs only for the five elements and the marks in the world. Everything takes `currentColor`.
+// Creatures and people are never drawn here: their portraits come from art.js.
+import { portraitHtml } from './art.js';
 import { element } from './data.js';
 
-const INK = '#2a2523', PAPER = '#fbf3df', FIRE = '#f0803c', PINE = '#1f4f4a', SLIP = '#f6d77a';
-const svg = (box, body, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 ${box}" aria-hidden="true" fill="none" stroke="${INK}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+const svg = (box, body, cls = 'ico', more = '') => `<svg class="${cls}" viewBox="${box}" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"${more}>${body}</svg>`;
 
 // ------------------------------------------------------------------------------------------------ elements
 
+/** 木 a sprout, 火 a flame, 土 a hill on its ground, 金 a coin with its square hole, 水 two waves, none: a spark. */
 const SHAPES = {
-  mu: '<path d="M4.6 19.4C3.4 10 9 4.2 20 4c.6 10.6-5 16.4-13 15.2" fill="#fff"/><path d="M4.4 20.4c3-5 6-8 10-10.4" stroke="BG" stroke-width="1.8"/>',
-  huo: '<path d="M12.6 2.6c.4 4.2 6.4 6.4 6.4 12 0 4-3 6.8-7 6.8s-7-2.8-7-6.6c0-3 1.800-4.600 2.800-6.600 1 .8 1.600 1.600 1.900 2.700 1.700-1.900 2.900-4.500 2.900-8.300z" fill="#fff"/><path d="M12.200 14.400c1.500 1.300 2.200 2.200 2.200 3.500a2.400 2.400 0 0 1-4.800 0c0-1.300 1-2.200 2.600-3.500z" fill="BG"/>',
-  tu: '<path d="M5 6.200Q4.700 5 6 4.800L18.200 4.600Q19.500 4.700 19.400 6L19.200 18.200Q19 19.500 17.800 19.400L5.800 19.300Q4.700 19.100 4.700 18Z" fill="#fff"/><path d="M8 12.200h8M12 12.200v4" stroke="BG" stroke-width="1.800"/>',
-  jin: '<path d="M11 4.200Q12 2.900 13 4.200L21 18.200Q21.600 19.700 20 19.900L4 19.900Q2.400 19.700 3 18.200Z" fill="#fff"/><path d="M12 9.600v5.400" stroke="BG" stroke-width="1.800"/>',
-  shui: '<path d="M12 2.800C15 7.200 18.600 10.800 18.600 14.800a6.600 6.600 0 0 1-13.200 0C5.400 10.800 9 7.200 12 2.800z" fill="#fff"/><path d="M8.800 15.200a3.400 3.400 0 0 0 2.800 3" stroke="BG" stroke-width="1.800"/>',
-  none: '<path d="M12 3.400l2.300 5.700 6 .5-4.600 3.900 1.500 6L12 16.200l-5.200 3.300 1.500-6L3.700 9.600l6-.5z" fill="#fff"/>',
+  mu: '<path d="M11 21V13.5C6 13.8 3 10.5 2.700 5.200 8 5 11.300 7.600 12 12 12.600 6.500 16 3.200 21.400 3c.2 6-3.200 10-8.200 10.300V21z"/>',
+  huo: '<path d="M12.800 1.800c.3 4.300 6.700 7 6.700 13a7.500 7.500 0 0 1-15 .2c0-3.400 1.800-5.400 3.200-7.700 1 .9 1.600 1.900 1.900 3.100 2-2.200 3.200-4.800 3.200-8.600zM12.300 13.200c-.4 1.700-2.500 2.700-2.500 4.700a2.500 2.500 0 0 0 5 0c0-1.900-1.200-3-2.500-4.700z" fill-rule="evenodd"/>',
+  tu: '<path d="M2.500 15.400L9.200 5.200q1-1.300 2 0l3.200 4.900 1.100-1.500q.9-1.100 1.800 0l4.200 6.800zM2.500 17.800h19v2.700h-19z"/>',
+  jin: '<path d="M12 2.400a9.600 9.600 0 1 0 0 19.200 9.600 9.600 0 0 0 0-19.200zM8.600 8.600h6.800v6.800H8.600z" fill-rule="evenodd"/>',
+  shui: '<path d="M2 9.800C4.600 5.600 8 5.600 11 7.800c3 2.200 6.200 2 9.400-2.200L22 8.200c-3.600 5-8 5.200-11.600 2.600C7.800 9 5.800 9.400 3.800 12.400zM2 17c2.600-4.200 6-4.200 9-2 3 2.200 6.200 2 9.400-2.200l1.600 2.600c-3.600 5-8 5.200-11.600 2.600-2.600-1.800-4.600-1.400-6.600 1.600z"/>',
+  none: '<path d="M12 1.800l2.300 7.900 7.900 2.300-7.900 2.300L12 22.200l-2.300-7.900L1.800 12l7.900-2.300z"/>',
 };
-/** Round badge of an element: colour and shape. */
-export function badge(id) {
-  const el = element(id), key = SHAPES[id] ? id : 'none';
-  return `<svg class="ico" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M16 1.500c8.600-.2 14.600 6 14.500 14.300C30.400 24.600 24.600 30.600 16 30.500 7.200 30.400 1.400 24.400 1.500 15.800 1.600 7.400 7.600 1.700 16 1.500z" fill="${el.bg}"/><g transform="translate(4.600 4.300) scale(.95)">${SHAPES[key].replaceAll('BG', el.bg)}</g></svg>`;
-}
+/** The glyph of an element alone, filled with the current colour. */
+export const glyph = (id) => `<svg class="ico glyph" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor">${SHAPES[id] ?? SHAPES.none}</svg>`;
+/** The disc of an element: its colour, its glyph in ivory. */
+export const badge = (id) => `<svg class="ico badge" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15.2" fill="${element(id).bg}"/><circle cx="16" cy="16" r="14.5" fill="none" stroke="#fbf4e2" stroke-opacity=".34" stroke-width="1.2"/><g transform="translate(6.400 6.400) scale(.8)" fill="#fbf4e2">${SHAPES[id] ?? SHAPES.none}</g></svg>`;
 
 // ------------------------------------------------------------------------------------------------ signs
 
+/** The paper crane that leads the way: the sign of "this is what you are after", in the corner and in the world. */
+const CRANE = ['M1 8.8L5.2 6 11.2 14.4 9 16.4 4.6 8.6z', 'M10.2 12.2L12 1.6 17.4 12.8 12.6 15.4z', 'M8.8 17.4L13 16.2 18.8 14.2 23 7.4 20 16.6 12.4 21z'];
 const SIGNS = {
-  menu: '<path d="M4 6.500Q12 5.500 20 6.300M4 12.200Q12 11.600 20 12M4 17.900Q12 17.500 20 17.600"/>',
-  close: '<path d="M5.500 5.500Q12 11.500 18.600 18.400M18.500 5.600Q12.500 11.500 5.600 18.500"/>',
-  back: '<path d="M10.500 5.500L4.500 12l6 6.500M5 12Q14 11.400 20 12.200"/>',
-  next: '<path d="M7 9.500L12 14.800 17 9.500"/>',
-  flag: '<path d="M6 21.500V3.500"/><path d="M6 4.200c5-2.200 8 2.400 13 .2l-2 5 2 4.800c-5 2.200-8-2-13 0z" fill="#f0803c"/>',
-  paper: `<path d="M7 2.800l10.600.5-.4 17.900-3.300-1.500-2.300 1.700-2.200-1.700-2.900 1.400z" fill="${SLIP}"/><path d="M10 7.500q4-1.600 4.500 1t-3.400 3 .5 3.500 3-.6" stroke="#b8361f" stroke-width="1.800"/>`,
-  party: `<path d="M4 20c-.6-6 2.500-9.400 8-9.400s8.700 3.400 8 9.400z" fill="${FIRE}"/><circle cx="12" cy="7" r="4.200" fill="${PAPER}"/>`,
-  book: `<path d="M12 6.300C9 4 5.500 3.900 3 4.600v14.200c2.500-.7 6-.6 9 1.700 3-2.300 6.500-2.400 9-1.700V4.600c-2.500-.7-6-.6-9 1.700z" fill="${PAPER}"/><path d="M12 6.300v14"/>`,
-  mirror: `<circle cx="10.400" cy="10" r="7" fill="#cfe6e3"/><path d="M7 9.600q1-2.600 3.600-3" stroke="#fff"/><path d="M15.600 15.400l5 5.200" stroke-width="3.600"/>`,
-  gear: `<path d="M12 2.800l1.700 2.700 3.100-.6.800 3.100 2.900 1.300-1.200 2.900 1.200 2.900-2.900 1.300-.8 3.100-3.100-.6L12 21.600l-1.700-2.700-3.100.6-.8-3.100-2.900-1.300 1.200-2.900-1.200-2.900 2.900-1.300.8-3.100 3.100.6z" fill="${PAPER}"/><circle cx="12" cy="12.200" r="3" fill="${FIRE}"/>`,
-  swap: '<path d="M4 8.600Q12 7.600 19.600 8.300M15.800 4.200l4 4.200-4 3.800M20 16Q12 15.400 4.400 16M8.200 12.200l-4 3.900 4 4"/>',
-  leave: '<path d="M13 4H5.500v16.300H13M9.500 12.200Q15 11.600 20 12.100M16.300 8l4 4.100-4 4.200"/>',
-  pact: '<path d="M4.500 4.600l14.800-.4.300 15.200-15 .4z" fill="#c8402f" stroke="#c8402f"/><path d="M8 16.800V10.500M12 16.800V7.300M16 16.800v-6.300M8 16.800h8" stroke="#fbf3df"/>',
-  phone: `<path d="M8.300 3.800L10.200 8 8 10.200c1.200 2.600 3.200 4.600 5.800 5.800L16 13.800l4.200 1.900c.3 3.200-1.700 5-4.300 4.600C9.500 19.200 4.800 14.500 3.700 8.100 3.300 5.500 5.100 3.500 8.300 3.800z" fill="${PAPER}"/>`,
-  mail: `<path d="M3 5.800l18-.3.200 12.900-18 .3z" fill="${PAPER}"/><path d="M3.600 6.300l8.500 7 8.500-7.200"/>`,
+  menu: '<path d="M5.6 8.200L15.800 2.900q3-.6 3.200 2.200v3.300M4.800 8.400h14.400l1.200 10.200q0 2-2 2H5.600q-2 0-2-2zM4.700 9.200q-.3 5.600 3 5.600h8.600q3.300 0 3-5.600M12 13.400v3"/>',
+  close: '<path d="M5.500 5.500l13 13M18.500 5.500l-5 5M10.500 13.500l-5 5"/>',
+  back: '<path d="M10 5.500L3.800 12l6.200 6.500M4.400 12h10.400M18 12h2.400"/>',
+  next: '<path d="M6 9l6 6.200L18 9"/>',
+  right: '<path d="M9 5.500L15.500 12 9 18.500"/>',
+  left: '<path d="M15 5.500L8.500 12l6.500 6.500"/>',
+  goal: `<g fill="currentColor" stroke-width=".9">${CRANE.map((d) => `<path d="${d}"/>`).join('')}</g>`,
+  paper: '<path d="M7.200 3h9.900l-.3 17.400-2.300-1.300-2.300 1.800-2.500-1.800-2.300 1.300z"/><path d="M12.100 6.200v2.200M9.800 10.200q2.300-1.900 4.600 0T12 13.400t.2 2.600"/>',
+  party: '<path d="M4.200 15.400c0-4.600 3.200-7.600 7.800-7.600s7.800 3 7.800 7.600c0 3.300-2.800 5-7.800 5s-7.800-1.700-7.800-5zM6.400 9.300L5 4.200l4.500 3.300M17.600 9.300L19 4.200l-3.300 2.400M9.400 13.600v.9M14.600 13.600v.9M10.800 16.900q1.200.9 2.400 0"/>',
+  book: '<path d="M12 6.600C9.600 4.900 6.700 4.500 3.600 5v13.600c3.100-.5 6-.1 8.400 1.600 2.400-1.700 5.300-2.100 8.400-1.600V5c-2.400-.4-4.700-.2-6.700.7M12 6.600v10"/>',
+  mirror: '<path d="M17.300 6.200a7.300 7.300 0 1 0 1 6.600M15.500 15.600l5 5.100M7.800 10.400q.4-2.700 3-3.400"/>',
+  gear: '<path d="M21.300 10.400v3.200l-2.500.1-.8 1.900 1.700 1.800-2.300 2.300-1.800-1.700-1.900.8-.1 2.500h-3.200l-.1-2.500-1.900-.8-1.800 1.700-2.300-2.300L6 15.600l-.8-1.900-2.500-.1v-3.200l2.500-.1.8-1.900-1.700-1.800 2.300-2.300L8.400 6l1.900-.8.1-2.500h3.200l.1 2.500 1.900.8 1.800-1.700 2.300 2.300L18 8.400"/><circle cx="12" cy="12" r="2.900"/>',
+  swap: '<path d="M4 8.200h12.500M13.600 4.600l4.200 3.600-4.200 3.600M20 15.800H9M10.400 12.200l-4.200 3.600 4.200 3.600"/>',
+  leave: '<path d="M12.500 4H5.200v16h7.300M9.600 12h7M16.400 7.600L20.800 12l-4.400 4.400"/>',
+  pact: '<path d="M4.500 4.500h15v15h-12M4.500 16.500v-12"/><path d="M8 15.500v-4.300M12 15.500V8.300M16 15.500v-4.300M8 15.500h8"/>',
+  phone: '<path d="M8.300 3.800L10.200 8 8 10.200c1.200 2.600 3.200 4.600 5.800 5.800l2.200-2.200 4.200 1.900c.3 3.200-1.700 5-4.300 4.600C9.500 19.200 4.800 14.500 3.700 8.100"/><path d="M14 4.200a6.200 6.200 0 0 1 5.800 5.800M13.700 7.600a3 3 0 0 1 2.700 2.700"/>',
+  mail: '<path d="M9 18.500H3.500v-13h17v13H13M4 6.200l8 6.600 8-6.600"/>',
   link: '<path d="M10 14.200q-2.400-2.600 0-5l3-3q2.600-2.300 5 .1t.2 4.900l-1.700 1.700M14 9.800q2.400 2.600 0 5l-3 3q-2.600 2.300-5-.1t-.2-4.900l1.700-1.700"/>',
-  fast: `<path d="M4 6l7 6-7 6zM12.500 6l7 6-7 6z" fill="${INK}"/>`,
-  lock: `<path d="M6 11h12.200v9H6z" fill="${INK}"/><path d="M8.300 11V8q0-4 3.800-4t3.800 4v3"/>`,
-  check: '<path d="M5 12.600L10 17.600Q14 10.500 19.500 6"/>',
-  up: '<path d="M12 19.500V5M6.200 10.500L12 4.700l5.800 5.800"/>',
-  home: `<path d="M3.500 11.500L12 4l8.500 7.500M6 10v9.500h12V10" fill="${PAPER}"/><path d="M10.200 19.400v-5h3.600v5" fill="${FIRE}"/>`,
-  shield: `<path d="M12 3q4 2.400 8 2.400 0 10.800-8 15.600Q4 16.200 4 5.400 8 5.400 12 3z" fill="#9fcfc4"/>`,
-  star: `<path d="M12 3.400l2.500 5.600 6 .6-4.500 4 1.300 6L12 16.500l-5.300 3.100 1.300-6-4.500-4 6-.6z" fill="${FIRE}"/>`,
+  fast: '<path d="M4.500 6l6.500 6-6.500 6M12.500 6l6.500 6-6.500 6"/>',
+  lock: '<path d="M8 10.800H5.800v9.400h12.400v-9.400H11M8.200 10.600V8q0-4.200 3.800-4.200T15.800 8v2.600M12 14.200v2.400"/>',
+  check: '<path d="M4.800 12.800l4.600 4.700L19.400 6.600"/>',
+  up: '<path d="M12 20V9M12 5.800V4.600M5.800 10.600L12 4.200l6.200 6.400"/>',
+  jump: '<path d="M6 11.400l6-6.200 6 6.200M12 6v8.600M7 19.400q5 2.200 10 0"/>',
+  home: '<path d="M2.800 11.200Q7.600 9.800 12 4.400q4.400 5.400 9.200 6.800M5.600 11v8.800h3.900v-5.200h5v5.200h3.900V13"/>',
+  shield: '<path d="M12 3.200q4 2.300 7.800 2.300 0 10.700-7.800 15.300Q4.200 16.200 4.200 5.500 6.500 5.500 8.600 4.800"/>',
+  star: '<path d="M12 3.600l2.400 5.700 6.200.5-4.700 4 1.400 6-5.300-3.200-5.300 3.200 1.400-6-4.700-4 5-.4"/>',
+  talk: '<path d="M8 17.800l-3.600 2.600.6-4.400a7 7 0 0 1-1.600-4.400c0-4.200 3.800-7 8.600-7s8.600 2.800 8.600 7-3.800 6.900-8.600 6.900M8.400 11.700v.1M12 11.700v.1M15.600 11.700v.1"/>',
+  eye: '<path d="M2.800 12.400Q7 6.200 12 6.200t9.200 6.200Q17 18.200 12 18.200q-3.500 0-6.500-2.800"/><circle cx="12" cy="12.2" r="2.7"/>',
+  hand: '<path d="M7.200 13.500V7.200a1.400 1.400 0 0 1 2.800 0v4.200V4.800a1.400 1.400 0 0 1 2.800 0v6.400V6a1.400 1.400 0 0 1 2.800 0v6.200V8.800a1.400 1.400 0 0 1 2.800 0v5.400c0 4-2.400 6.400-5.900 6.400-3.200 0-4.500-1.600-6-4.200L4.600 13a1.400 1.400 0 0 1 2.300-1.500"/>',
+  rest: '<path d="M4.500 10.500h12v4.200a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5zM16.600 11.600h1.600a2.300 2.300 0 0 1 0 4.600h-1.900M8.300 7.600q-1.200-1.600 0-3.200M12.600 7.600q-1.200-1.600 0-3.200"/>',
+  bell: '<path d="M4.500 15.800h15a7.500 7.500 0 0 0-15 0zM12 8.200V5.600M10 5.400h4M8.300 13.600q.6-1.700 2.200-2.500M3.600 18.800h13M19.400 18.800h1"/>',
+  bike: '<circle cx="5.8" cy="16" r="4.1"/><circle cx="18.2" cy="16" r="4.1"/><path d="M5.800 16l2.900-6h7.100M8.700 10l2.700 6H5.800M11.400 16l4.400-6M18.200 16L15 6.600h-2.300M7.200 8.200h3.200M16.300 5.200h5l-.9 3.700h-3.400"/>',
+  moto: '<circle cx="5.7" cy="16.9" r="3.5"/><circle cx="18.6" cy="16.9" r="3.5"/><path d="M4 11.400h7.200q1.900-2.700 4.600-.9l1 3.300-3 3.100H9.500q-.6-3.500-5.500-5.500zM18.600 16.900L15 6.600h-2.500M16.300 8.800h2.900"/>',
+  save: '<path d="M4 20h16M12 4v10.500M7.400 10.200L12 14.800l4.600-4.600"/>',
+  note: '<path d="M9 17.500V5.300l9-1.800v10.600"/><circle cx="6.6" cy="17.5" r="2.4"/><circle cx="15.6" cy="14.3" r="2.4"/>',
 };
-export const icon = (name) => svg('24 24', SIGNS[name] ?? SIGNS.star);
+SIGNS.flag = SIGNS.goal;
+export const icon = (name) => svg('0 0 24 24', SIGNS[name] ?? SIGNS.star);
 
-/** Marks above heads and in the world, with a paper rim so that they read on any background. */
+/** Marks above heads and in the world: filled, a dark edge around them so that they read on a white sky and on grass. */
 const MARKS = {
-  '!': ['M12 3.500Q12.500 9 12 13.200', 'M12 19.800v.1'],
-  '?': ['M7.600 8.200Q7.800 3.800 12.200 3.800T16.600 8Q16.600 10.400 13.600 11.800 12 12.700 12 14.400', 'M12 20v.1'],
-  '…': ['M5 13v.1M12 13v.1M19 13v.1'],
-  zzz: ['M3.500 14h5.500l-5.500 6h5.500', 'M13 4h7.500L13 12h7.500'],
-  '♪': ['M9 17.500V5.500Q14 6.500 18 4.500V14.500', 'M6.900 17.700h.2M15.900 14.800h.2'],
+  goal: CRANE.map((d) => `<path d="${d}"/>`).join(''),
+  '!': '<path d="M10.600 1.600L16.800 1 13.700 15.200 10.800 15.500zM11.900 17.400a2.600 2.600 0 1 1 0 5.200 2.600 2.600 0 0 1 0-5.200z"/>',
+  '?': '<path d="M6.400 7.800C6.600 3.700 9.300 1.500 12.700 1.500c3.600 0 6 2.200 6 5.400 0 4.400-4.700 4.700-4.900 8.300h-3.500c0-4.600 4.300-5.200 4.300-8.100 0-1.500-1-2.300-2.300-2.300-1.500 0-2.400 1.100-2.500 3.200zM11.900 17.600a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/>',
+  '…': '<path d="M4.600 9.800a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM12 9.800a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5zM19.400 9.800a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z"/>',
+  zzz: '<path d="M2 12.600h8.200l-.4 2.300-4.600 5h4.500l-.5 2.600H.8l.4-2.300 4.700-5.100H1.600zM12.600 2h10.200l-.5 2.800-6 6.400h5.800l-.5 2.900H10.900l.5-2.800 6.100-6.400h-5.400z"/>',
+  '♪': '<path d="M9 5.200L20.600 2v13.200a3.500 3 0 1 1-2.600-2.900V7l-6.400 1.700v9.700A3.500 3 0 1 1 9 15.500z"/>',
 };
-export function mark(kind) {
-  const m = MARKS[kind] ?? MARKS['!'], fat = kind === '♪' ? 6.500 : 4.200;
-  const lines = m.map((d, i) => `<path d="${d}" stroke-width="W${i && (kind === '!' || kind === '?' || kind === '♪') ? 'F' : ''}"/>`).join('');
-  const draw = (w, f, c) => `<g stroke="${c}">${lines.replaceAll('"WF"', `"${f}"`).replaceAll('"W"', `"${w}"`)}</g>`;
-  return `<svg class="ico" viewBox="-2 -2 28 28" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">${draw(8.600, fat + 5.200, PAPER)}${draw(3.600, fat + 0.800, 'currentColor')}</svg>`;
-}
+export const mark = (kind) => `<svg class="ico" viewBox="-2 -2 28 28" aria-hidden="true" fill="currentColor" stroke="#1b1c20" stroke-width="3.4" stroke-linejoin="round" paint-order="stroke">${MARKS[kind] ?? MARKS['!']}</svg>`;
 
-// ------------------------------------------------------------------------------------------------ talismans
+// ------------------------------------------------------------------------------------------------ paper, seal, brush
 
-const RED = '#b8361f', SLIPS = {
-  hu: '<path d="M20 15q6 3.600 11.500 3.600Q31.500 34 20 41 8.500 34 8.500 18.600 14 18.600 20 15z"/><path d="M20 22v11M14.500 27h11"/>',
+const SLIPS = {
+  hu: '<path d="M20 15q6 3.600 11.500 3.600Q31.500 34 20 41 8.500 34 8.500 18.600 14 18.600 20 15zM20 22v11M14.500 27h11"/>',
   lei: '<path d="M24.500 12L12 28.500l8.500-.5-4.500 15L29 25l-8.500.4z"/>',
   ding: '<circle cx="20" cy="28" r="12"/><circle cx="20" cy="28" r="6"/><path d="M20 10v36"/>',
   chun: '<path d="M20 44V26M20 31q-1-9-11-10 .5 9.500 11 10zM20 26q0-9 10.500-11 .6 9.500-10.500 11zM11 44.500q9-2 18 0"/>',
-  yin: '<path d="M20 29q3.500-1.500 1.600-4.500t-6-1-3.600 7.500 8 6.500 10-8-5.500-14.500T12 13"/><path d="M12 13l5-2.500M12 13l2 5"/>',
+  yin: '<path d="M20 29q3.500-1.500 1.600-4.500t-6-1-3.600 7.500 8 6.500 10-8-5.500-14.500T12 13M12 13l5-2.500M12 13l2 5"/>',
 };
-/** A talisman as a slip of yellow paper with a picture (no writing). */
-export const slip = (id) => `<svg class="slip" viewBox="0 0 40 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 2.500l33 .6-.6 50.200-6-2-5.500 2.200-5-2.200-5.500 2-4.500-2-6 1.800z" fill="${SLIP}" stroke="${INK}" stroke-width="2"/><g stroke="${RED}" stroke-width="2.800">${SLIPS[id] ?? SLIPS.yin}</g></svg>`;
+/** A talisman: a slip of yellow paper, torn off below, with a picture in cinnabar (no writing). */
+export const slip = (id) => `<svg class="slip" viewBox="0 0 40 56" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 1.500h33l-.4 48.800-3.200-1.600-2.700 3.300-3.400-2.500-3 4-3.600-3.400-3.200 2.600-3.300-3-3.300 3.800-3-3.400-3.700 1.500z" fill="#f3cf6f"/><path d="M3.500 1.500h33l-.2 21Q22 14 3.700 26z" fill="#fff3c4" opacity=".5"/><path d="M7 5.200h26M7 7.800h26" stroke="#c43a22" stroke-opacity=".55" stroke-width="1"/><g stroke="#b8301c" stroke-width="2.7">${SLIPS[id] ?? '<path d="M20 12v4M14 21q6-5 12 0t-6 8 .5 9M15 44h10"/>'}</g></svg>`;
 
-// ------------------------------------------------------------------------------------------------ creatures
+const CHIPPED = 'M4.0 4.1L15.5 3.7L27.0 3.8L38.5 5.4L50.0 3.4L61.5 5.8L73.0 4.9L84.5 6.1L95.1 4.0L96.2 15.5L93.7 27.0L91.8 38.5L95.0 50.0L96.7 61.5L95.2 73.0L95.7 84.5L96.0 95.0L84.5 96.1L73.0 96.5L61.5 95.3L50.0 92.8L38.5 93.2L27.0 95.3L15.5 96.3L4.8 96.0L7.1 84.5L5.4 73.0L6.4 61.5L4.7 50.0L7.3 38.5L3.4 27.0L3.8 15.5z';
+/** The square cinnabar seal, for everything final: 'pact' a mountain, 'hall' the two granaries of 满仓馆. */
+export const seal = (kind = 'pact') => `<svg class="seal" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fbf4e2" stroke-width="6.5" stroke-linecap="square"><path d="${CHIPPED}" fill="#d8432b" stroke="none"/><path d="M14.500 14.500h71v71h-71z" stroke-width="2.6"/>${kind === 'pact'
+  ? '<path d="M27 71V45M50 71V26M73 71V45M27 71h46"/>'
+  : '<path d="M29 73V47q0-11 10.500-11T50 47v26M50 73V47q0-11 10.500-11T71 47v26M25 73h50M36 56h7M57 56h7M39.500 36v-9M60.500 36v-9" stroke-width="5.2"/>'}</svg>`;
 
-const eye = (x, y, r = 3.200) => `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.2}" fill="${INK}" stroke="none"/><circle cx="${x + r * 0.35}" cy="${y - r * 0.5}" r="${r * 0.38}" fill="#fff" stroke="none"/>`;
-const blush = (x, y, c = '#ef8f6a') => `<ellipse cx="${x}" cy="${y}" rx="3.600" ry="2.200" fill="${c}" opacity=".75" stroke="none"/>`;
-const smile = (x, y, w = 4) => `<path d="M${x - w} ${y}q${w} ${w * 0.9} ${w * 2} 0"/>`;
+const DRY = 'M2.0 4.2L22.0 3.9L42.0 4.0L62.0 4.3L82.0 4.9L102.0 5.3L122.0 5.1L142.0 5.0L142.0 6.6L122.0 7.1L102.0 7.5L82.0 8.4L62.0 9.1L42.0 9.5L22.0 9.5L2.0 8.9zM86.2 3.0L93.8 3.1L101.4 3.2L109.0 3.3L116.7 3.3L124.3 3.2L131.9 3.0L139.5 2.7L139.5 3.0L131.9 3.3L124.3 3.6L116.7 4.0L109.0 4.2L101.4 4.2L93.8 4.1L86.2 3.9zM96.8 4.1L107.0 4.1L117.1 4.2L127.3 4.2L137.4 4.2L147.6 4.0L157.8 3.8L167.9 3.5L167.9 3.7L157.8 4.0L147.6 4.3L137.4 4.6L127.3 4.8L117.1 4.8L107.0 4.8L96.8 4.6zM71.9 4.8L86.1 4.9L100.3 5.0L114.5 5.0L128.7 5.0L142.9 4.9L157.1 4.6L171.2 4.3L171.2 4.5L157.1 4.8L142.9 5.1L128.7 5.4L114.5 5.6L100.3 5.6L86.1 5.5L71.9 5.3zM91.2 5.6L105.4 5.6L119.6 5.7L133.8 5.8L148.0 5.8L162.1 5.6L176.3 5.4L190.5 5.1L190.5 5.3L176.3 5.6L162.1 5.9L148.0 6.2L133.8 6.4L119.6 6.4L105.4 6.3L91.2 6.1zM101.4 6.2L115.0 6.3L128.5 6.4L142.1 6.4L155.7 6.4L169.3 6.3L182.9 6.1L196.4 5.8L196.4 6.1L182.9 6.4L169.3 6.7L155.7 7.0L142.1 7.3L128.5 7.4L115.0 7.3L101.4 7.1zM118.8 6.9L123.6 7.0L128.4 7.1L133.2 7.1L137.9 7.2L142.7 7.1L147.5 6.8L152.3 6.5L152.3 6.9L147.5 7.2L142.7 7.5L137.9 7.9L133.2 8.1L128.4 8.2L123.6 8.1L118.8 7.9zM77.2 7.9L88.4 8.0L99.7 8.1L110.9 8.1L122.1 8.0L133.3 7.9L144.5 7.6L155.8 7.3L155.8 7.5L144.5 7.9L133.3 8.2L122.1 8.5L110.9 8.8L99.7 8.9L88.4 8.8L77.2 8.6zM79.0 8.5L93.2 8.6L107.5 8.7L121.7 8.8L135.9 8.8L150.1 8.7L164.3 8.4L178.5 8.1L178.5 8.4L164.3 8.7L150.1 9.1L135.9 9.4L121.7 9.6L107.5 9.7L93.2 9.6L79.0 9.4zM97.4 9.5L103.0 9.6L108.7 9.7L114.3 9.7L120.0 9.7L125.6 9.5L131.2 9.3L136.9 9.0L136.9 9.2L131.2 9.5L125.6 9.8L120.0 10.1L114.3 10.2L108.7 10.3L103.0 10.2L97.4 10.0z';
+/** One dry stroke of the brush: the rule under a heading. */
+export const brush = (color = 'currentColor') => `<svg class="brush" viewBox="0 0 200 13" preserveAspectRatio="none" aria-hidden="true"><path d="${DRY}" fill="${color}"/></svg>`;
 
-const FACES = {
-  zaobeng: `<path d="M13 46Q1 40 7 26q6 4 9 14M51 46q12-6 6-20-6 4-9 14" fill="#b04a2a"/><path d="M11 38Q11 24 32 24t21 14q0 18-21 18T11 38z" fill="#e4713a"/><path d="M20 47q12 8 24 0 0 9-12 9t-12-9z" fill="#f7d9a0" stroke="none"/><path d="M12 29.500q20 7 40 0" stroke="#ffd35a" stroke-width="4.500"/><path d="M8.500 27Q10 12 32 12t23.500 15Q32 33 8.500 27z" fill="#4e5058"/><path d="M15 21q4-5 11-6" stroke="#8b8e98"/><path d="M27.500 11.500q0-5 4.500-5t4.500 5z" fill="#b9793f"/>${eye(23, 40)}${eye(41, 40)}${blush(16.500, 45)}${blush(47.500, 45)}${smile(32, 45, 3.500)}`,
-  zaobeng2: `<path d="M12 48Q-1 42 5 27q8 4 10 14M52 48q13-6 7-21-8 4-10 14" fill="#b9532a"/><path d="M32 6c1 7 11 10 11 19 0 5-5 8-11 8s-11-3-11-8c0-4 2.500-6 4-9 1.500 1 2.500 2 3 3.500C30.500 16 32 12 32 6z" fill="#ffb02e"/><path d="M32 17c3 3 5 5 5 8.500s-2 5.500-5 5.500-5-2-5-5.500 2-5.500 5-8.500z" fill="#fff2c4" stroke="none"/><path d="M10 42Q10 29 32 29t22 13q0 16-22 16T10 42z" fill="#dc6f35"/><path d="M19 50q13 8 26 0 0 8-13 8t-13-8z" fill="#f7d9a0" stroke="none"/><path d="M41 8.500L60 15q1 5-4 7L36 17q0-7 5-8.500z" fill="#4e5058"/><path d="M48 10l2.500-5 5 2-2 5z" fill="#b9793f"/>${eye(23, 42)}${eye(41, 42)}${blush(16.500, 47)}${blush(47.500, 47)}${smile(32, 49, 4.500)}`,
-  weishan: `<path d="M35 52Q28 24 44 8q17 6 17 23T35 52z" fill="#6cae4f"/><path d="M37 49Q42 28 47 13M40 38l13-7M41 31l9-9M39 44l15-4" stroke="#3d7a35"/><path d="M15 28Q8 10 13 5q6 1 8 20M27 25Q27 7 33 6q5 4 1 21" fill="#f3e2c2"/><path d="M15.500 22q-2-8-.5-12M29.500 21q0-7 2-10" stroke="#e79a80" stroke-width="3"/><path d="M6 42Q6 26 23 26t17 16-17 16T6 42z" fill="#f3e2c2"/>${eye(16, 41)}${eye(30, 41)}${blush(10.500, 47)}${blush(35.500, 47)}<path d="M21 45.500h4l-2 2.500z" fill="${INK}"/><path d="M23 48v2q-3 2-4.500 0M23 50q3 2 4.500 0"/>`,
-  jieke: `<path d="M19 14l33 3-4 32-30-4z" fill="#fdfaf0"/><path d="M19 14l33 3-.7 5-32.700-3z" fill="#2f77b5"/><path d="M52 24q11 1 9 10t-11 8" stroke-width="6"/><path d="M52 24q11 1 9 10t-11 8" stroke="#fdfaf0" stroke-width="2.400"/><path d="M43 24l2 3.500 4 0-2.500 3.500 1.500 4-4.500-1.500-3.500 2.500v-4.500l-3-2.500 4-1.500z" fill="#d9482f" stroke="none"/><circle cx="43.500" cy="30" r="1.500" fill="#ffd35a" stroke="none"/><path d="M46 38l4 1-2 3zM35 24l-4-1 1 3z" fill="#4f9a48" stroke="none"/><path d="M9 52Q5 38 24 37t23 11q-1 11-19 11T9 52z" fill="#3fa9bf"/><path d="M8 44q-7-3-5-11 6-1 7 4M47 50q9 1 11-7-5-5-10-1" fill="#ef8a6c"/><path d="M18 38v-6M30 38v-6"/><circle cx="18" cy="31" r="4.600" fill="#fff"/><circle cx="30" cy="31" r="4.600" fill="#fff"/><circle cx="18.800" cy="31.500" r="2.200" fill="${INK}" stroke="none"/><circle cx="29.200" cy="31.500" r="2.200" fill="${INK}" stroke="none"/>${blush(14, 49)}${blush(37, 50)}${smile(25, 49, 3.500)}`,
-  wulian: `<path d="M5 38Q5 14 28 12.500q3-1 4-5.500 1 4.500 4 5.500 23 1.500 23 25.500-1 20-27 20T5 38z" fill="#dda566"/><path d="M27 16l5-5 5 5" stroke="#a9743f"/><path d="M14 25q3-5 9-7" stroke="#f3cf9c" stroke-width="3"/>${eye(24, 35, 3.400)}${eye(40, 35, 3.400)}${blush(32, 43, '#d9714c')}<path d="M29 49q3 2.500 6 0"/><path d="M4 50q-2-8 3-10l3 3-1-9q2-4 5 0l2 8 0-11q3-4 6 0l1 10 2-7q4-2 5 2-1 14-12 18-9 2-14-4z" fill="#8f4a30"/><path d="M60 50q2-8-3-10l-3 3 1-9q-2-4-5 0l-2 8 0-11q-3-4-6 0l-1 10-2-7q-4-2-5 2 1 14 12 18 9 2 14-4z" fill="#8f4a30"/>`,
-  dingdang: `<path d="M30 12Q3 10 4 36q2 20 24 20z" fill="#c3cde0"/><path d="M34 12q27-2 26 24-2 20-24 20z" fill="#c3cde0"/><path d="M29 15l-5 6 4 5-6 6 4 6-5 6 5 9M35 15l5 6-4 5 6 6-4 6 5 6-5 9" stroke="#efc45a" stroke-width="3.500"/><path d="M10 25l3 3M8 38l4 1M54 25l-3 3M56 38l-4 1M15 17l2 3M49 17l-2 3" stroke="#6b7da3" stroke-width="3"/><path d="M16 38Q16 18 32 18t16 20-16 20-16-20z" fill="#fbf8f0"/><path d="M17 32Q18 18 32 18t15 14q-5-4-10-2l-5 3-5-3q-5-2-10 2z" fill="#47608f"/><path d="M31 18q-5-6-10-6M32 18q-1-8 3-11M33 18q4-5 8-4" stroke="#47608f" stroke-width="3"/>${eye(25, 40)}${eye(39, 40)}<path d="M29 43h6l-3 5z" fill="${FIRE}"/>${blush(21, 47)}${blush(43, 47)}<path d="M27 59h-3M37 59h3" stroke="#e8a63a" stroke-width="3.500"/>`,
-  juedun: `<path d="M9 23Q-1 20 4 8q4 6 12 7M55 23q10-3 5-15-4 6-12 7" fill="#f3e2c2"/><path d="M5 40Q3 14 32 14t27 26q0 18-27 18T5 40z" fill="#8c5a35"/><path d="M20 15q12-9 24 0-3 9-12 9t-12-9z" fill="#5d3a22"/><path d="M14 47q0-11 18-11t18 11-18 11-18-11z" fill="#e6bd8f"/><path d="M24 46v2.500M40 46v2.500" stroke-width="4"/><path d="M14 27l11 5M50 27l-11 5" stroke-width="3.400"/>${eye(21, 34, 2.800)}${eye(43, 34, 2.800)}<path d="M27 54q5-3 10 0"/>`,
-  dengdengta: `<path d="M54 18v36" stroke="#3d7a35" stroke-width="4"/><path d="M18 18Q28 3 48 5q15 3 15 13-22 8-45 0z" fill="#6cc24f"/><path d="M44 6q-2 7 1 14M44 6Q34 9 28 20M44 6q10 3 15 13" stroke="#3d7a35"/><path d="M6 27q-3-6 3-8 5 1 5 6M35 24q4-5 8-1 2 5-3 8" fill="#44727a"/><path d="M4 40Q4 21 24 21t20 19-20 17T4 40z" fill="#5f97a0"/><path d="M9 52l4 7 5-4 5 5 5-5 6 4 4-8q-14 6-29 1z" fill="#9bd65a"/><path d="M12 44q0-8 12-8t12 8-12 9-12-9z" fill="#eef0e2"/><path d="M20.500 38q3.500-2 7 0-1 4-3.500 4t-3.500-4z" fill="${INK}"/>${eye(14, 35)}${eye(34, 35)}${blush(10, 42)}${blush(38, 42)}<path d="M20 46q4 4 8 0"/><path d="M42 47q8 0 12-5" stroke-width="7"/><path d="M42 47q8 0 12-5" stroke="#5f97a0" stroke-width="3"/>`,
-  dudeng: `<path d="M32 54v6M27 61.500h10" stroke="#8a5a35" stroke-width="3.500"/><path d="M14 45q-8 0-9 9 8 1 13-3M50 45q8 0 9 9-8 1-13-3" fill="#e0604a"/><path d="M13 44Q13 28 32 28t19 16q-2 12-19 12T13 44z" fill="#2f7f9c"/><path d="M17 38q0-10 15-10t15 10q0 10-15 10T17 38z" fill="#fbf0cf"/><path d="M29 40h6l-3 6z" fill="${FIRE}"/>${eye(23.500, 37)}${eye(40.500, 37)}${blush(20, 43)}${blush(44, 43)}<path d="M20 9q12-4 24 0l12 19q-24 8-48 0z" fill="#ffb95a"/><path d="M8 28q24 8 48 0l-2-4q-22 7-44 0z" fill="#d9482f"/><path d="M20 9q12-4 24 0l2.500 4q-14-4-29 0z" fill="#d9482f"/><path d="M27 13l-5 14M37 13l5 14" stroke="#e08a35"/><path d="M29 7q0-4 3-4t3 4" fill="#e8c05a"/><path d="M54 30v5" stroke="#d9482f"/><circle cx="54" cy="37" r="2.400" fill="#d9482f"/>`,
-  suisui: `<path d="M20 20Q14 11 9 9q10 0 14 9Q22 8 18 3q8 4 10 14 0-9 4-15 4 6 4 15 2-10 10-14-4 5-5 15 4-9 14-9-5 2-11 11z" fill="#62ab45"/><path d="M8 28q-7-3-4-13 9 0 13 7M56 28q7-3 4-13-9 0-13 7" fill="#d98a72"/><path d="M6 39Q6 19 32 19t26 20q0 19-26 19T6 39z" fill="#ecb27c"/><path d="M16 22q16-7 32 0-4 5-8 2-4 4-8 0-4 4-8 0-4 3-8-2z" fill="#7a4d30"/><path d="M21 43q0-7 11-7t11 7-11 7-11-7z" fill="#ec8d80"/><path d="M28 42v2M36 42v2" stroke-width="3.400"/><path d="M24 50l1.500 4 2.500-3.500M40 50l-1.500 4-2.500-3.500" fill="#fff" stroke-width="1.800"/>${eye(18, 36)}${eye(46, 36)}${blush(12, 44)}${blush(52, 44)}`,
-};
-/** Portrait of a species; `cls` 'face' plus what the caller adds (unknown ones are shown as a shadow by CSS). */
-export const face = (id) => svg('64 64', FACES[id] ?? `<path d="M10 38Q10 14 32 14t22 24q0 18-22 18T10 38z" fill="#d8c8a6"/>${eye(24, 36)}${eye(40, 36)}`, 'face').replace('stroke-width="2.4"', 'stroke-width="2.600"');
+// ------------------------------------------------------------------------------------------------ creatures and people
 
-// ------------------------------------------------------------------------------------------------ heroes
-
-const bust = (hairBack, hairFront, cheek) => svg('160 190', `
-<path d="M28 190q-2-44 28-52h48q30 8 28 52z" fill="#f4ebd6"/>
-<path d="M56 138q14 26 24 30 10-4 24-30l10 5q-14 32-34 47-20-15-34-47z" fill="${PINE}"/>
-<path d="M112 142q-14 30-62 48" stroke="${INK}" stroke-width="13"/><path d="M112 142q-14 30-62 48" stroke="${FIRE}" stroke-width="8"/>
-<path d="M66 118v22q14 14 28 0v-22z" fill="#e9b48e"/>
-${hairBack}
-<path d="M40 84q0-40 40-40t40 40q0 44-40 44T40 84z" fill="#f6cba6"/>
-<path d="M38 88q-9-3-8 6t10 9M122 88q9-3 8 6t-10 9" fill="#f6cba6"/>
-${hairFront}
-<path d="M50 26l62-12" stroke="${INK}" stroke-width="9"/><path d="M50 26l62-12" stroke="#b9793f" stroke-width="5"/>
-<ellipse cx="63" cy="92" rx="5.500" ry="7.500" fill="${INK}" stroke="none"/><ellipse cx="97" cy="92" rx="5.500" ry="7.500" fill="${INK}" stroke="none"/>
-<circle cx="65" cy="88.500" r="2.200" fill="#fff" stroke="none"/><circle cx="99" cy="88.500" r="2.200" fill="#fff" stroke="none"/>
-<ellipse cx="53" cy="104" rx="7" ry="4" fill="${cheek}" opacity=".7" stroke="none"/><ellipse cx="107" cy="104" rx="7" ry="4" fill="${cheek}" opacity=".7" stroke="none"/>
-<path d="M73 108q7 7 14 0"/>`, 'bust').replace('stroke-width="2.4"', 'stroke-width="4"');
-const HAIR = '#3a322f', KNOT = `<circle cx="82" cy="24" r="17" fill="${HAIR}"/><path d="M73 20q6-8 15-6" stroke="#6b5d57"/>`;
-export const hero = (id) => (id === 'dong'
-  ? bust(`${KNOT}<path d="M38 84q-4-46 42-46t42 46l-6 14H44z" fill="${HAIR}"/>`, `<path d="M39 82q-2-42 41-42t41 42q-7-4-9-14-6 6-15 7l-3-8q-8 9-21 9l1-9q-9 8-23 6-9 0-12 9z" fill="${HAIR}"/>`, '#e98b62')
-  : bust(`${KNOT}<path d="M34 116q-4-78 46-78t46 78q-6 6-12 0l-4-36H50l-4 36q-6 6-12 0z" fill="${HAIR}"/>`, `<path d="M39 88q-3-48 41-48t41 48q-4-2-7-12-16-3-26-19-14 18-37 20-7 3-12 11z" fill="${HAIR}"/><path d="M41 80q-8 24-3 42 8-4 9-18zM119 80q8 24 3 42-8-4-9-18z" fill="${HAIR}"/>`, '#ef7f62'));
+/** For the screens that still ask for a drawing: the portrait of the model, as large as the class `face` or `bust` says. */
+export const face = (id) => portraitHtml(id, { size: '100%', kind: 'face' }).replace('class="', 'class="face ');
+export const hero = (id) => portraitHtml(id, { size: '100%', kind: 'bust' }).replace('class="', 'class="bust ');
 
 // ------------------------------------------------------------------------------------------------ lettering
 
@@ -127,18 +114,16 @@ const TITLE = [
   'M8 20q42-6 85-3M47 19q3 38 1 74M55 41q15 7 24 21',
   'M51 9q-3 40-1 74M16 42q2 22 1 43 34-3 67-1 2-22 1-43',
 ];
-/** The name of the game as a brush logo; two rows for tall screens. `rim`: a paper edge, for use over the 3D picture. */
-export function logo({ rim = false, stacked = false } = {}) {
+/**
+ * The name of the game as a brush logo; two rows (`stacked`) for tall screens. `rim`: with an edge, for use over the 3D picture.
+ * tone 'ink' (dark strokes, paper edge) or 'ivory' (light strokes, dark edge).
+ */
+export function logo({ rim = false, stacked = false, tone = 'ink' } = {}) {
+  const [front, back] = tone === 'ink' ? ['#2a2523', '#fbf3df'] : ['#fbf4e2', '#1b1c20'];
   const at = stacked ? [[0, 0], [104, 8], [30, 112], [134, 106]] : [[0, 0], [104, 6], [206, 0], [310, 4]];
   const [w, hgt] = stacked ? [250, 218] : [418, 112];
-  const layer = (stroke, width) => `<g stroke="${stroke}" stroke-width="${width}">${TITLE.map((d, i) => `<path transform="translate(${at[i]})" d="${d}"/>`).join('')}</g>`;
+  const layer = (stroke, width, o = 1) => `<g stroke="${stroke}" stroke-width="${width}" opacity="${o}">${TITLE.map((d, i) => `<path transform="translate(${at[i]})" d="${d}"/>`).join('')}</g>`;
   const sun = stacked ? '<circle cx="222" cy="28" r="17"' : '<circle cx="398" cy="14" r="13"';
-  return `<svg class="logo" viewBox="-12 -10 ${w + 22} ${hgt + 16}" role="img" aria-label="道士下山" fill="none" stroke-linecap="round" stroke-linejoin="round">${rim ? `${sun} fill="${PAPER}" stroke="${PAPER}" stroke-width="11"/>${layer(PAPER, 21)}` : ''}${sun} fill="${FIRE}"/>${layer(INK, 9.500)}</svg>`;
+  const edge = tone === 'ink' ? `${sun} fill="${back}" stroke="${back}" stroke-width="11"/>${layer(back, 21)}` : `${layer(back, 21, 0.24)}${layer(back, 15, 0.6)}`;
+  return `<svg class="logo" viewBox="-12 -10 ${w + 22} ${hgt + 16}" role="img" aria-label="道士下山" fill="none" stroke-linecap="round" stroke-linejoin="round">${rim ? edge : ''}${sun} fill="${tone === 'ink' ? '#f0803c' : '#d8432b'}"/>${layer(front, 9.5)}</svg>`;
 }
-
-/** The round-cornered red seal with a picture: a granary jar with a sprout for 满仓馆, a mountain for the pact. */
-export const seal = (kind = 'pact') => `<svg class="seal" viewBox="0 0 100 100" aria-hidden="true" fill="none" stroke="#fbf3df" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 7.500q42-3 84.500 0 2.500 42 0 84.500-42 3-85 0Q5 50 8 7.500z" fill="#c8402f" stroke="none"/><path d="M16.500 16.500q34-2 67 0 1.500 34 0 67-33 2-67 0-1.500-34 0-67z" stroke-width="3"/>${kind === 'pact'
-  ? '<path d="M28 72V46M50 72V28M72 72V46M28 72h44"/>'
-  : '<path d="M31 72V46q0-10 11-10t11 10v26M53 72V46q0-10 9-10t9 10v26M26 72h49M37 54h10M59 54h7M42 36V26q0-6 7-6M62 36v-6"/>'}</svg>`;
-
-export const brush = (color = FIRE) => `<svg class="brush" viewBox="0 0 200 14" preserveAspectRatio="none" aria-hidden="true"><path d="M3 8Q50 1 104 5T197 4q2 3-1 4-40 1-92 2T4 12q-3-2-1-4z" fill="${color}"/></svg>`;

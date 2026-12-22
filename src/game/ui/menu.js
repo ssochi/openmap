@@ -46,7 +46,7 @@ export class Menu {
     const mine = game.mode === 'field';
     this.view = h('div.view');
     this.tabs = TABS.map(([id, name, sign]) => h('button.b', { type: 'button', onclick: () => { ctx.sfx('ui-move'); this.show(id); } }, h('span', { html: icon(sign) }), name));
-    this.el = h('div.shade.m', { onclick: (e) => { if (e.target === this.el) this.close(); } },
+    this.el = h('div.shade.m.old', { onclick: (e) => { if (e.target === this.el) this.close(); } },
       h('div.menu.card', { role: 'dialog', 'aria-label': '菜单' }, h('div.tabs', {}, this.tabs, h('button.b', { type: 'button', 'aria-label': '关上', onclick: () => this.close() }, h('span', { html: icon('close') }), '关上')), this.view));
     ctx.root.append(this.el);
     // What was being said on top would lie on the menu: it waits until the menu is closed; new notes go below.
@@ -272,7 +272,7 @@ export function pick(ctx, { party = [], count = 3, foe = null, title = '' } = {}
       go.textContent = chosen.length === n ? '就这样上' : chosen.length ? `还差 ${n - chosen.length} 只，点我补上` : '照顺序来';
     };
     const foes = [...new Set(team.map((f) => species(f.id).element))];
-    const el = h('div.shade.foot', {}, h('div.pick.card', {}, h('h2', { text: title || `选 ${n} 只上场` }),
+    const el = h('div.shade.foot.old', {}, h('div.pick.card', {}, h('h2', { text: title || `选 ${n} 只上场` }),
       h('div.vs', {}, name && h('span', { text: `对面：${name}` }), foes.map((e) => h('span', { html: badge(e) })), h('span.dim', { text: '先点的先上' })),
       h('div.cols.scroll', {}, cards), go));
     draw();

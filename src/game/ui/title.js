@@ -57,7 +57,7 @@ export class Front {
     this.nap = null;
     if (!down || this.dead) return;
     try { this.ctx.game.story?.save?.(); } catch { /* nothing to keep yet */ }
-    this.nap = h('div.fatal.nap', {}, h('div.card', {}, h('span', { html: mark('zzz') }), h('p', { text: '画面打了个盹，正在叫醒它…' })));
+    this.nap = h('div.fatal.nap.old', {}, h('div.card', {}, h('span', { html: mark('zzz') }), h('p', { text: '画面打了个盹，正在叫醒它…' })));
     this.ctx.root.append(this.nap);
   }
 
@@ -66,7 +66,7 @@ export class Front {
     this.sleep(false);
     this.dead = true;
     const text = String(error?.message ?? error ?? '');
-    const el = h('div.fatal', {}, h('div.card', {}, h('div', { html: logo() }), h('h2', { text: '山路断了一截' }),
+    const el = h('div.fatal.old', {}, h('div.card', {}, h('div', { html: logo() }), h('h2', { text: '山路断了一截' }),
       h('p', { text: /[\u4e00-\u9fff]/.test(text) ? text : '画面没能打开。重新打开页面多半就好；还不行，换一个新一点的浏览器试试。' }),
       h('button.b.main', { type: 'button', onclick: () => location.reload(), text: '重新打开' }), !/[\u4e00-\u9fff]/.test(text) && h('small', { text: text.slice(0, 200) })));
     this.ctx.root.append(el);
@@ -80,7 +80,7 @@ export class Front {
     return new Promise((resolve) => {
       let chosen = 'mang', step = 'start', saved = null;
       if (hasSave) try { saved = store?.load?.() ?? null; } catch { saved = null; }
-      const foot = h('div.foot'), el = h('div.title', {}, h('div', { html: hills(saved?.hero), style: 'display:contents' }), h('div.wide', { html: logo({ rim: true }) }), h('div.tall', { html: logo({ rim: true, stacked: true }) }), foot);
+      const foot = h('div.foot'), el = h('div.title.old', {}, h('div', { html: hills(saved?.hero), style: 'display:contents' }), h('div.wide', { html: logo({ rim: true }) }), h('div.tall', { html: logo({ rim: true, stacked: true }) }), foot);
       const layer = { el, back: () => { if (step === 'pick' || step === 'paste') start(); } };
       const button = (cls, text, onclick, sign) => h(`button.b.${cls}`, { type: 'button', onclick }, sign && h('span', { html: icon(sign) }), text);
       const shut = this.close = () => {

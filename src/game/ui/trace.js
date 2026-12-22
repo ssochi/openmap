@@ -21,7 +21,7 @@ export class Trace {
       this.tip = h('div.tip1.card');
       this.pct = chance === null ? '' : chance >= 0.995 ? '，一定成' : `，至少 ${Math.round(chance * 100)}%`;
       this.say(auto ? '画好就盖印' : `照着虚线描一笔`, this.pct);
-      this.el = h('div.trace', { onpointerdown: (e) => this.press(e), onpointermove: (e) => this.drag(e), onpointerup: () => this.lift(), onpointercancel: () => this.lift() },
+      this.el = h('div.trace.old', { onpointerdown: (e) => this.press(e), onpointermove: (e) => this.drag(e), onpointerup: () => this.lift(), onpointercancel: () => this.lift() },
         this.tip, h('div.paper', {}, this.canvas));
       ctx.root.append(this.el);
       this.g = this.canvas.getContext('2d');

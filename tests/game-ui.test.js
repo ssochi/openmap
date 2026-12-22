@@ -61,7 +61,7 @@ const { createUI } = await import('../src/game/ui/ui.js');
 const { Clock, nextFocus } = await import('../src/game/ui/dom.js');
 const { allSpecies, allTalismans, pages, range, reason, xpSteps } = await import('../src/game/ui/data.js');
 const { P, project } = await import('../src/game/ui/hud.js');
-const { face, hero, icon, logo, mark, slip } = await import('../src/game/ui/icons.js');
+const { badge, brush, face, hero, icon, logo, mark, seal, slip } = await import('../src/game/ui/icons.js');
 const { pickable, reorder, toggleSlot } = await import('../src/game/ui/menu.js');
 const { RING, SLIP, Tracer, VARIANT_COUNT, grade, ringAt, strokePath } = await import('../src/game/ui/stroke.js');
 const { TIPS, hills, roadPage, wayAt } = await import('../src/game/ui/road.js');
@@ -169,7 +169,8 @@ test('there is a picture for every creature, talisman and hero, without anything
   for (const id of allSpecies()) assert.notEqual(face(id), none, id);
   const slips = allTalismans().map(slip);
   assert.equal(new Set(slips).size, slips.length);
-  for (const s of [...allSpecies().map(face), ...slips, hero('mang'), hero('dong'), logo({ rim: true }), icon('flag'), mark('!'), mark('zzz')]) {
+  for (const id of ['mang', 'dong']) assert.notEqual(hero(id), hero('nobody'), id);
+  for (const s of [...slips, logo({ rim: true }), logo({ tone: 'ivory', rim: true }), seal(), seal('hall'), brush(), badge('mu'), icon('flag'), mark('!'), mark('zzz')]) {
     assert.match(s, /^<svg /);
     assert.doesNotMatch(s, /undefined|NaN|href|url\(/);
   }

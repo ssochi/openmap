@@ -2,7 +2,7 @@
 // Pure strings, no DOM: tools/game-artifact.mjs puts the same picture into the page before any script has arrived, so that
 // nothing jumps when the game takes over. What moves by itself is an HTML element with a CSS animation of `transform`:
 // such animations go on while the page is busy.
-import { brush, face, logo } from './icons.js';
+import { brush, logo } from './icons.js';
 
 const INK = '#2a2523', PAPER = '#fbf3df', FIRE = '#f0803c', PINE = '#1f4f4a';
 const W = 360, H = 316;
@@ -51,7 +51,12 @@ export const walker = (id = 'mang') => `<svg viewBox="0 0 58 92" fill="none" str
 <path d="M18 9l24-5" stroke-width="4.6"/><path d="M18 9l24-5" stroke="#b9793f" stroke-width="2.2"/><ellipse cx="25" cy="29" rx="2" ry="2.8" fill="${INK}" stroke="none"/><ellipse cx="37" cy="29" rx="2" ry="2.8" fill="${INK}" stroke="none"/><path d="M28 34.500q3 2.600 6 0" stroke-width="2"/>
 </svg>`;
 
-const pair = (id) => `<div class="pal"><i class="hop b2">${face('zaobeng')}</i></div><div class="kid"><i class="hop">${walker(id)}</i></div>`;
+const eye = (x) => `<ellipse cx="${x}" cy="40" rx="3.2" ry="3.84" fill="${INK}" stroke="none"/><circle cx="${x + 1.12}" cy="38.4" r="1.2" fill="#fff" stroke="none"/>`;
+const blush = (x) => `<ellipse cx="${x}" cy="45" rx="3.6" ry="2.2" fill="#ef8f6a" opacity=".75" stroke="none"/>`;
+/** The first companion, drawn like the walker: this page is there before the portraits are. */
+const zaobeng = `<svg viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 46Q1 40 7 26q6 4 9 14M51 46q12-6 6-20-6 4-9 14" fill="#b04a2a"/><path d="M11 38Q11 24 32 24t21 14q0 18-21 18T11 38z" fill="#e4713a"/><path d="M20 47q12 8 24 0 0 9-12 9t-12-9z" fill="#f7d9a0" stroke="none"/><path d="M12 29.500q20 7 40 0" stroke="#ffd35a" stroke-width="4.500"/><path d="M8.500 27Q10 12 32 12t23.500 15Q32 33 8.500 27z" fill="#4e5058"/><path d="M15 21q4-5 11-6" stroke="#8b8e98"/><path d="M27.500 11.500q0-5 4.500-5t4.500 5z" fill="#b9793f"/>${eye(23)}${eye(41)}${blush(16.5)}${blush(47.5)}<path d="M28.500 45q3.500 3.150 7 0"/></svg>`;
+
+const pair = (id) => `<div class="pal"><i class="hop b2">${zaobeng}</i></div><div class="kid"><i class="hop">${walker(id)}</i></div>`;
 
 /** The picture; the walkers stand at the temple. */
 export const road = () => `<i class="cl c1">${cloud}</i>${mountain}<i class="cl c2">${cloud}</i><div class="at" style="${place(0)}"><div class="duet">${pair('mang')}</div></div>`;
