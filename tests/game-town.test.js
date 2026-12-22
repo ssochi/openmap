@@ -1,0 +1,166 @@
+// Models, roads, wires and signs of the modern town (src/assets/town*.js, src/game/town/).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { assetInfo, assetParts, listAssets } from '../src/assets/index.js';
+import { bridgeDeck } from '../src/assets/town-street.js';
+import { ARENA_ELEMENTS } from '../src/assets/town-hall.js';
+import { BRIDGE, BUILDINGS, HALL, ROAD, SQUARE } from '../src/game/data/places.js';
+import { HOUSES, lampsOf, placeBuildings, signPanels, steamOf } from '../src/game/town/buildings.js';
+import { KIND, ZEBRAS, pave, pavingData, rounded, walkLine } from '../src/game/town/roads.js';
+import { ART, ATLAS, layoutAtlas, pack, signGeometry } from '../src/game/town/signs.js';
+import { wireSpans } from '../src/game/town/wires.js';
+import { WorldMap } from '../src/world/WorldMap.js';
+
+const triangles = (parts) => parts.reduce((s, { geometry: g }) => s + (g.index ? g.index.count : g.attributes.position.count) / 3, 0);
+const box = (parts) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const { geometry: g } of parts) { const p = g.attributes.position.array; for (let i = 0; i < p.length; i++) { lo[i % 3] = Math.min(lo[i % 3], p[i]); hi[i % 3] = Math.max(hi[i % 3], p[i]); } } return { lo, hi }; };
+const town = listAssets('town.').map((a) => a.name);
+const level = (name, params, l) => assetParts(name, { seed: 2, ...params }, l);
+
+/** A flat map with the whole town on it. */
+function townMap() {
+  const map = new WorldMap({ size: 512, seed: 3 });
+  map.terrain.fill(14);
+  placeBuildings(map);
+  for (let x = -96; x < 140; x += 32) map.place('town.pole', { x, z: 36, rotation: Math.PI / 2, params: { note: 1 } });
+  for (const [name, x, z] of [['town.lamp', 0, 34], ['town.busStop', 2, 35], ['town.pavilion', -5, 22], ['town.tub', -8, 24], ['town.van', -90, 37], ['town.repeller', -60, 60]]) map.place(name, { x, z });
+  return map;
+}
+const map = townMap();
+
+test('town models: finite geometry and colours, three levels that shrink, one common draw', () => {
+  assert.ok(town.length >= 28);
+  const all = [...town.map((n) => [n, {}]), ...BUILDINGS.filter((b) => b.id !== 'temple').map((b) => ['town.house', HOUSES[b.id]])];
+  for (const [name, params] of all) {
+    assert.ok(assetInfo(name).settle, name);
+    const counts = [0, 1, 2].map((l) => {
+      const parts = level(name, params, l);
+      for (const { geometry: g, desc } of parts) {
+        assert.ok(g.attributes.position.array.every(Number.isFinite), `${name} ${l}: position`);
+        assert.ok(g.attributes.color.array.every(Number.isFinite), `${name} ${l}: colour`);
+        assert.ok(!desc.alpha && !desc.opacity && !desc.foliage && !desc.unlit, `${name}: only solid parts`);
+      }
+      return triangles(parts);
+    });
+    assert.ok(counts[0] >= counts[1] && counts[1] >= counts[2], `${name}: ${counts}`);
+    assert.ok(counts[0] <= (params.floors === 4 ? 6800 : 3800) && counts[1] <= (params.floors === 4 ? 1900 : 1300) && counts[2] <= 410, `${name}: ${counts}`);
+    const a = box(level(name, params, 0)), b = box(level(name, params, 1)); // the outline stays when the level changes
+    for (let i = 0; i < 3; i++) assert.ok(Math.abs(a.lo[i] - b.lo[i]) < 0.65 && Math.abs(a.hi[i] - b.hi[i]) < 0.65, `${name}: axis ${i} ${a.lo[i]}..${a.hi[i]} | ${b.lo[i]}..${b.hi[i]}`);
+  }
+});
+
+test('every building has a character of its own and keeps to its lot', () => {
+  assert.deepEqual(Object.keys(HOUSES).sort(), BUILDINGS.map((b) => b.id).sort());
+  for (const { id, w, d, floors } of BUILDINGS) {
+    if (id === 'temple') continue;
+    const h = HOUSES[id], { lo, hi } = box(level('town.house', h, 0));
+    assert.equal(h.w, w); assert.equal(h.d, d); assert.equal(h.floors, floors);
+    assert.ok(lo[2] > -d / 2 - 1.4 && hi[2] < d / 2 + 2.6, `${id}: z ${lo[2]}..${hi[2]}`);
+    assert.ok(lo[0] > -w / 2 - 1.9 && hi[0] < w / 2 + 1.9, `${id}: x ${lo[0]}..${hi[0]}`);
+    assert.ok(hi[1] > 2.75 * floors, id);
+  }
+  const looks = BUILDINGS.filter((b) => b.id !== 'temple').map(({ id }) => `${HOUSES[id].wall}${HOUSES[id].accent}`);
+  assert.equal(new Set(looks).size, looks.length);
+});
+
+test('van and scooter: the flanks look outwards', () => {
+  for (const [name, x] of [['town.van', 0.8], ['town.scooter', 0.15]]) for (const l of [0, 1]) {
+    let out = 0, area = 0; // share of side-facing area on each side that faces away from the middle
+    for (const { geometry: g } of level(name, {}, l)) {
+      const p = g.attributes.position, n = g.attributes.normal, at = (i) => (g.index ? g.index.getX(i) : i), count = g.index ? g.index.count : p.count;
+      for (let i = 0; i < count; i += 3) {
+        const [a, b, c] = [at(i), at(i + 1), at(i + 2)], cx = (p.getX(a) + p.getX(b) + p.getX(c)) / 3;
+        if (Math.abs(cx) < x * 0.9 || Math.abs(n.getX(a)) < 0.8) continue;
+        const s = Math.abs((p.getZ(b) - p.getZ(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getZ(c) - p.getZ(a)));
+        area += s; if (n.getX(a) * cx > 0) out += s;
+      }
+    }
+    assert.ok(out / area > 0.7, `${name} ${l}: ${out / area}`);
+  }
+});
+
+test('hall and bridge match the places', () => {
+  assert.deepEqual(ARENA_ELEMENTS.map(([id]) => id).sort(), ['huo', 'jin', 'mu', 'shui', 'tu']);
+  const arena = box(level('town.arena', { radius: HALL.arena.radius }, 0));
+  assert.ok(Math.abs(arena.hi[0] - HALL.arena.radius) < 0.05 && arena.hi[1] < 0.1);
+  const silo = box(level('town.silo', { radius: 5.5, height: 17 }, 0));
+  assert.ok(silo.hi[1] >= 16.5 && silo.hi[1] < 18);
+  assert.equal(bridgeDeck(0, BRIDGE.length, BRIDGE.rise), BRIDGE.rise);
+  assert.equal(bridgeDeck(BRIDGE.length / 2, BRIDGE.length, BRIDGE.rise), 0);
+  const y = { min: Infinity, max: -Infinity }; // the slabs lie where the players walk
+  for (const { geometry: g } of level('town.bridge', { length: BRIDGE.length, w: BRIDGE.w, rise: BRIDGE.rise }, 0)) {
+    const p = g.attributes.position.array, n = g.attributes.normal.array;
+    for (let i = 0; i < p.length; i += 3) if (Math.abs(p[i]) < 1.55 && n[i + 1] > 0.9) { const e = p[i + 1] - bridgeDeck(p[i + 2], BRIDGE.length, BRIDGE.rise); y.min = Math.min(y.min, e); y.max = Math.max(y.max, e); }
+  }
+  assert.ok(y.min > -0.02 && y.max < 0.02, JSON.stringify(y));
+});
+
+test('roads: draped on the ground, facing up, covering street and square, clear of the arena', () => {
+  const height = (x, z) => Math.sin(x * 0.05) * 2 + z * 0.02, { position: P, surf, index } = pavingData(height);
+  assert.ok(P.every(Number.isFinite) && surf.every(Number.isFinite));
+  assert.ok(index.length / 3 < 32000, `${index.length / 3} triangles`);
+  for (let i = 0; i < index.length; i += 3) {
+    const [a, b, c] = [index[i], index[i + 1], index[i + 2]].map((v) => v * 3), up = (P[b + 2] - P[a + 2]) * (P[c] - P[a]) - (P[b] - P[a]) * (P[c + 2] - P[a + 2]);
+    assert.ok(up > -1e-3, `triangle ${i / 3} looks down (${up}) at ${P[a]}, ${P[a + 2]}`);
+  }
+  const seen = new Set();
+  for (let v = 0; v < P.length / 3; v++) {
+    const [x, y, z] = P.subarray(v * 3, v * 3 + 3), kind = surf[v * 4 + 2];
+    seen.add(kind);
+    if (x > -115) assert.ok(y > height(x, z) && y < height(x, z) + 0.05);
+    if (kind === KIND.yard) assert.ok(Math.hypot(x - HALL.arena.x, z - HALL.arena.z) > HALL.arena.radius - 0.2);
+  }
+  assert.equal(seen.size, Object.keys(KIND).length);
+  assert.equal(ZEBRAS.length, 3);
+});
+
+test('lines: rounded corners stay near the original, steps are even', () => {
+  const pts = rounded(ROAD);
+  for (const [x, z] of ROAD) assert.ok(Math.min(...walkLine(pts, 0.5).map((p) => Math.hypot(p.x - x, p.z - z))) < 1.2);
+  const w = walkLine(pts, 1), step = w[1].s;
+  for (let i = 1; i < w.length; i++) assert.ok(Math.abs(w[i].s - w[i - 1].s - step) < 1e-6 && Math.abs(Math.hypot(w[i].nx, w[i].nz) - 1) < 1e-6);
+});
+
+test('pave() clears the grass under the paving, corners included, and leaves the meadow', () => {
+  const m = new WorldMap({ size: 512, seed: 3 });
+  m.terrain.fill(14);
+  pave(m);
+  const at = (x, z) => m.terrain.layerAt('grass', x, z);
+  for (const [x, z] of [[ROAD[3][0], ROAD[3][1]], [SQUARE.x, SQUARE.z], [SQUARE.x - SQUARE.w / 2 + 0.6, SQUARE.z - SQUARE.d / 2 + 0.6], [HALL.x + 19, HALL.z - 24]]) assert.ok(at(x, z) < 0.15, `${x}, ${z}: ${at(x, z)}`);
+  assert.ok(at(-60, 90) > 0.9);
+});
+
+test('signs: every panel has a painter, all fit into the atlas, no two overlap', () => {
+  const panels = signPanels(map), cells = layoutAtlas(panels), list = [...cells.values()];
+  for (const p of panels) assert.ok(ART[p.id], `no painter for "${p.id}"`);
+  for (const { id, shop } of Object.entries(HOUSES).map(([id, h]) => ({ id, shop: h.sign })).filter((h) => h.shop)) assert.ok(panels.some((p) => p.id === shop), id);
+  for (const a of list) {
+    assert.ok(a.x >= 0 && a.y >= 0 && a.x + a.w <= ATLAS && a.y + a.h <= ATLAS);
+    for (const b of list) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} / ${b.id}`);
+  }
+  const store = panels.find((p) => p.id === 'sign-store'), b = BUILDINGS.find((q) => q.id === 'store');
+  assert.ok(Math.abs(store.x - b.x) < 0.5 && store.z > b.z + b.d / 2 && store.y > b.y + 2.7);
+  const g = signGeometry(panels, cells);
+  assert.ok([...g.position, ...g.normal, ...g.uv].every(Number.isFinite) && g.uv.every((v) => v >= 0 && v <= 1));
+  assert.ok(g.index.length / 3 < 1500);
+  assert.equal(pack([{ w: 300, h: 10 }], 200), false);
+});
+
+test('texts keep the house rules', () => {
+  const said = [], pen = new Proxy({}, { get: (_, k) => (k === 'measureText' ? (t) => ({ width: [...t].length * 10 }) : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : k === 'fillText' ? (t) => said.push(t) : () => {}), set: () => true, has: () => true });
+  for (const paint of Object.values(ART)) { paint(pen, 300, 200); said.push('|'); }
+  const text = said.join('');
+  assert.ok(text.includes('老街早餐') && text.includes('满仓'));
+  assert.doesNotMatch(text, /人妖|妖人|供销社|\d{4}|省|大学|学院/);
+});
+
+test('wires hang between neighbours and reach every tiled house near a pole', () => {
+  const spans = wireSpans(map);
+  assert.ok(spans.length >= 7 * 3 + 5, `${spans.length}`);
+  for (const [a, b] of spans) assert.ok([...a, ...b].every(Number.isFinite) && Math.hypot(a[0] - b[0], a[2] - b[2]) < 61 && a[1] > 17 && b[1] > 16);
+  assert.equal(wireSpans(map, [[{ x: 0, z: 200 }, { x: 0, z: 300 }]]).filter(([a]) => a[2] > 150).length, 0, 'no wire over a gap');
+});
+
+test('lamps and steam come from the models', () => {
+  assert.ok(lampsOf(map).length > 15);
+  for (const s of steamOf(map)) for (const k of ['x', 'y', 'z', 'height', 'width', 'strength', 'life', 'tone']) assert.ok(Number.isFinite(s[k]), k);
+});
