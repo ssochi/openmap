@@ -298,3 +298,71 @@ export function locks(level, list, paint, soft = 0.6) {
     return m;
   });
 }
+
+// --- yaoA
+/** Radius of a turned body at height y, read from its profile [[radius, y], ...] (y growing). */
+export function girth(profile) {
+  const at = Array.from({ length: 97 }, (_, i) => spline(profile, i / 96));
+  return (y) => {
+    if (y <= at[0][1]) return at[0][0];
+    for (let i = 1; i < at.length; i++) if (y <= at[i][1]) return lerp(at[i - 1][0], at[i][0], (y - at[i - 1][1]) / Math.max(1e-6, at[i][1] - at[i - 1][1]));
+    return at[at.length - 1][0];
+  };
+}
+
+/** A rolled edge: a round bead of half width w and half height h that runs around the y axis at radius r, height y. */
+export function rolled(r, y, w, { h = w, around = 8, sides = 24, ...rest }) {
+  return turned(Array.from({ length: around + 1 }, (_, i) => { const a = Math.PI + (i / around) * TAU; return [r + Math.cos(a) * w, y - Math.sin(a) * h]; }), { sides, rings: 0, ...rest });
+}
+
+/** One tongue of fire: from its foot `at`, h high, r thick, bending like an S by `lean` [x, z]. Yellow inside and below, red at tip and edge. */
+export function tongue(level, { at, h, r, lean = [0, 0], hot = 1, small = false }) {
+  const [x, y, z] = at, [lx, lz] = lean;
+  return made('glow', limb([[x * 0.85, y, z * 0.85, r * 0.6], [x - lx * 0.3, y + h * 0.18, z - lz * 0.25, r], [x - lx * 0.35, y + h * 0.4, z - lz * 0.2, r * 0.8], [x + lx * 0.55, y + h * 0.68, z + lz * 0.6, r * 0.4], [x + lx * 0.7, y + h, z + lz * 0.75, r * 0.015]], {
+    sides: [small ? 7 : 10, 6, 4][level], rings: [small ? 11 : 13, small ? 4 : 5, 3][level], caps: 1,
+    paint: (t, p, c) => mix(mix(mix('#ffeb8c', '#ffb62e', smoothstep(0.12, 0.42, t / hot)), '#ff7420', smoothstep(0.36, 0.7, t / hot)), '#e23a22', Math.max(smoothstep(0.66, 1, t / hot), 0.45 * (1 - Math.abs(c)) * smoothstep(0.1, 0.5, t))),
+  }));
+}
+
+/**
+ * face() with deep eyes: a dome with a dark limbus and a big pupil, an iris that glows from below and drowns in the shade
+ * of the upper lid, and a soft lash line that thickens outwards. `lash`: thickness of that line (0 = none); `pupil`: its size.
+ * The lights in it are painted, so they are there in the shade, too.
+ */
+export function gaze(level, opts) {
+  const { eyes, mouth, rx, ry, iris, home, smile = [0.03, 0.012], ink = INK, tilt = 0, lift = 0.004, lash = 1, pupil = 0.6 } = opts;
+  const all = face(level, { ...opts, smile: [0, 0] }), lid = (b) => b === 'eyeL' || b === 'eyeR';
+  if (level === 2) return all;
+  const out = all.filter(([, bone]) => !lid(bone)), rich = level === 0, dome = rx * 0.26, glint = mix(iris, '#ffe9a8', 0.5), rim = mix(ink, iris, 0.12);
+  [[eyes[0], 1, 'eyeL'], [eyes[1], -1, 'eyeR']].forEach(([put, s, bone]) => {
+    const c = Math.cos(tilt * s * DEG), q = Math.sin(tilt * s * DEG), at = (x, y) => [x * rx * c - y * ry * q, x * rx * q + y * ry * c];
+    out.push([disc(put, {
+      rx, ry, tilt: tilt * s, lift, bulge: dome, rings: rich ? 5 : 2, sides: rich ? 26 : 12,
+      paint: (r, x, y) => {
+        const low = mix(mix(ink, iris, 0.75), mix(iris, glint, smoothstep(-0.45, -0.85, y)), smoothstep(0.05, -0.6, y)), lit = mix(low, ink, smoothstep(-0.25, 0.35, y));
+        return mix(mix(ink, lit, smoothstep(pupil - 0.14, pupil + 0.14, Math.hypot(x, y - 0.06))), rim, smoothstep(0.8, 0.98, r));
+      },
+    }), bone]);
+    // Highlights: the same lamp for both eyes; a big one, a small one opposite. They lie on the dome, so they never stick out.
+    const on = (x, y, h) => put(x, y, h + dome * Math.max(0, 1 - ((x * c + y * q) / rx) ** 2 - ((y * c - x * q) / ry) ** 2)), lie = lift + rx * (rich ? 0.02 : 0.07);
+    on.centre = put.centre;
+    out.push([disc(on, { x: rx * 0.27, y: ry * 0.4, rx: rx * 0.32, ry: ry * 0.31, tilt: -20, lift: lie, rings: rich ? 2 : 1, sides: rich ? 18 : 7, paint: '#ffffff' }), bone]);
+    out.push([disc(on, { x: -rx * 0.36, y: -ry * 0.44, rx: rx * 0.14, ry: ry * 0.125, lift: lie, rings: 1, sides: rich ? 10 : 5, paint: '#fff4dc' }), bone]);
+    if (lash) out.push([stroke(put, [[-s * 0.9, 0.42], [-s * 0.6, 0.79], [0, 0.99], [s * 0.66, 0.79], [s * 1.12, 0.44]].map(([x, y]) => at(x, y)), (t) => rx * lash * (0.05 + 0.2 * Math.sin(Math.PI * Math.min(1, t * 0.8 + 0.06))) * smoothstep(1.02, 0.8, t), ink, { lift: lift + dome * 0.3, steps: rich ? 9 : 4 }), bone]);
+  });
+  // The mouth: a fine line that swells in the middle and runs out at the corners.
+  if (mouth && smile[0]) {
+    const [w, d] = smile, k = Math.min(0.0085, w * 0.42);
+    out.push([stroke(mouth, [[-w, d * 0.75], [-w * 0.6, -d * 0.45], [0, -d], [w * 0.6, -d * 0.45], [w, d * 0.75]], (t) => k * (0.12 + 0.88 * Math.sin(Math.PI * t) ** 0.7), ink, { lift: 0.0028, steps: rich ? 12 : 5 }), home]);
+  }
+  return out;
+}
+
+/** Cheeks that melt into the skin colour `base(p)`: like cheek(), with more rounds, no visible edge and the light of the skin below. */
+export function blush(put, r, col, base, level, k = 0.8) {
+  const N = new Vector3(), lift = 0.0016;
+  // disc() asks for the skin at every point; asking a little higher as well gives the direction outwards there.
+  const same = (u, v) => { const q = put(u, v, lift); q.n = N.copy(put(u, v, lift + 0.1).p).sub(q.p).normalize().clone(); return q; };
+  same.centre = put.centre;
+  return disc(same, { rx: r, ry: r * 0.8, rings: [4, 2, 1][level], sides: lod(level, 11, 6), paint: (q, x, y, p) => mix(base(p), col, k * Math.exp(-((q / 0.5) ** 2)) * smoothstep(1, 0.7, q)) });
+}
