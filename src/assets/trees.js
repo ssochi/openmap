@@ -11,6 +11,8 @@
 import { Color, Vector3 } from 'three';
 import { PolyMesh, Vert, cone, merge, skeleton } from '../modeler/index.js';
 import { Noise, TAU, clamp, colorRamp, lerp, rng as makeRng, smoothstep } from '../modeler/math.js';
+import { isMobileTier } from '../render/tier.js';
+import { spireProxy } from './proxies.js';
 import { defineAsset } from './registry.js';
 import { growPath, ringDirections } from './parts.js';
 import {
@@ -84,7 +86,7 @@ defineAsset('tree.oak', {
     return broadleaf(p, rng, {
       // Field tree: a long bare trunk, limbs spreading into a wide, flat-bottomed umbrella of a few big masses.
       fork: [0.38, 0.5], lean: 0.24, roots: [4, 5], limbs: [4, 5], clumps: [8, 10], size: [0.4, 0.56], squash: [0.5, 0.66], wide: 0.3, low: -0.22,
-      crownBase: 0.1, reach: 0.66, rise: [0.2, 0.36], lopsided: 0.26, spreadK: [1.12, 1.42], heightK: [0.82, 1.18], cardCount: 760, gnarl: 0.2, bow: 0.26,
+      crownBase: 0.1, reach: 0.66, rise: [0.2, 0.36], lopsided: 0.26, spreadK: [1.12, 1.42], heightK: [0.82, 1.18], cardCount: 640, gnarl: 0.2, bow: 0.26,
     });
   },
 });
@@ -371,7 +373,7 @@ function conifer(p, rng, { low = false, start = [0.16, 0.24], taper = 1.1, droop
           v.n = v3(nx * c - nz * sn, 1, nx * sn + nz * c).normalize();
           const tt = 0.2 + 0.62 * u + 0.08 * Math.abs(side) + 0.14 * t + (ring ? 0.06 : -0.02) + tone;
           v.col = ramp(clamp(tt));
-          if (snow > 0) v.col.lerp(snowC, snow * clamp(0.25 + 0.85 * u) * (side ? 0.8 : 1));
+          if (snow > 0) v.col.lerp(snowC, snow * clamp((low ? 0.4 : 0.25) + 0.85 * u) * (side && !low ? 0.8 : 1));
           v.wind = bendWeight(v.p.y, h, 0.2) + 0.07 * u ** 1.5 * (1 - 0.4 * t);
           return v;
         };
@@ -413,9 +415,11 @@ function conifer(p, rng, { low = false, start = [0.16, 0.24], taper = 1.1, droop
 /** Level recipes of a conifer: the same tree with one quad per bough, then stacked cones. */
 const coniferLod = (name, shape = {}) => ({
   levels: [
-    (poly, p, r, ctx) => conifer(p, makeRng(`${name}:${ctx.seed}`), { ...shape, low: true }),
-    { kind: 'spire', tiers: 7, segments: 7, sectors: 7, percentile: 0.7, budget: 240 },
-    { kind: 'spire', tiers: 2, segments: 5, wood: 0, budget: 40 },
+    // Phones: opaque stacked cones with a jagged brim (four times less fill for the same outline).
+    (poly, p, r, ctx) => (isMobileTier() ? spireProxy(poly, { tiers: 10, segments: 14, sectors: 7, percentile: 0.9, jag: 0.42, budget: 640 })
+      : conifer(p, makeRng(`${name}:${ctx.seed}`), { ...shape, low: true })),
+    { kind: 'spire', tiers: 7, segments: 7, sectors: 7, percentile: 0.9, budget: 240 },
+    { kind: 'spire', tiers: 2, segments: 5, percentile: 0.98, wood: 0, budget: 40 },
   ],
 });
 

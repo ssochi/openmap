@@ -14,8 +14,8 @@ export const BARK = { color: '#ffffff', detail: 'bark', detailStrength: 1.8, sof
 /** Dark inner volume of a clump: thick, so hardly any light comes through. */
 export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'leafy' };
 /**
- * Leaf cards (one-sided: they face out of the crown, the far side is hidden by the cores): thin cut-outs that glow when back-lit. The cut-out threshold sits below the mean
- * alpha of the 'leaf' texture (~0.36): far away, where the mip-mapped alpha flattens out, the
+ * Leaf cards (one-sided: they face out of the crown, the far side is hidden by the cores): thin cut-outs
+ * that glow when back-lit. The cut-out threshold sits below the mean alpha of the 'leaf' texture (~0.34): far away, where the mip-mapped alpha flattens out, the
  * cards turn solid and keep the crown full instead of dissolving.
  */
 export const LEAF_CARD = { foliage: true, alpha: 'leaf', alphaTest: 0.3, wind: 1, translucency: 0.7, rim: 0.7, shadowTint: 0.35 };
@@ -342,9 +342,14 @@ export function buildCrown(clumps, opts = {}) {
     clumps.forEach((cl, i) => {
       const want = Math.round((cards * cl.r * cl.r * (cl.leaves ?? 1)) / total);
       let made = 0;
+      // Directions follow a jittered golden spiral, so no patch of the core stays bald; every further round
+      // (cards lost to neighbours) starts at another angle.
+      const round = Math.max(8, Math.round(want * 1.15)), a0 = r() * TAU;
       for (let guard = 0; made < want && guard < want * 12; guard++) {
+        const g0 = guard % round, turn = Math.floor(guard / round);
         // Direction on the unit sphere; the underside is sparse.
-        const y = r.range(-1, 1), a = r() * TAU, s = Math.sqrt(1 - y * y);
+        const y = clamp(1 - (2 * (((g0 * 0.618034 + turn * 0.37) % 1) * round + r.range(-0.4, 0.4) + 0.5)) / round, -1, 1);
+        const a = a0 + g0 * 0.7548777 * TAU + turn * 1.3 + r.range(-0.25, 0.25), s = Math.sqrt(1 - y * y);
         d.set(Math.cos(a) * s, y, Math.sin(a) * s);
         if (d.y < -0.05 && r() > under) continue;
         const rad = r.range(0.84, 1.1) * (1 + 0.1 * nz.noise3(d.x * 1.7 + i * 7.1, d.y * 1.7, d.z * 1.7));

@@ -64,9 +64,11 @@ export function buildAsset(name, opts = {}) {
 // bushes 70 / 196 m) are made by a recipe per level:
 //   'decimate'  generic (lod.js): solids welded and collapsed to ratio^level, cards thinned to
 //               cards^level and grown at most 1.3x; every level is made from the previous one
-//   'crown'     broadleaf crown proxy (proxies.js): L1 = 9 blobs + 5 % rim cards (<= 750 tris, 2 draws),
-//               L2 = 6 blobs (<= 250 tris, 1 draw)
-//   'conifer'   needles, underside and trunk merged into one opaque material and decimated (1 draw)
+//   'crown'     broadleaf crown proxy (proxies.js): L1 = 9 blobs under a coat of leaf cards (<= 900 tris,
+//               2 draws), L2 = 10 blobs (<= 250 tris, 1 draw). Tones and sizes are calibrated so that area
+//               and brightness stay within ~10 % of the model: check with tools/lod-check.mjs
+//   'conifer'   opaque needle sheets as small fans, merged with the trunk (1 draw); not for cut-out sprays:
+//               tree.pine / fir / spruce bring their own levels
 //   'spire'     conifer proxy: stacked cones fitted to the needles (<= 250 tris, 1 draw)
 //               L3 (trees beyond ~1 km, phones ~310 m) = 2 blobs or 2 cones, <= 44 tris
 //   'blobs'     leafy mass as a few opaque blobs (bushes, <= 120 tris, 1 draw)
@@ -97,10 +99,10 @@ export const LOD_RECIPES = {
     return lodMesh(poly, { ratio: ratio ** ctx.level, cards: cards ** ctx.level, ...o });
   },
   crown: (poly, o, ctx) => crownProxy(poly, ctx.level >= 3
-    ? { k: 2, detail: 0, scale: 2.1, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
+    ? { k: 2, detail: 0, scale: 2.0, tone: 0.75, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
     : ctx.level <= 1
-    ? { k: 9, detail: 0, scale: 1.6, wrap: 0.5, rim: 0.3, rimGrow: 1.6, coat: true, detail3: 'leafy', wood: 0.14, budget: 900, seed: ctx.seed, ...o }
-    : { k: 10, detail: 0, scale: 1.9, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),
+    ? { k: 9, detail: 0, scale: 1.45, quantile: 0.75, tone: 0.72, wrap: 0.5, rim: 0.3, rimGrow: 1.35, coat: true, detail3: 'leafy', wood: 0.14, budget: 900, seed: ctx.seed, ...o }
+    : { k: 10, detail: 0, scale: 1.7, quantile: 0.8, tone: 0.77, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),
   conifer: (poly, o, ctx) => (ctx.level >= 3 ? spireProxy(poly, { tiers: 2, segments: 5, wood: 0, budget: 40, ...o }) : boughProxy(poly, ctx.level <= 1
     ? { under: true, wood: 0.12, budget: 750, ...o }
     : { under: false, kite: true, spread: 1.35, heart: 0.3, wood: 0.06, budget: 250, ...o })),

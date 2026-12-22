@@ -428,9 +428,10 @@ export function crownProxy(poly, { k = 9, detail = 2, wood = 0.1, rim = 0.05, bu
  * Conifer proxy: stacked cones fitted to the needles (radius per height band: a high percentile of
  * the needle vertices' distance from the band's axis), coloured from the bough tops (brim) and
  * undersides (inner skirt). sectors > 1 gives every brim its own radius per direction, so the
- * outline keeps the irregular boughs; the trunk below the crown is kept (decimated).
+ * outline keeps the irregular boughs; jag > 0 pulls every other brim vertex in and up by that share, so a tier
+ * reads as separate boughs (even `segments`); the trunk below the crown is kept (decimated).
  */
-export function spireProxy(poly, { tiers = 7, segments = 7, sectors = 1, percentile = 0.9, wood = 0.06, skirt = 0.35, brim = 0.12, budget = 250 } = {}) {
+export function spireProxy(poly, { tiers = 7, segments = 7, sectors = 1, percentile = 0.9, wood = 0.06, skirt = 0.35, brim = 0.12, jag = 0, budget = 250 } = {}) {
   const parts = foliageParts(poly);
   const leafFaces = [...parts.foliage, ...parts.cards];
   if (!leafFaces.length) return null;
@@ -492,10 +493,11 @@ export function spireProxy(poly, { tiers = 7, segments = 7, sectors = 1, percent
   const ringVerts = rings.map(({ t, y, k }) => {
     const ax = axis[t];
     return Array.from({ length: seg }, (_, i) => {
-      const a = (i / seg) * TAU;
-      const rr = radiusAt(t, a) * k;
-      const v = new Vert(new Vector3(ax.x + Math.cos(a) * rr, y, ax.z + Math.sin(a) * rr));
-      v.col = colLow[t].clone().lerp(colTop[t], k >= 1 ? 1 : 0.15);
+      const a = ((i + (jag ? t * 0.63 : 0)) / seg) * TAU;
+      const gap = jag > 0 && k >= 1 && i % 2 ? jag : 0;
+      const rr = radiusAt(t, a) * k * (jag > 0 && k >= 1 && !gap ? 1 + jag * 0.35 : 1 - gap);
+      const v = new Vert(new Vector3(ax.x + Math.cos(a) * rr, y + gap * band * 0.9, ax.z + Math.sin(a) * rr));
+      v.col = colLow[t].clone().lerp(colTop[t], k >= 1 ? (gap ? 0.8 : jag > 0 ? 1.2 : 1) : 0.15);
       return v;
     });
   });

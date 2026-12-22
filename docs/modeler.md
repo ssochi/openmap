@@ -189,7 +189,7 @@ const leaves = M.instanceOnPoints(pts, leafMesh, { scale: [0.8, 1.2], align: 'no
   wind: 1,               // 风动强度倍率（网格需要有 wind 权重）
   side: 'double',        // 双面
   foliage: true,         // 背面不翻转法线 + 柔和光照（配合 spherizeNormals）
-  alpha: 'leaf' | 'fern' | 'petal' | 'blade',  // 程序化镂空贴图（使用 UV，plane() 自带 0..1 UV）
+  alpha: 'leaf' | 'spray' | 'fern' | 'petal' | 'blade',  // 程序化镂空贴图（使用 UV，plane() 自带 0..1 UV）
   soft: true,            // 柔和的明暗过渡（默认：foliage / alpha 为 true，其余为硬边两段式）
   emissive: '#fff', emissiveIntensity: 1,
   opacity: 0.8 }

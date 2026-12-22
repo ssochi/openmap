@@ -83,6 +83,9 @@ varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
 varying float vOmCloud;
+#ifndef OM_MOBILE
+varying float vOmScale;
+#endif
 `;
 
 // After project_vertex: world position of the (wind-displaced) vertex and of the instance origin.
@@ -99,6 +102,12 @@ const LIT_VERTEX = /* glsl */ `
   vOmOrigin = (modelMatrix * olO).xyz;
   // Cloud shadows are hundreds of metres across: per vertex is plenty (and much cheaper).
   vOmCloud = omCloudShadow(vOmWorld);
+  #ifndef OM_MOBILE
+  vOmScale = length(modelMatrix[0].xyz);
+  #ifdef USE_INSTANCING
+  vOmScale *= length(instanceMatrix[0].xyz);
+  #endif
+  #endif
 }
 `;
 
@@ -110,6 +119,9 @@ varying vec3 vOmWorld;
 varying vec3 vOmLocal;
 varying vec3 vOmOrigin;
 varying float vOmCloud;
+#ifndef OM_MOBILE
+varying float vOmScale; // instance scale: relief heights grow with their pattern
+#endif
 
 // Integer lattice hash, uniform in [0, 1): no sin(), so it is the same on every GPU and stays random far
 // from the origin. olLat takes a lattice point already multiplied by OL_K (noise corners then only add).
@@ -226,6 +238,11 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
 #endif
 }
 
+/** Normal offset of the shadow lookup in texels / bias.x: grows at grazing angles, turns over smoothly behind the terminator. */
+float olOffsetSlope(float ndl) {
+  return (0.4 + 0.6 * (1.0 - abs(ndl))) * (smoothstep(-0.4, -0.2, ndl) * 2.0 - 1.0);
+}
+
 #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
   #if defined( SHADOWMAP_TYPE_PCF )
     float olShadowTap(vec3 c) { return texture(sunShadowMap[0], c); }
@@ -247,8 +264,7 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   /** Phones: near cascade 3 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
     if (!receiveShadow) return 1.0;
-    float ndl = dot(wn, uSunDir);
-    float slope = (0.4 + 0.6 * (1.0 - abs(ndl))) * (ndl < 0.0 ? -1.0 : 1.0);
+    float slope = olOffsetSlope(dot(wn, uSunDir));
     vec4 c0 = sunShadowCascade[0], c1 = sunShadowCascade[1];
     float s0 = 1.0, s1 = 1.0;
     if (viewDepth < c0.y) {
@@ -277,8 +293,9 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
       if (viewDepth >= c.x && viewDepth < c.y) {
         float ndl = dot(wn, uSunDir);
         // Normal offset grows at grazing angles (where acne lives), light offset is constant.
-        // Surfaces facing away are offset inwards: solid ones then sit safely in their own shadow (no acne).
-        vec3 p = wp + wn * (c.w * uOmShadowBias.x * (0.4 + 0.6 * (1.0 - abs(ndl))) * (ndl < 0.0 ? -1.0 : 1.0)) + uSunDir * (c.w * uOmShadowBias.y);
+        // Solids store their back faces in the map (three's default shadowSide). Once a surface has turned well away
+        // from the sun the offset swings to its sunward side, clear of its own stored depth: no acne on dark sides.
+        vec3 p = wp + wn * (c.w * uOmShadowBias.x * olOffsetSlope(ndl)) + uSunDir * (c.w * uOmShadowBias.y);
         float rad = clamp(uOmShadowBias.z / c.w, 0.6, 2.5);
         float s = olShadowPcf(sunShadowMatrix[i] * vec4(p, 1.0), texel * rad);
         shadow = mix(s, shadow, smoothstep(c.z, c.y, viewDepth));
@@ -400,7 +417,7 @@ diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inver
 #ifndef OM_MOBILE
 if (olRelief != 0.0) {
   float olNear = 1.0 - smoothstep(12.0, 34.0, vViewPosition.z);
-  if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear);
+  if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear * vOmScale);
 }
 #endif
 #include <lights_toon_fragment>

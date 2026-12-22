@@ -18,6 +18,7 @@ Typical script order: sculpt terrain -> water (`sea`, `lake`, `river`) -> paths 
 
 New assets: add a `defineAsset(...)` generator under `src/assets/` using the modeler (`docs/modeler.md`),
 import it from `src/assets/index.js`, and inspect it with `node tools/shot.mjs out/x.png "?gallery=<prefix>&n=3"` (`&seeds=4,9`, `&labels=0`, `&cam=`/`&look=` for close-ups).
+Trees and bushes swap to lighter levels with distance: `node tools/lod-check.mjs <asset,...> [--mobile]` must stay within ~10 %.
 After adding or changing assets, regenerate the catalogue: `node tools/assets.mjs --md > docs/assets.md`.
 
 ## Layout

@@ -8,6 +8,8 @@ import { growPath, limb } from './parts.js';
 import { col } from './rocks-sdf.js';
 
 const WOOD = { color: '#ffffff' };
+// Lying logs: the bark detail runs along local Y, i.e. around their girth, so they take the undirected one.
+const LOG = { color: '#ffffff', detail: 'painterly' };
 const BARE = { color: '#ffffff', detail: 'wood' };
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0);
 
@@ -207,7 +209,7 @@ defineAsset('log.fallen', {
     }
     const m = merge(parts);
     m.rotateY(rng() * TAU).translate(0, -ground, 0);
-    return m.material(WOOD);
+    return m.material(LOG);
   },
 });
 
@@ -277,7 +279,7 @@ defineAsset('log.hollow', {
     }
     const m = merge(parts);
     m.rotateY(rng() * TAU).translate(0, -ground, 0);
-    return m.material(WOOD);
+    return m.material(LOG);
   },
 });
 
