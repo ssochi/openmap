@@ -5,7 +5,7 @@ import { PolyMesh, Vert, loft, merge } from '../modeler/index.js';
 import { Noise, TAU, clamp, lerp, smoothstep } from '../modeler/math.js';
 import { defineAsset } from './registry.js';
 import { growPath, limb } from './parts.js';
-import { col } from './rocks-core.js';
+import { col } from './rocks-sdf.js';
 
 const WOOD = { color: '#ffffff' };
 const BARE = { color: '#ffffff', detail: 'wood' };
