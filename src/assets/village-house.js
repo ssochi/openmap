@@ -191,7 +191,8 @@ function door(k, at, u, w, h, paint, { double = false, base = 0 } = {}) {
 }
 
 /** Small window: glowing panes behind a cross of glazing bars, thick frame, sill, optional shutters and flowers. */
-function casement(k, at, u, v, w, h, p, { shutters = true, flowers = false, round = false } = {}) {
+function casement(k, wall, u, v, w, h, p, { shutters = true, flowers = false, round = false } = {}) {
+  const at = p.walls === 'boards' ? (a, b, o) => wall(a, b, o + 0.045) : wall; // in front of the boards
   const { rng } = k, L = k.level, x0 = u - w / 2, x1 = u + w / 2, y0 = v - h / 2, y1 = v + h / 2, arch = round ? w * 0.42 : w * 0.16;
   const pane = [mul('#4a5a5e', 0.75), mul('#4a5a5e', 0.75), mul('#7f979c', 0.95), mul('#7f979c', 1.05), mul('#7f979c', 0.95)];
   k.face(GLASS, [at(x0, y0, 0.02), at(x1, y0, 0.02), at(x1, y1, 0.02), at(u, y1 + arch, 0.02), at(x0, y1, 0.02)], pane);

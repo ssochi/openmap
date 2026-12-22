@@ -53,11 +53,14 @@ const CLEARING = {
   'bridge.jetty': [[0, -2.4, 1.1], [0, -1, 1.1], [0, 0.4, 1.1], [0, 1.8, 1.1], [1.6, 0.4, 1.3], [1.6, 2.2, 1.3]],
 };
 
+// Low things lean with the ground (Scatter `align`), so none of their corners floats.
+const LEAN = { 'village.goods': 0.5, 'village.cart': 0.9, 'village.bench': 0.9, 'village.bed': 0.9, 'village.hives': 0.7, 'village.haystack': 0.8, 'village.stall': 0.6, 'camp.fire': 1, 'camp.firewood': 0.9 };
+
 /** Places things and keeps the scatter clear of them. */
 class Yard {
   constructor(map, seed) { this.map = map; this.rng = rng(`settle:${map.terrain.seed}:${seed}`); this.n = 0; }
 
-  put(name, x, z, rotation, { scale = 1, params = null, y = null, collide = true, sink = 0.02, align = 0, smoke, seed } = {}) {
+  put(name, x, z, rotation, { scale = 1, params = null, y = null, collide = true, sink = 0.02, align = LEAN[name] ?? 0, smoke, seed } = {}) {
     const inst = this.map.place(name, { x, z, y, rotation, scale, params, collide, sink, align, seed: seed ?? 1 + ((this.n++) % 5), tint: 1 + (this.rng() - 0.5) * 0.12 });
     inst.settle = true;
     const own = CLEARING[name];
@@ -252,7 +255,7 @@ export function hamlet(map, { x = 0, z = 0, radius = 34, houses = 5, rotation = 
   yard.in(c, 'village.banner', 4.9, 3.2, r.range(-0.4, 0.4), { params: { cloth: PAINTS[seed % PAINTS.length] } });
   yard.in(c, 'village.bunting', -1.4, 7.0, 0.12, { sink: 0 });
   if (houses >= 4) yard.in(c, 'village.bunting', 1.2, -6.9, -0.1, { sink: 0, seed: 2, params: { length: 7 } });
-  yard.in(c, 'village.goods', -2.6, -5.0 * side, 1);
+  yard.in(c, 'village.goods', -2.6, -5.0 * side, 1, { sink: 0.06 });
   yard.in(c, 'village.cart', 5.2, -5.2, 0.6);
   if (fire && hasAsset('camp.fire')) {
     const f = { x: spot(1.4, 3.4)[0], z: spot(1.4, 3.4)[1], rotation: dir };
@@ -277,12 +280,17 @@ export function hamlet(map, { x = 0, z = 0, radius = 34, houses = 5, rotation = 
     if (run < 11 || Math.hypot(lane[i][0] - x, lane[i][1] - z) < 9) continue;
     run = 0;
     const s = out.lamps.length % 2 ? 1 : -1, px = lane[i][0] + Math.cos(dir) * 2.3 * s, pz = lane[i][1] - Math.sin(dir) * 2.3 * s;
-    lamp(px, pz, lane[i][0], lane[i][1], true);
+    lamp(px, pz, lane[i][0], lane[i][1], out.lamps.length === 1); // two real lights are enough, the others are halos
   }
 
   // ---- occupancy for the vegetation that comes later
   yard.block(x, z, 8);
-  for (const p of lane) yard.block(p[0], p[1], 2.4);
+  yard.clear(x, z, 5.6);
+  for (let i = 0; i < lane.length; i++) for (const k of [0, 0.5]) {
+    const p = lane[i], q = lane[Math.min(i + 1, lane.length - 1)], px = lerp(p[0], q[0], k), pz = lerp(p[1], q[1], k);
+    yard.block(px, pz, 2.4);
+    yard.clear(px, pz, 1.4);
+  }
 
   if (farmSite) out.farm = farm(map, { x: farmSite.x, z: farmSite.z, rotation: farmSite.rotation, size: [21, 11], barn: true, seed: `${seed}-farm`, access: distToLine(lane, farmSite.x, farmSite.z).at });
   if (jetty) out.jetty = landing(map, yard, { x, z, reach: radius + 22, lane, taken });

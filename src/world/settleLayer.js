@@ -33,7 +33,7 @@ export const canSettle = (parts) => parts.every(({ desc }) => !desc.alpha && !de
 
 /** Distances (m) where level 1 and 2 start and where an object of `size` (m) disappears. */
 export function settleRules(size, mobile) {
-  const k = mobile ? 0.5 : 1, near = (12 + size * 4.2) * k;
+  const k = mobile ? 0.42 : 1, near = (12 + size * 4.2) * k;
   return { near, mid: near * 2.6, far: size > 3.6 ? Infinity : size * (mobile ? 75 : 140) };
 }
 
@@ -346,7 +346,7 @@ export function settleLayer(ctx) {
       const c = { pick: new Picker(baked, g, solid), mesh: asCaster(g, depth, i + 1, `settlement:shadow${i}`), sails: [] };
       if (!(mobile && i)) for (const m of movers) {
         if (!m.spin) continue; // the far phone cascade is kept between frames: no turning shadows in it
-        const parts = assetParts(m.inst.name, { seed: m.inst.variant, ...(m.inst.params || {}) }, 1);
+        const parts = assetParts(m.inst.name, { seed: m.inst.variant, ...(m.inst.params || {}) }, 1).map((p) => ({ ...p, desc: { ...p.desc, side: 'double' } })); // spars and cloth in one draw
         for (const p of casterParts(parts, (q) => q.desc.move?.kind === 'spin', 'spin')) c.sails.push({ m, mesh: asCaster(p.geometry, p.material, i + 1, 'settlement:sails') });
       }
       casters.push(c);
@@ -389,9 +389,10 @@ export function settleLayer(ctx) {
     for (let i = 0; i < objects.length; i++) {
       const o = objects[i];
       if (o.size < (cascade ? 1.2 : 0.4) || o.size < texel * 3) continue;
-      if (o.size < 3.6 && Math.hypot(o.x - e[12], o.y - e[13], o.z - e[14]) - o.r > rules[i].far * detail) continue;
+      const d = Math.hypot(o.x - e[12], o.y - e[13], o.z - e[14]) - o.r;
+      if (o.size < 3.6 && d > rules[i].far * detail) continue;
       if (outside(planes, o.x, o.y, o.z, o.r)) continue;
-      const l = cascade === 0 || (!mobile && cascade === 1 && texel < 0.12) ? 1 : 2, q = o.levels[l];
+      const l = (mobile ? d < 12 && !cascade : cascade === 0 || (cascade === 1 && texel < 0.12)) ? 1 : 2, q = o.levels[l];
       c.pick.add(q.start, q.solid, i * 4 + l);
     }
     c.pick.end();
