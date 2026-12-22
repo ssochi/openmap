@@ -156,7 +156,47 @@ const flies = env.addParticles({ kind: 'fireflies', density: 'high' });   // env
 post.setGrade(env.grade);             // 当前外观的调色参数（查看器每帧自动同步）
 ```
 
-云影随预设的 `clouds.speed`（m/s）漂移（写入 `uCloudOffset`）。
+云影随预设的 `clouds.speed`（m/s）漂移（写入 `uCloudOffset`）。云影由单朵云的小块阴影（`omCloudPatches`：同一张云场，5 倍频率、
+边缘清楚）组成，在大片云团下更密，所以从山坡上望出去总有明有暗；强度是预设的 `clouds.shadow`（白天约 0.6），云量 `cover` 越低块越少。
+
+## 流动的空气、水面与声音
+
+```js
+map.atmosphere();                                    // 不带参数：按地形、水体、树木和钟点自己决定
+map.atmosphere({ mist: 1.5, streaks: 0.5, leaves: 0 });   // 每一项都是倍率，0 = 关闭；多次调用会合并
+map.sound({ volume: 0.7 });                          // 全部合成的环境声，用户第一次操作（world.start()）之后才响
+```
+
+`map.atmosphere()`（`src/world/Atmosphere.js`）只有两个着色器程序、三次绘制（暴风雨时加雨四次），全部运动都在顶点着色器里：
+
+| 选项 | 画面 | 什么时候、在哪里 |
+| --- | --- | --- |
+| `streaks` | 细长的风线，隔一会儿掠过草面，随阵风弯曲 | 始终（夜里很淡），随 `uWindStrength` 增多 |
+| `seeds` / `pollen` | 带伞毛的种子 / 逆光发亮的花粉 | 白天，相机周围 |
+| `leaves` | 翻滚下落的叶子，颜色取自附近树冠（`params.leaves`） | 阔叶树下和下风处；针叶树几乎没有 |
+| `fireflies` | 成群、各自明灭的萤火虫 | 夜里 |
+| `mist` | 水面和洼地上的薄雾 | 清晨、黄昏最浓，夜里少量，`misty` 天气全天 |
+| `spray` | 瀑布脚下的水花、水珠、泡沫和水汽 | 自动从河流落差找到（`findFalls`）；别的瀑布用 `falls: [{ x, z, y, width, drop, dx, dz }]` |
+| `foam` | 露出水面的石头周围的泡沫圈和下游的尾迹 | 任何水体里的 `rock.*` |
+| `rings` / `sparkles` | 湖面的涟漪 / 朝太阳方向的星形闪光 | 离岸不远处；下雨时涟漪又密又小 |
+| `rain` | 斜落的雨丝 | 只在 `storm` 天气 |
+
+地图已有同类环境粒子（`particles: 'motes' | 'leaves' | 'fireflies'`）时，对应的一项自动关闭。固定在世界里的卡片（雾、水花、涟漪……）
+在相机移动 9 m 后只把最近的一批拷进缓冲区。
+
+`map.sound()`（`src/world/Soundscape.js`）用 WebAudio 现场合成，没有音频文件、`fetch` 或 AudioWorklet：
+风（随阵风、风力和高度）、树叶、流水、湖岸与海浪、瀑布、白天的鸟鸣（七种原创句式，从玩家周围的树上传来）、夜里的蟋蟀和猫头鹰、
+雨声、营火噼啪声。选项 `wind / leaves / water / birds / insects / rain / fire / steps` 是倍率。没有音频或被浏览器拦截时保持安静，从不抛错；
+页面隐藏或音量为 0 时上下文休眠。
+
+```js
+const sound = world.layers.find((l) => l.name === 'sound');
+sound.setVolume(0.4);
+sound.footstep('grass', speed);   // grass | dirt | sand | stone | gravel | snow | wood | water，每一步调用一次
+```
+
+`node tools/sound-check.mjs [场景,...] [--seconds 10] [--wav out/sound]` 在无头浏览器里用 `OfflineAudioContext` 渲染各种典型地点，
+检查响度（-40 到 -18 dBFS）、峰值、频谱和爆音。
 
 ## 细节等级（桌面）
 

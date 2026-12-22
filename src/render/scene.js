@@ -20,6 +20,10 @@ const NEUTRAL_GRADE = { exposure: 1, contrast: 1, saturation: 1, tint: '#ffffff'
 /** Knee of the soft shoulder (post.js softShoulder K); setSceneGrade(false) moves it out of reach. */
 export const GRADE_SHOULDER = 0.8;
 
+/** Frequency of the small shadow patches relative to the cloud masses, and their threshold a - b * cover. */
+export const CLOUD_PATCH = 5;
+export const CLOUD_PATCH_LEVEL = [0.85, 0.72];
+
 // The cloud field texture is baked on first use (the first frame that uploads uniforms, or
 // prepareCloudField() during loading), not when this module is imported.
 let cloudFieldOverride = null;
@@ -129,11 +133,19 @@ float omCloudField(vec2 xz) {
   return smoothstep(0.86 - uCloudParams.y, 1.16 - uCloudParams.y, omCloudRaw(xz));
 }
 
+/** Shadow patches of single clouds, 0..1: the same field at ${CLOUD_PATCH.toFixed(1)} times the frequency with firm edges, denser below the
+ *  big masses, so a view over the land always holds sunlit and shaded ground. */
+float omCloudPatches(vec2 xz, float mass) {
+  float k = ${CLOUD_PATCH.toFixed(1)} / (uCloudParams.x * OM_CLOUD_PERIOD);
+  float c = ${CLOUD_PATCH_LEVEL[0].toFixed(3)} - ${CLOUD_PATCH_LEVEL[1].toFixed(3)} * uCloudParams.y - 0.07 * mass;
+  return smoothstep(c - 0.035, c + 0.045, textureLod(uCloudField, xz * k + fract(uCloudOffset * k), 0.0).r);
+}
+
 /** Sunlight multiplier from drifting cloud shadows: 1 = clear, 1 - strength = under a cloud. */
 float omCloudShadow(vec3 worldPos) {
   // Shift along the sun direction so the shadow of a cloud lies where the sun would cast it.
   vec2 xz = worldPos.xz + uSunDir.xz * ((uCloudParams.w - worldPos.y) / max(uSunDir.y, 0.15));
-  return 1.0 - uCloudParams.z * omCloudField(xz);
+  return 1.0 - uCloudParams.z * omCloudPatches(xz, omCloudField(xz));
 }
 
 /** Fog amount 0..1 between the camera and a world position (exponential height fog). */

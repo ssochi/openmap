@@ -47,7 +47,7 @@ export const PRESETS = {
     shade: { tint: '#8f89bc', rim: '#ffc6a0', rimStrength: 0.5 },
     sky: { zenith: '#3b5aa8', horizon: '#ffb99a', ground: '#9b8aa0', sunDisc: '#ffe2c4', stars: 0.25 },
     fog: { color: '#d9b4c4', sunColor: '#ffb27c', density: 0.0028, heightFalloff: 0.022, base: 0, max: 0.95 },
-    clouds: { cover: 0.42, color: '#ffc9b0', shade: '#7a6fae', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.22 },
+    clouds: { cover: 0.42, color: '#ffc9b0', shade: '#7a6fae', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.36 },
     grade: { exposure: 1, contrast: 1.02, saturation: 0.98, tint: '#fff0ea', bloom: 0.35 },
   },
   morning: {
@@ -57,7 +57,7 @@ export const PRESETS = {
     shade: { tint: '#93a5c4', rim: '#ffe8c4', rimStrength: 0.38 },
     sky: { zenith: '#3f8ae0', horizon: '#ffe6c8', ground: '#c9c0b2', sunDisc: '#fff2d6', stars: 0 },
     fog: { color: '#eedccc', sunColor: '#ffd49a', density: 0.0026, heightFalloff: 0.02, base: 0, max: 0.94 },
-    clouds: { cover: 0.42, color: '#fff6ea', shade: '#a9a6cc', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.3 },
+    clouds: { cover: 0.42, color: '#fff6ea', shade: '#a9a6cc', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.56 },
     grade: { exposure: 1, contrast: 1, saturation: 0.95, tint: '#fff6ea', bloom: 0.2 },
   },
   day: {
@@ -67,7 +67,7 @@ export const PRESETS = {
     shade: { tint: '#96abc4', rim: '#ffffff', rimStrength: 0.25 },
     sky: { zenith: '#1f74e0', horizon: '#bfe4f8', ground: '#9fc7d8', sunDisc: '#fff8e2', stars: 0 },
     fog: { color: '#c6e2ec', sunColor: '#f6f2dc', density: 0.0021, heightFalloff: 0.012, base: 0, max: 0.92 },
-    clouds: { cover: 0.44, color: '#ffffff', shade: '#a3b9d8', scale: 520, altitude: 900, speed: [6, 3], shadow: 0.35 },
+    clouds: { cover: 0.44, color: '#ffffff', shade: '#a3b9d8', scale: 520, altitude: 900, speed: [6, 3], shadow: 0.62 },
     grade: { exposure: 1, contrast: 1, saturation: 0.94, tint: '#ffffff', bloom: 0.15 },
   },
   afternoon: {
@@ -77,7 +77,7 @@ export const PRESETS = {
     shade: { tint: '#96a7c4', rim: '#fff4dc', rimStrength: 0.28 },
     sky: { zenith: '#2470d6', horizon: '#cde6f2', ground: '#a4c4cf', sunDisc: '#fff4d8', stars: 0 },
     fog: { color: '#c9e2ee', sunColor: '#fbecc8', density: 0.0022, heightFalloff: 0.013, base: 0, max: 0.92 },
-    clouds: { cover: 0.5, color: '#fffaf0', shade: '#a2b3d2', scale: 520, altitude: 900, speed: [6, 3], shadow: 0.35 },
+    clouds: { cover: 0.5, color: '#fffaf0', shade: '#a2b3d2', scale: 520, altitude: 900, speed: [6, 3], shadow: 0.62 },
     grade: { exposure: 1, contrast: 1.01, saturation: 0.95, tint: '#fffbf2', bloom: 0.17 },
   },
   goldenHour: {
@@ -87,7 +87,7 @@ export const PRESETS = {
     shade: { tint: '#9896be', rim: '#ffd59a', rimStrength: 0.45 },
     sky: { zenith: '#3a6fc4', horizon: '#ffd6a0', ground: '#c4a88a', sunDisc: '#ffe7b8', stars: 0 },
     fog: { color: '#f0d2ae', sunColor: '#ffbe6e', density: 0.0025, heightFalloff: 0.016, base: 0, max: 0.93 },
-    clouds: { cover: 0.46, color: '#ffe2b8', shade: '#9b8fbc', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.32 },
+    clouds: { cover: 0.46, color: '#ffe2b8', shade: '#9b8fbc', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.56 },
     grade: { exposure: 1, contrast: 1.03, saturation: 0.97, tint: '#fff2e0', bloom: 0.28 },
   },
   sunset: {
@@ -97,7 +97,7 @@ export const PRESETS = {
     shade: { tint: '#9688ba', rim: '#ffb07a', rimStrength: 0.55 },
     sky: { zenith: '#3a4fa0', horizon: '#ff9c6e', ground: '#b5788a', sunDisc: '#ffd59c', stars: 0.05 },
     fog: { color: '#eaa49a', sunColor: '#ff8a4a', density: 0.0022, heightFalloff: 0.016, base: 0, max: 0.94 },
-    clouds: { cover: 0.5, color: '#ffb38e', shade: '#8a6aa8', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.28 },
+    clouds: { cover: 0.5, color: '#ffb38e', shade: '#8a6aa8', scale: 520, altitude: 900, speed: [5, 2], shadow: 0.44 },
     grade: { exposure: 1, contrast: 1.04, saturation: 1.0, tint: '#ffeee0', bloom: 0.35 },
   },
   dusk: {
@@ -107,7 +107,7 @@ export const PRESETS = {
     shade: { tint: '#6c64bc', rim: '#e0a8d8', rimStrength: 0.4 },
     sky: { zenith: '#1c2668', horizon: '#c0729a', ground: '#4a3b62', sunDisc: '#d8d8ff', stars: 0.55 },
     fog: { color: '#7a6198', sunColor: '#9a7ab4', density: 0.002, heightFalloff: 0.015, base: 0, max: 0.92 },
-    clouds: { cover: 0.42, color: '#d58fb0', shade: '#43386f', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.2 },
+    clouds: { cover: 0.42, color: '#d58fb0', shade: '#43386f', scale: 520, altitude: 900, speed: [4, 2], shadow: 0.28 },
     grade: { exposure: 1.02, contrast: 1.03, saturation: 1.05, tint: '#f2e8ff', bloom: 0.38 },
   },
 
