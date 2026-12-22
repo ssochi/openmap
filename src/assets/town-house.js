@@ -310,7 +310,7 @@ function shopFront(k, S, F) {
       at(-4.6, 0, 0.5, () => { k.box(PAINT, [0, 0.45, 0], [1.5, 0.9, 0.62], '#f6f7f2', { faces: 'xXYZ', r: 0.05 }); k.box(GLASS, [0, 0.93, 0], [1.42, 0.06, 0.56], PANE[1], { faces: 'xXYZ' }); rect(k, PAINT, (u, v, o) => [u, v, 0.315 + o], -0.72, 0.72, 0.3, 0.62, 0, '#5bb6d0', '#8fd3e2'); });
       at(4.2, 0, 0.42, () => { k.box(PAINT, [0, 0.92, 0], [0.99, 1.84, 0.62], '#1f5a44', { faces: 'xXYZ', r: 0.05 }); });
       if (!L) for (const x of [2.5, 3.1]) at(x, 0, 0.4, () => stool(k, '#c9925a'));
-      for (const [x, c, i] of [[-3.05, '#f39a32', 0], [-2.2, '#d9513c', 1]]) at(x, 0, 0.42, () => fruit(k, c, i));
+      for (const [x, c, i] of [[-2.5, '#f39a32', 0], [-1.65, '#d9513c', 1]]) at(x, 0, 0.38, () => fruit(k, c, i));
     }
     panel(k, PAINT, F, -e + 0.3, e - 0.3, 2.62, 2.74, 0, 1.05, '#fbf5e2', L > 1 ? 'fu' : 'fudlr', 0.035); // canopy with a lit edge
     if (!L) for (let i = 0; i < 5; i++) panel(k, GLASS, F, lerp(-e + 1, e - 1, i / 4) - 0.5, lerp(-e + 1, e - 1, i / 4) + 0.5, 2.6, 2.63, 0.45, 0.6, '#fff3cf', 'fdlr', 0);
