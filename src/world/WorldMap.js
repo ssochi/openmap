@@ -28,6 +28,7 @@ import { createAtmosphere } from './Atmosphere.js';
 import { createSoundscape } from './Soundscape.js';
 import * as features from './features.js';
 import { dress } from './dress.js';
+import { createWildlife } from './Wildlife.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
 // once: three recomposes the matrix of every object with matrixAutoUpdate on every frame.
@@ -307,6 +308,13 @@ export class WorldMap {
    *   dress({ biome: 'auto' | 'meadow' | 'forest' | 'alpine' | 'shore', density: 1, seed, area, keep: [areas], trees })
    */
   dress(opts) { return dress(this, opts); }
+
+  /**
+   * Animals: herds, small game, birds, butterflies, dragonflies and fish where the terrain, water, flowers and trees
+   * suit them. wildlife() alone is a sensible population; docs/wildlife.md lists the options:
+   *   wildlife({ density: 1, area, seed, shy: 1, herds: 3, birds: false, butterflies: { scale: 2 }, ... })
+   */
+  wildlife(options = {}) { return this.layer((ctx) => createWildlife(ctx, options)); }
 
   /**
    * Add something that lives on top of the finished world (animals, smoke, sound ...). `build(ctx)` runs at the end of
