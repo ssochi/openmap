@@ -3,7 +3,7 @@
 const H = Math.PI / 2;
 
 export const SIZE = 512;
-export const PLAYABLE = 246; // nobody walks further than this from the centre, in x or z
+export const PLAYABLE = 232; // nobody walks further than this from the centre, in x or z: up on the slopes of the edge, below its ridge
 
 /** Lines on the ground: [x, z, height]. Heights are what the terrain is graded to. */
 export const ROAD = [[-238, 70.3, 12.5], [-185, 58, 12.2], [-131, 46, 12.4], [-90, 42, 12.6], [0, 40, 13.2], [80, 38, 14.4], [130, 30, 15.6], [180, 8, 18.5], [226, -20.8, 21.4]]; // asphalt, 6 m, marked; a tunnel at both ends
@@ -26,6 +26,14 @@ export const TRAILS = {
 }; // trodden earth, 1.8 m; pond, ford and upstream wade through the stream on stepping stones
 /** Where trails wade through the stream: [x, z, direction of the crossing (rotation: 0 = along x)]. */
 export const FORDS = [[-132.6, 118, 0], [-163.5, 195.2, -0.16], [161.3, -118.2, -0.88]];
+
+/** The road tunnels: x, z, y of the mouth, yaw (the mouth looks along it), and the way inside, a bend to the right. */
+export const TUNNEL_BEND = { radius: 14, angle: 1.3 };
+export const TUNNELS = [[ROAD[0], ROAD[1]], [ROAD[ROAD.length - 1], ROAD[ROAD.length - 2]]].map(([[x, z, y], next]) => {
+  const yaw = Math.atan2(next[0] - x, next[1] - z), { radius: R, angle } = TUNNEL_BEND;
+  const at = (a) => { const u = R * (1 - Math.cos(a)), v = -R * Math.sin(a); return [x + u * Math.cos(yaw) + v * Math.sin(yaw), z - u * Math.sin(yaw) + v * Math.cos(yaw), y]; };
+  return { x, z, y, yaw, line: [0, 0.35, 0.7, 1, angle].map(at) };
+});
 
 /** Houses: w along the front, d deep. `use` 'shell' has no function. Models: src/game/town/buildings.js HOUSES[id]. */
 export const BUILDINGS = [
@@ -87,18 +95,72 @@ export const PEOPLE = {
 };
 
 /**
- * Habitats: soft regions of wild land. at: [x, z, radius] cores where most of them are; the region reaches out to
- * `reach` metres beyond a core wherever nobody else is nearer. kinds: [species, share, level from, to].
+ * Habitats: soft regions of wild land. land: [x, z, radius] and `out`: where the region is; it goes on for `out` metres
+ * beyond a disc wherever nobody else is nearer. at: [x, z, radius] the homes in it: level places with short grass, eight to
+ * fourteen metres off a path, so that whoever lives there is seen from it; `reach` is how far around a home some settle.
+ * kinds: [species, share, level from, to].
  */
+const homes = (...list) => list.map(([x, z]) => [x, z, 6]);
 export const REGIONS = [
-  { id: 'pine', name: '松径', at: [[-95, -125, 46], [-150, -90, 34], [-20, -130, 40]], reach: 45, count: 9, kinds: [['weishan', 1, 3, 5]] },
-  { id: 'meadow', name: '溪滩草甸', at: [[-190, 95, 46], [-190, 10, 40]], reach: 50, count: 9, kinds: [['jieke', 0.55, 4, 6], ['juedun', 0.25, 5, 7], ['wulian', 0.2, 4, 5]] },
-  { id: 'bamboo', name: '竹林', at: [[-78, 152, 44], [-40, 200, 34]], reach: 34, count: 7, kinds: [['weishan', 0.4, 5, 7], ['juedun', 0.35, 6, 7], ['wulian', 0.25, 5, 6]] },
-  { id: 'tea', name: '茶山', at: [[52, 172, 52]], reach: 40, count: 8, kinds: [['wulian', 0.7, 5, 7], ['dudeng', 0.3, 6, 8]] },
-  { id: 'quarry', name: '旧采石场', at: [[186, 140, 42]], reach: 40, count: 6, kinds: [['dingdang', 0.8, 6, 8], ['juedun', 0.2, 7, 8]] },
-  { id: 'upstream', name: '上溪', at: [[158, -128, 44], [60, -120, 40]], reach: 45, count: 7, kinds: [['jieke', 0.55, 6, 8], ['weishan', 0.25, 6, 7], ['dengdengta', 0.2, 7, 8]] },
-  { id: 'stream', name: '下溪', at: [[-140, 190, 34]], reach: 26, count: 4, kinds: [['dengdengta', 0.5, 6, 7], ['jieke', 0.5, 5, 7]] },
+  { id: 'pine', name: '松径', land: [[-95, -125, 46], [-150, -90, 34], [-20, -130, 40]], out: 45, reach: 4, count: 9, kinds: [['weishan', 1, 3, 5]],
+    at: homes([-69, -180], [-108, -150], [-103, -130], [-130, -136], [-96, -104], [-61, -118], [-117, -80], [-98, -64], [-72, -64], [16, -102], [-3, -119], [-17, -90], [-149, -117], [-161, -95], [-178, -63]) },
+  { id: 'meadow', name: '溪滩草甸', land: [[-190, 95, 46], [-190, 10, 40]], out: 50, reach: 4, count: 9, kinds: [['jieke', 0.55, 4, 6], ['juedun', 0.25, 5, 7], ['wulian', 0.2, 4, 5]],
+    at: homes([-106, 69], [-165, 71], [-192, 75], [-185, 98], [-214, 136], [-189, 136], [-163, 126], [-140, 102], [-193, 160], [-191, -41], [-176, -8], [-197, 5], [-180, 33], [-201, 45]) },
+  { id: 'bamboo', name: '竹林', land: [[-78, 152, 44], [-40, 200, 34]], out: 34, reach: 4, count: 9, kinds: [['weishan', 0.4, 5, 7], ['juedun', 0.35, 6, 7], ['wulian', 0.25, 5, 6]],
+    at: homes([-19, 152], [-44, 151], [-63, 136], [-90, 141], [-104, 170], [-103, 121], [-104, 93], [-14, 176], [-31, 194], [-59, 183], [-84, 192]) },
+  { id: 'tea', name: '茶山', land: [[52, 172, 52]], out: 40, reach: 4, count: 8, kinds: [['wulian', 0.7, 5, 7], ['dudeng', 0.3, 6, 8]],
+    at: homes([29, 87], [10, 102], [28, 126], [23, 150], [50, 142], [20, 181], [47, 175], [45, 202], [74, 203], [109, 195], [72, 153], [72, 179], [96, 174]) },
+  { id: 'quarry', name: '旧采石场', land: [[186, 140, 42]], out: 40, reach: 4, count: 7, kinds: [['dingdang', 0.8, 6, 8], ['juedun', 0.2, 7, 8]],
+    at: homes([152, 179], [158, 152], [183, 157], [173, 133], [197, 129], [180, 109], [184, 70], [160, 65]) },
+  { id: 'upstream', name: '上溪', land: [[158, -128, 44], [60, -120, 40]], out: 45, reach: 4, count: 9, kinds: [['jieke', 0.55, 6, 8], ['weishan', 0.25, 6, 7], ['dengdengta', 0.2, 7, 8]],
+    at: homes([159, -45], [145, -64], [167, -76], [159, -102], [161, -134], [140, -146], [152, -168], [120, -127], [96, -121], [74, -132], [55, -112], [33, -124]) },
+  { id: 'stream', name: '下溪', land: [[-140, 190, 34]], out: 26, reach: 6, count: 5, kinds: [['dengdengta', 0.5, 6, 7], ['jieke', 0.5, 5, 7]],
+    at: homes([-134, 177], [-170, 184], [-190, 197], [-118, 190]) },
 ];
+
+/**
+ * Things to find off the paths. model: an asset of src/game/town/finds.js, or '' when the thing is part of the landscape;
+ * yaw as rotation, r: nothing grows within, water: stands at the level of the water. The story may let the hero look at
+ * them (`name` for the button, `text` to read) and pays `paper` talismans once.
+ */
+export const FINDS = [
+  { id: 'slipper', model: 'find.slipper', x: -88, z: -132, yaw: 0.5, name: '一只洞洞鞋', text: '师父说，鞋是被风吹走的。鞋说，不是。', paper: 1 },
+  { id: 'tea', model: 'find.tea', x: -29, z: -88, yaw: 0.3, name: '树桩茶桌', text: '四副碗筷，茶还是热的。主人家大概只有膝盖高。', paper: 1 },
+  { id: 'telescope', model: 'find.telescope', x: -131.2, z: -106.4, yaw: 0.85, name: '投币望远镜', text: '看得见满仓馆的屋顶，看得见奶茶店排队，看不见师父在干嘛。算了，不用看也知道。' },
+  { id: 'phone', model: 'find.phone', x: -175, z: -42, yaw: 1.9, name: '山里的电话亭', text: '嘟——您拨打的师父正在午睡，请在醒来后再拨。' },
+  { id: 'kite', model: 'find.kite', x: 60, z: -109, yaw: 0.2, name: '挂住的风筝', text: '线断了，它反而哪儿也没去。', paper: 1 },
+  { id: 'tent', model: 'find.tent', x: 131, z: -122, yaw: 0.3, name: '一顶帐篷', text: '门口的纸条：去打水了，很快回来。落款是去年春天。', paper: 1 },
+  { id: 'bathtub', model: 'find.bathtub', x: 172, z: -92, yaw: 0.9, name: '露天浴缸', text: '水温正好，鸭子先到的。讲个先来后到。', paper: 1 },
+  { id: 'jetty', model: 'find.jetty', x: 183.2, z: -185, yaw: 2.25, water: true, r: 4, name: '钓鱼台', text: '桶里一条鱼也没有，帽子还在。钓的可能是下午。' },
+  { id: 'bicycle', model: 'find.bicycle', x: -118, z: 84, yaw: 1.7, name: '开花的自行车', text: '骑不动了，就停在这儿开花。挺好的，退休生活。', paper: 1 },
+  { id: 'sofa', model: 'find.sofa', x: -173, z: 95, yaw: 0.4, r: 3, name: '草甸客厅', text: '坐一下。风很大，天很高，物业费为零。', paper: 1 },
+  { id: 'scarecrow', model: 'find.scarecrow', x: -206, z: 27, yaw: 1.5, name: '戴头盔的稻草人', text: '本来是来吓鸟的，现在帮鸟收快递。' },
+  { id: 'swing', model: 'find.swing', x: -153, z: 95, yaw: 0.8, r: 3, name: '轮胎秋千', text: '限坐一位。上面写着“刚飞走一位”。' },
+  { id: 'frogs', model: 'find.frogs', x: -176, z: 205.2, yaw: 3.14, water: true, name: '青蛙合唱团', text: '指挥一抬手，全体安静。很遗憾，下一场在天黑以后。' },
+  { id: 'vending', model: 'find.vending', x: -44, z: 183, yaw: 1.0, name: '竹林售货机', text: '没有插头，但是亮着。最畅销的一栏写着：有点凉的风。', paper: 1 },
+  { id: 'cottage', model: 'find.cottage', x: 60, z: 180, yaw: 2.6, name: '小小的房子', text: '门口两只橘子，一只写着“请”，一只写着“自便”。', paper: 1 },
+  { id: 'boss', model: 'find.boss', x: 182, z: 124, yaw: -1.6, name: '戴墨镜的石头', text: '它什么也没说。但是气氛到了。' },
+];
+/** Yellow talismans under piles of stones, in places that are a little further than one has to go. */
+export const PAPERS = [
+  { id: 'paper1', x: -53, z: -185, yaw: -0.9 }, { id: 'paper2', x: -146, z: -106, yaw: 0.6 }, { id: 'paper3', x: 6, z: -128, yaw: 0.2 }, { id: 'paper4', x: 181, z: -118, yaw: -1.3 },
+  { id: 'paper5', x: -214, z: 82, yaw: 1.4 }, { id: 'paper6', x: -92, z: 104, yaw: -1.2 }, { id: 'paper7', x: -25, z: 209, yaw: 3 }, { id: 'paper8', x: 34, z: 210, yaw: 2.4 }, { id: 'paper9', x: 204, z: 160, yaw: -2.2 }, { id: 'paper10', x: -204, z: -13, yaw: 1.2 },
+];
+/** Way signs at the forks: boards [text, x, z of where it points]. */
+export const GUIDES = [
+  { x: -126.4, z: -124, to: [['云脚镇', -68, -114], ['松径瞭望台', -136, -112], ['半山观', -122, -140]] },
+  { x: -47, z: -81, to: [['云脚镇', -46, -62], ['上溪', -22, -98], ['半山观', -62, -72]] },
+  { x: -182, z: 51.5, to: [['松径', -190, 10], ['溪滩草甸', -190, 86], ['云脚镇', -131, 46]] },
+  { x: 13.2, z: 125.6, to: [['茶山', 48, 150], ['竹林', -30, 142], ['云脚镇', 22, 98]] },
+  { x: 99, z: 186, to: [['旧采石场', 140, 176], ['茶山歇脚亭', 92, 200], ['云脚镇', 62, 196]] },
+  { x: 137.5, z: 23, to: [['上溪水库', 146, -20], ['满仓馆', 112, 26], ['云脚镇', 80, 38]] },
+  { x: -104.4, z: 164.4, to: [['竹林', -96, 160], ['下溪', -126, 182], ['溪滩草甸', -112, 132]] },
+  { x: 152.4, z: -141, to: [['水库', 160, -157], ['松径', 112, -134], ['云脚镇', 156.5, -124.5]] },
+];
+/** The road is closed before both tunnels: [x, z, yaw], the boards look along yaw. */
+export const BARRIERS = [{ x: -226.2, z: 67.6, yaw: 1.34 }, { x: 216, z: -14.6, yaw: -0.99 }];
+/** Wind wheels on the ridges round the valley. */
+export const WHEELS = [{ x: 24, z: 238, yaw: 3.0 }, { x: 74, z: 240, yaw: 3.1 }, { x: 124, z: 238, yaw: 3.25 }, { x: -238, z: -22, yaw: 1.3 }];
 
 const inside = (poly, x, z) => {
   let r = false;
@@ -126,9 +188,9 @@ export function regionAt(x, z) {
   if (inTown(x, z) || Math.hypot(x + 95, z + 200) < 20 || Math.max(Math.abs(x), Math.abs(z)) > PLAYABLE) return null;
   if (lineDistance(ROAD, x, z) < 6) return null;
   let best = null, least = Infinity;
-  for (const r of REGIONS) for (const [cx, cz, radius] of r.at) {
+  for (const r of REGIONS) for (const [cx, cz, radius] of r.land) {
     const d = Math.hypot(x - cx, z - cz) - radius;
-    if (d < r.reach && d < least) { least = d; best = r; }
+    if (d < r.out && d < least) { least = d; best = r; }
   }
   return best;
 }

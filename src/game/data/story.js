@@ -21,7 +21,7 @@ export const STEPS = [
     from: { pos: at(PEOPLE.dingxiaohe, 3, 3, 0.7), party: [['zaobeng', 7], ['weishan', 5]], flags: { duel_dingxiaohe: 'win' }, rest: 'bridge' } },
   { id: 'radio', hour: 12, goal: '把收音机拿给老倪', hints: ['老倪的铺子，在驿站斜对面。', '他要是说没坏，那就是没坏。'],
     from: { pos: at(PEOPLE.xiaoyu, 3, 3, H), paper: 12, flags: { licence: true } } },
-  { id: 'bamboo', hour: 14.4, goal: '跟着嗡嗡声，找到它', hints: ['声音在镇子南边，竹林里。', '走茶山路往南，再往西拐。', '越近越响。不响就回头。'],
+  { id: 'bamboo', hour: 14.4, goal: '跟着嗡嗡声，找到它', hints: ['声音在镇子南边，竹林里。', '出镇子往南，过了草坡就是。', '越近越响。不响就回头。'],
     from: { pos: at(PEOPLE.laoni, 4, -4, 0.6), party: [['zaobeng', 7], ['weishan', 6]], flags: { radio: true } } },
   { id: 'explore', hour: 16.2, goal: { three: '再认识一位伙伴，凑满三位', or: '去篮球场边找陆小满' },
     hints: { three: ['溪滩草甸有水里的，茶山有土里的。', '采石场的石头，敲一敲再捡。', '黄符没了，就去便利店门口。'], or: ['球场在主街东边，她在边上数格子。', '切磋前先歇脚，顺便吃点东西。'] },

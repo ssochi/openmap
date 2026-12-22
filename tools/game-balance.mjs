@@ -112,8 +112,8 @@ export function report(what, n) {
     console.log('\n== 田穗：捂脸团 8、叮当雀 8、穗穗猪 10，护身符');
     for (const [name, party] of [['木火水', (l) => trio(l)], ['木火金', (l) => trio(l, 'weishan', 'dingdang')], ['木火土', (l) => trio(l, 'weishan', 'wulian')], ['木木火', (l) => trio(l, 'weishan', 'weishan')], ['火水土', (l) => trio(l, 'jieke', 'wulian')], ['木火', (l) => trio(l).slice(0, 2)], ['只有灶蹦', (l) => [['zaobeng', l]]]]) {
       for (const l of name === '只有灶蹦' ? [9, 10, 12] : [7, 8, 9, 10]) {
-        const a = rate({ party: party(l), foe: DUELS.田穗, n }), [b, c, d] = [{ policy: { skill: 0.5 } }, { policy: { skill: 0 } }, { ai: 'gentle', policy: { skill: 0 } }].map(({ ai, ...o }) => rate({ party: party(l), foe: { ...DUELS.田穗, ai }, n: n / 4, ...o }));
-        console.log(`${name.padEnd(5, '　')} ${String(l).padStart(2)} 级  ${show(a)}   随性地玩 ${pct(b.win)}  只按最痛的招 ${pct(c.win)}（让一让 ${pct(d.win)}）`);
+        const a = rate({ party: party(l), foe: DUELS.田穗, n }), [b, e, f, c, d] = [{ policy: { skill: 0.5 } }, { policy: { skill: 0.25 } }, { ai: 'gentle', policy: { skill: 0.25 } }, { policy: { skill: 0 } }, { ai: 'gentle', policy: { skill: 0 } }].map(({ ai, ...o }) => rate({ party: party(l), foe: { ...DUELS.田穗, ai }, n: n / 4, ...o }));
+        console.log(`${name.padEnd(5, '　')} ${String(l).padStart(2)} 级  ${show(a)}   随性地玩 ${pct(b.win)}  头一回玩 ${pct(e.win)}（让一让 ${pct(f.win)}）  只按最痛的招 ${pct(c.win)}（让一让 ${pct(d.win)}）`);
       }
     }
   }

@@ -1,6 +1,6 @@
 // Things that change in the story, drawn as actors (../actors.js): what stands in the two yards of the hall, and what the
 // inn keeps by its door. Fields the poses read: k = how far it has changed (0..1), stone, variant.
-import { box, cone, cylinder, merge } from '../../modeler/index.js';
+import { PolyMesh, box, cone, cylinder, merge } from '../../modeler/index.js';
 import { bead, horn, limb, makeRig, onBone } from '../../assets/animals-kit.js';
 import { BODY, defineActor } from '../actors.js';
 
@@ -177,4 +177,38 @@ prop('prop-desk', {
   },
 });
 
-export const PROPS = ['prop-desk', 'prop-stove', 'prop-shutter', 'prop-heap', 'prop-seat', 'prop-rack', 'prop-deal'];
+// ------------------------------------------------------------------ the paper crane that leads the way (guide.js)
+
+/** A folded facet: corners in order, seen from both sides, a little thick. */
+const fold = (corners, c, under = c) => {
+  const n = corners.length, [a, b, d] = corners, u = b.map((v, i) => v - a[i]), w = d.map((v, i) => v - a[i]);
+  const k = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...k) / 0.006, off = (p, s) => p.map((v, i) => v + (s * k[i]) / l);
+  const top = PolyMesh.fromData(corners.map((p) => off(p, 1)), [[...Array(n).keys()]]).color(c), low = PolyMesh.fromData(corners.map((p) => off(p, -1)), [[...Array(n).keys()].reverse()]).color(under);
+  return merge(top, low);
+};
+const PAPER = ['#fffaf0', '#ffe9b0', '#fffdf6'], SEAL = '#e2482f';
+prop('prop-crane', {
+  height: 0.5, radius: 0.3, size: 0.8,
+  bones: Object.fromEntries([1, -1].flatMap((s) => [[`w${s}`, { pivot: [s * 0.03, 0.2, 0], axis: 'z', channel: s > 0 ? 0 : 1 }], [`t${s}`, { parent: `w${s}`, pivot: [s * 0.24, 0.2, 0], axis: 'z', channel: s > 0 ? 2 : 3 }]])),
+  parts() {
+    const list = [], nose = [0, 0.36, 0.42], tail = [0, 0.44, -0.44], keel = [0, 0.04, 0], back = [0, 0.24, 0];
+    for (const s of [1, -1]) {
+      const side = [s * 0.075, 0.17, 0];
+      list.push([fold([[0, 0.12, 0.17], side, back], PAPER[0])], [fold([[0, 0.12, -0.17], side, back], PAPER[1])], [fold([keel, side, [0, 0.12, 0.17]], PAPER[1])], [fold([keel, side, [0, 0.12, -0.17]], PAPER[1])]);
+      list.push([fold([[s * 0.03, 0.12, 0.14], nose, [0, 0.2, 0.1]], PAPER[0])], [fold([[s * 0.03, 0.12, -0.14], tail, [0, 0.2, -0.1]], PAPER[1])]); // neck and tail
+      list.push([fold([nose, [s * 0.02, 0.34, 0.4], [0, 0.27, 0.53]], SEAL)]);
+      const x = (v) => s * v;
+      list.push([fold([[x(0.03), 0.2, 0.15], [x(0.24), 0.2, 0.13], [x(0.24), 0.2, -0.13], [x(0.03), 0.2, -0.15]], PAPER[2], PAPER[0]), `w${s}`]);
+      list.push([fold([[x(0.24), 0.2, 0.13], [x(0.58), 0.2, -0.1], [x(0.24), 0.2, -0.13]], SEAL, '#f06a45'), `t${s}`]);
+      list.push([fold([[x(0.15), 0.208, 0.055], [x(0.21), 0.208, 0], [x(0.15), 0.208, -0.055], [x(0.09), 0.208, 0]], SEAL), `w${s}`]);
+    }
+    return list;
+  },
+  pose(out, a) {
+    const beat = a.beat ?? 0, f = a.flap ?? 1, w = 0.32 + sin(beat) * 0.62 * f, t = 0.1 + sin(beat - 0.9) * 0.5 * f;
+    out[0] = w; out[1] = -w; out[2] = t; out[3] = -t;
+    BODY.pitch = a.nose ?? 0; BODY.roll = a.bank ?? 0; BODY.lift = -sin(beat) * 0.03 * f;
+  },
+});
+
+export const PROPS = ['prop-crane', 'prop-desk', 'prop-stove', 'prop-shutter', 'prop-heap', 'prop-seat', 'prop-rack', 'prop-deal'];

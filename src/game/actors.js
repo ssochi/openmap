@@ -7,6 +7,7 @@
 import { Frustum, Group, Matrix4, Vector3 } from 'three';
 import { CHANNELS } from '../assets/animals-kit.js';
 import { SHADOW_LAYERS } from '../render/order.js';
+import { sceneUniforms } from '../render/scene.js';
 import { CreatureSpecies, outside } from '../world/wildlifeRender.js';
 import { writeTransform } from '../world/wildlifePoses.js';
 
@@ -100,6 +101,8 @@ export class Actor {
 
 const _frustum = new Frustum(), _m = new Matrix4(), _eye = new Vector3(), _n = new Vector3();
 
+const NIGHT = 1.1, LAMP = [2.3, 1.5, 0.5];
+const FILL = [0.62, 0.5, 0.36]; // warm light of the bright ground on the side of a figure that is away from the sun, by day
 /** The layer (WorldMap.layer) that draws all actors: map.layer((ctx) => (game.actors = new ActorLayer(ctx))). */
 export class ActorLayer {
   constructor({ terrain, env = null, mobile = false }) {
@@ -114,6 +117,9 @@ export class ActorLayer {
     this.shadow = env?.sun?.shadow ?? null;
     this.casters = this.shadow ? [SHADOW_LAYERS.near, SHADOW_LAYERS.mid].slice(0, mobile ? 1 : 2) : [];
     this.detail = 1;
+    this.ground = null; // game.ground: knows the bridges, the terrain does not
+    this.dark = 0; // 0 by day .. 1 at night: figures are lifted out of it, in the colour of the lamps where there are any
+    this.lamp = null; // (x, z) -> 0..1 how much lamplight there is
     this.shadow?.casters?.push((cascade, { planes }) => {
       for (const s of this.kinds.values()) s.cast(cascade, planes, this.mobile ? 26 : cascade ? 90 : 40);
     });
@@ -153,6 +159,7 @@ export class ActorLayer {
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_m, camera.coordinateSystem, camera.reversedDepth);
     for (const s of this.kinds.values()) s.begin();
+    const sun = sceneUniforms.uSunDir.value, flat = Math.hypot(sun.x, sun.z) || 1, day = 1 - this.dark;
     for (const a of this.list) {
       const s = this.kinds.get(a.kind), far = s.far * s.detail;
       const d = Math.hypot(a.x - _eye.x, a.y - _eye.y, a.z - _eye.z);
@@ -165,15 +172,31 @@ export class ActorLayer {
       const o = s.n * 16, q = Math.sqrt(1 / a.body.squash);
       s.pose.set(a.pose, o);
       // People stand upright on a slope, low bodies follow it.
-      this.terrain.normalAt(a.x, a.z, _n);
+      (this.ground ?? this.terrain).normalAt(a.x, a.z, _n);
       const lean = a.def.lean ?? 0.5;
       _n.x *= lean; _n.z *= lean; _n.normalize();
       writeTransform(s.matrix, o, a.x, y, a.z, a.yaw, _n.x, _n.y, _n.z, a.body.pitch, a.body.roll, k * q, k * a.body.squash, k * q);
-      const t = s.n * 3, f = 1 + a.flash * 2.2;
-      s.tint[t] = s.tint[t + 1] = s.tint[t + 2] = f;
+      const t = s.n * 3, f = 1 + a.flash * 2.2 + this.dark * NIGHT, l = this.dark > 0 && this.lamp ? this.dark * this.lamp(a.x, a.z) : 0;
+      const b = day * this.fill(a, _eye, sun, flat, dt);
+      s.tint[t] = f + l * LAMP[0] + b * FILL[0]; s.tint[t + 1] = f + l * LAMP[1] + b * FILL[1]; s.tint[t + 2] = f + l * LAMP[2] + b * FILL[2];
       s.add(a.x, y + r * 0.6, a.z, r, d, seen);
     }
     for (const s of this.kinds.values()) s.commit();
+  }
+
+  /** 0..1: how much of what the lens sees of `a` lies in shade: it looks against the sun, or something keeps the sun off. */
+  fill(a, eye, sun, flat, dt) {
+    const dx = a.x - eye.x, dz = a.z - eye.z, d = Math.hypot(dx, dz) || 1;
+    if (d > 26) return 0;
+    if (!((a.shadeIn -= dt) > 0)) { // looked at now and then
+      a.shadeIn = 0.35 + a.seed * 0.2;
+      const y = a.y + a.def.height * a.scale * 0.8, g = this.ground, free = g?.sight ? Math.min(g.sight(a.x, y, a.z, a.x + sun.x * 14, y + sun.y * 14, a.z + sun.z * 14), g.trunk ? g.trunk(a.x, a.z, a.x + (sun.x / flat) * 5, a.z + (sun.z / flat) * 5) : 1) : 1;
+      a.shadeTo = free < 1 || this.soft?.(a.x + sun.x * 4, a.z + sun.z * 4, 0.8 + sun.y * 4) ? 1 : 0;
+      a.shade ??= a.shadeTo;
+    }
+    a.shade += (a.shadeTo - a.shade) * Math.min(1, dt * 4);
+    const against = ((dx * sun.x + dz * sun.z) / (d * flat)) * 0.75 + 0.25;
+    return Math.max(a.shade, Math.min(1, Math.max(0, against)));
   }
 
   setDetail(d) {

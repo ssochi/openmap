@@ -4,8 +4,9 @@
 //   heightAt(x, z)  waterAt(x, z)  inBounds(x, z, margin)  normalAt(x, z, out)
 //   props.resolve(x, z, out)             pushes a walker out of walls, trunks and deep water (physics.js: stepWalk)
 //   push(x, z, out, depth)               the same with another wading depth
-//   sight(ax, ay, az, bx, by, bz) -> 0..1  share of the way from a to b that is free of ground, houses and big rocks
-//   trunk(ax, az, bx, bz) -> 0..1       the same for tree trunks near the far end: they fill the picture there
+//   sight(ax, ay, az, bx, by, bz, thin = true) -> 0..1  share of the way from a to b that is free of ground, houses, big
+//                                       rocks, roofs one can stand under; and of posts, unless thin is false
+//   trunk(ax, az, bx, bz) -> 0..1       the same for tree trunks and posts near the far end: they fill the picture there
 //   depthAt(x, z)  isOpen(x, z, depth, slope)  surfaceAt(x, z)
 import { assetInfo } from '../../assets/registry.js';
 import { PropGrid, WALKER_RADIUS } from '../../explore/collision.js';
@@ -21,6 +22,8 @@ const BIG = 0.75; // circles at least this wide block the view (m); thin trunks 
 const RAMP = 1.2; // a deck meets the ground around its ends over this length (m)
 const LENS = 0.28; // room a tree must leave around the lens (m)
 const LIMBS = 1.3; // the lens is this far above a walker's body: limbs from 1.65 to 3.25 m (m)
+const LOW = { 'tree.blossom': 3.4 }; // crowns that hang down to the lens: radius at that height (m)
+const THIN = { 'town.fence': 1.5, 'village.washing': 2.6 }; // too thin for the cells of a route (route.js): half length along x (m)
 const RAIL = 0.12; // half thickness of the railings along a deck
 
 const solid = (i) => !(i.name.startsWith('town.') && PASS.has(i.name.slice(5)));
@@ -106,7 +109,26 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
     return moved;
   };
 
-  const rocks = viewBlockers(seen, instances, land);
+  const line = (x, z, along, rotation, u = 0) => { const c = Math.cos(rotation), s = Math.sin(rotation); return [x + u * c - along * s, z - u * s - along * c, x + u * c + along * s, z - u * s + along * c]; };
+  const rails = instances.filter((i) => THIN[i.name]).map((i) => line(i.x, i.z, THIN[i.name] * (i.scale ?? 1), (i.rotation ?? 0) + Math.PI / 2))
+    .concat(spans.flatMap((d) => [-1, 1].map((side) => line(d.x, d.z, d.half, d.rotation, side * (d.w / 2 - RAIL)))));
+
+  const rocks = viewBlockers(seen, instances, land), { roofs, posts } = shelters(map.scatterer?.instances ?? [], land);
+
+  /** Entry of the segment into a box that hangs in the air (low .. top), or 1. */
+  const slabHit = (b, ax, ay, az, dx, dy, dz) => {
+    const px = ax - b.x, pz = az - b.z;
+    let t0 = 0, t1 = 1;
+    for (let k = 0; k < 3; k++) {
+      const o = k === 0 ? px * b.cos - pz * b.sin : k === 1 ? px * b.sin + pz * b.cos : ay - (b.low + b.top) / 2, d = k === 0 ? dx * b.cos - dz * b.sin : k === 1 ? dx * b.sin + dz * b.cos : dy;
+      const h = k === 0 ? b.hw : k === 1 ? b.hd : (b.top - b.low) / 2;
+      if (Math.abs(d) < 1e-9) { if (Math.abs(o) > h) return 1; continue; }
+      const p = (-h - o) / d, q = (h - o) / d;
+      t0 = Math.max(t0, Math.min(p, q)); t1 = Math.min(t1, Math.max(p, q));
+      if (t0 > t1) return 1;
+    }
+    return t0;
+  };
 
   /** Entry of the segment a + t d into the box, or 1. */
   const boxHit = (b, ax, ay, az, dx, dy, dz) => {
@@ -123,7 +145,7 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
     return ay + dy * t0 < b.top || ay + dy * t1 < b.top ? t0 : 1;
   };
 
-  const sight = (ax, ay, az, bx, by, bz) => {
+  const sight = (ax, ay, az, bx, by, bz, thin = true) => {
     const dx = bx - ax, dy = by - ay, dz = bz - az, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1e-6) return 1;
     let best = 1;
@@ -132,6 +154,10 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
       if (b.top === -Infinity) continue;
       const mx = ax - b.x, mz = az - b.z, r = Math.sqrt(b.reach) + len;
       if (mx * mx + mz * mz < r * r) best = Math.min(best, boxHit(b, ax, ay, az, dx, dy, dz));
+    }
+    for (const list of thin ? [roofs, posts] : [roofs]) for (let i = 0; i < list.length; i++) {
+      const b = list[i], mx = ax - b.x, mz = az - b.z, r = b.wide + len;
+      if (mx * mx + mz * mz < r * r) best = Math.min(best, slabHit(b, ax, ay, az, dx, dy, dz));
     }
     const flat = dx * dx + dz * dz;
     if (flat > 1e-6) for (let i = 0; i < rocks.length; i += 4) {
@@ -156,11 +182,17 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   };
 
   // Near the hero only trunks hide him; further out also limbs at the height of the lens.
+  const pillars = posts.flatMap((b) => [b.x, b.z, b.hw]);
   const trees = instances.filter((i) => i.name.startsWith('tree.'));
-  const stems = new PropGrid(trees.flatMap((i) => { const r = (i.params?.trunk ?? assetInfo(i.name).params.trunk ?? 0) * (i.scale ?? 1); return r > 0.1 ? [i.x, i.z, r * 1.1] : []; }), base.size, { body: LENS });
-  const limbs = new PropGrid(wide(propCircles(only(map, trees.map((i) => ({ ...i, y: i.y - LIMBS })))), 0.11), base.size, { body: LENS });
+  const stems = new PropGrid(trees.flatMap((i) => { const r = (i.params?.trunk ?? assetInfo(i.name).params.trunk ?? 0) * (i.scale ?? 1); return r > 0.1 ? [i.x, i.z, r * 1.1] : []; }).concat(pillars), base.size, { body: LENS });
+  const limbs = new PropGrid(wide(propCircles(only(map, trees.map((i) => ({ ...i, y: i.y - LIMBS })))), 0.11).concat(pillars), base.size, { body: LENS });
+  const crowns = new PropGrid(trees.flatMap((i) => (LOW[i.name] ? [i.x, i.z, LOW[i.name] * (i.scale ?? 1)] : [])), base.size, { body: LENS });
   const trunk = (ax, az, bx, bz) => {
     const dx = bx - ax, dz = bz - az, len = Math.sqrt(dx * dx + dz * dz);
+    if (len > 1.7 && !within(crowns, ax + (dx / len) * 1.5, az + (dz / len) * 1.5)) for (let d = 1.7; d < len; d += 0.25) if (within(crowns, ax + (dx / len) * d, az + (dz / len) * d)) return Math.min(trunks(ax, az, dx, dz, len), d / len);
+    return trunks(ax, az, dx, dz, len);
+  };
+  const trunks = (ax, az, dx, dz, len) => {
     for (let d = 0.5; d < len + LENS; d += 0.25) if (within(d < 1.7 ? stems : limbs, ax + (dx / len) * d, az + (dz / len) * d)) return Math.min(1, d / len);
     return 1;
   };
@@ -178,6 +210,7 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   };
 
   return {
+    rails, // thin things one cannot cross, easily overlooked: [ax, az, bx, bz]
     ...base, heightAt, waterAt, depthAt, normalAt, push, sight, trunk, isOpen, surfaceAt, land,
     margin: Math.max(2, base.size / 2 - reach),
     props: { count: props.count, resolve: (x, z, out) => push(x, z, out, WADE) },
@@ -185,6 +218,24 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
 }
 
 const box = ({ x, z, hw, hd, rotation }, top) => ({ x, z, hw, hd, top, cos: Math.cos(rotation), sin: Math.sin(rotation), reach: (Math.hypot(hw, hd) + WALKER_RADIUS) ** 2 });
+
+/** Roofs that hang over open floors, and the posts they stand on (assets: town.pavilion, town.hallRoof): boxes { x, z, hw, hd, low, top, wide }. */
+function shelters(instances, land) {
+  const roofs = [], posts = [];
+  for (const i of instances) {
+    const of = SHELTERS[i.name];
+    if (!of) continue;
+    const y = i.y ?? land(i.x, i.z), c = Math.cos(i.rotation ?? 0), s = Math.sin(i.rotation ?? 0);
+    const put = (list, u, v, hw, hd, low, top) => list.push({ x: i.x + u * c + v * s, z: i.z - u * s + v * c, hw, hd, low: y + low, top: y + top, wide: Math.hypot(hw, hd), cos: c, sin: s });
+    for (const r of of.roofs) put(roofs, ...r);
+    for (const [u, v, r, h] of of.posts) put(posts, u, v, r, r, 0, h);
+  }
+  return { roofs, posts };
+}
+const SHELTERS = { // [along x, along z, half width, half depth, from, to] and [along x, along z, radius, height]
+  'town.pavilion': { roofs: [[0, 0, 3, 3, 2.55, 3.4], [0, 0, 1.7, 1.7, 3.4, 4.4]], posts: [-1.9, 1.9].flatMap((x) => [-1.9, 1.9].map((z) => [x, z, 0.16, 2.9])) },
+  'town.hallRoof': { roofs: [-1, 1].flatMap((s) => [[0, s * 8.3, 15.5, 1.6, 7.7, 8.7], [0, s * 11.1, 15.5, 1.4, 6.3, 7.8]]), posts: [-1, 1].flatMap((s) => Array.from({ length: 6 }, (_, i) => [-14.4 + i * 5.76, s * 11.3]).flatMap(([x, z]) => [[x, z, 0.2, 6.5], [x, z, 0.36, 1.75]])) },
+};
 
 /** Height of a collider: houses by their floors, the granary, the stands. */
 function heightOf(c) {

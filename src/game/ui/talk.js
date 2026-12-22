@@ -92,6 +92,19 @@ export class Talk {
     });
   }
 
+  /** Drops everything: nobody waits for an answer any more. */
+  reset() {
+    this.cancelClose?.();
+    this.cancelClose = this.next = this.live = this.box = null;
+    this.picking = false;
+    this.queue = Promise.resolve();
+    for (const layer of [...this.ctx.layers.stack]) if (layer.el === this.el) this.ctx.layers.remove(layer);
+    this.layer = null;
+    this.el.classList.remove('on', 'ask');
+    this.el.replaceChildren();
+    this.closeMessage?.();
+  }
+
   tap() {
     if (!this.next) return;
     if (this.live) this.finish(); else { this.ctx.sfx('ui-move'); this.next(); }
@@ -139,7 +152,9 @@ export class Talk {
         resolve();
       };
       const el = h('button.b.sms', { type: 'button', onclick: close }, h('span', { html: icon('mail') }), h('span.grow', {}, h('b', { text: from }), text));
-      const stop = ctx.clock.after(clamp(2.5 + text.length * 0.11, 4, 11), close);
+      let stop;
+      const arm = (seconds) => { stop = ctx.clock.after(seconds, () => { if (ctx.root.classList.contains('in-menu')) arm(3); else close(); }); }; // nobody reads it below the menu
+      arm(clamp(2.5 + text.length * 0.11, 4, 11));
       ctx.notes.prepend(el);
     });
   }

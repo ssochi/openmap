@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { Scene } from 'three';
-import { PLACE, bushes, findPlace, finishPlace, frame, pickView, stations } from '../src/game/battle/place.js';
+import { PLACE, covers, findPlace, finishPlace, frame, hides, pickView, stations } from '../src/game/battle/place.js';
 import { BattleFx, CAST, ELEMENT_IDS, LAND, TALISMAN, aura, drawInAir, ribbon, statusTick } from '../src/game/battle/fx.js';
 
 const { sin, cos, hypot, abs, tan, PI } = Math;
@@ -100,13 +100,18 @@ test('pickView: takes the next view when a tree is in the way, never goes under 
   assert.ok(pickView(makeGround({ height: () => 3 }), [a], see).from[1] >= 3.5);
 });
 
-test('bushes: rows are longer than wide; no view through a hedge, no bush inside the circle when there is room', () => {
-  const list = bushes([{ name: 'bush.hedge', x: 0, z: 0, rotation: PI / 2, scale: 1.3 }, { name: 'tree.oak', x: 5, z: 5 }, { name: 'bush.thorn', x: 3, z: 0 }]);
-  assert.equal(list.length, 12);
-  assert.ok(abs(list[0]) < 1e-9 && abs(abs(list[1]) - 1.04) < 1e-9);
-  const g = makeGround(), soft = (x, z) => abs(z + 4) < 0.6 && abs(x) < 4, see = [[0, 0.6, 0]];
+test('covers: rows are longer than wide; no view through a hedge or under leaves, no bush inside the circle when there is room', () => {
+  const list = covers([{ name: 'bush.hedge', x: 0, z: 0, rotation: PI / 2, scale: 1.3 }, { name: 'rock.mossy', x: 5, z: 5 }, { name: 'bush.thorn', x: 3, z: 0 }]);
+  assert.equal(list.length, 4);
+  assert.ok(abs(list[0][0]) < 1e-9 && abs(abs(list[0][1]) - 1.04) < 1e-9);
+  const g = makeGround(), soft = (x, z, h = 0.3) => h < PLACE.bush && abs(z + 4) < 0.6 && abs(x) < 4, see = [[0, 0.6, 0]];
   const through = { from: [0, 1.4, -7], at: [0, 1, 0] }, over = { from: [0, 6, -7], at: [0, 1, 0] };
   assert.equal(pickView(g, [through, over], see, soft).from[1], 6);
+  // Bamboo hides them however high one looks from, a birch only at the height of its leaves.
+  const bamboo = hides(covers([{ name: 'tree.bamboo', x: 0, z: -4 }])), birch = hides(covers([{ name: 'tree.birch', x: 0, z: -7 }]));
+  assert.ok(pickView(g, [over], see, bamboo).clear < 0.6);
+  assert.ok(pickView(g, [over], see, birch).clear < 0.7 && pickView(g, [through], see, birch).clear === 1);
+  assert.equal(hides([]), null);
   const p = findPlace(g, { x: 0, z: 0, soft });
   assert.ok(Math.max(0, abs(p.z + 4) - 0.6) ** 2 + Math.max(0, abs(p.x) - 4) ** 2 > (p.radius - PLACE.cell) ** 2);
 });
@@ -302,6 +307,11 @@ test('a duel: picks three, lines, replacements, win and loss', { skip }, async (
   const lost = await run(16, 0.4);
   assert.equal(lost.r.outcome, 'lost');
   assert.equal(lost.said[1], '再来');
+  // Lost matches are counted, a win wipes them out.
+  const { stage } = lost, spec = { foe: { name: '丁小鹤', npc: { kind: 'dingxiaohe' } } };
+  assert.equal(stage.losses(spec), 1);
+  assert.equal(stage.losses(spec, 2), 2);
+  assert.equal(stage.losses(spec, 0), 0);
 });
 
 test('whatever breaks, the player gets the field and the camera back', { skip }, async () => {

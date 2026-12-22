@@ -64,6 +64,7 @@ const { P, project } = await import('../src/game/ui/hud.js');
 const { face, hero, icon, logo, mark, slip } = await import('../src/game/ui/icons.js');
 const { pickable, reorder, toggleSlot } = await import('../src/game/ui/menu.js');
 const { RING, SLIP, Tracer, VARIANT_COUNT, grade, ringAt, strokePath } = await import('../src/game/ui/stroke.js');
+const { TIPS, hills, roadPage, wayAt } = await import('../src/game/ui/road.js');
 const { compile, unit } = await import('../src/game/ui/style.js');
 const { act, createYao, legal, startBattle } = await import('../src/game/battle/rules.js');
 const { need } = await import('../src/game/team.js');
@@ -255,6 +256,71 @@ test('loading, title, hero', async () => {
   assert.ok(keys.done);
 });
 
+test('the way down: the walkers go from the temple to the town, and the page before the game shows the same picture', () => {
+  let last = -1;
+  for (let k = 0; k <= 1.001; k += 0.01) {
+    const p = wayAt(k);
+    assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1, `${k}`);
+    assert.ok(p.y >= last - 1e-9, 'never uphill, but for the turns'.concat(` ${k}`));
+    last = p.y;
+  }
+  assert.deepEqual([wayAt(-1), wayAt(2).left], [wayAt(0), false]);
+  assert.ok(wayAt(0.3).left && !wayAt(0.1).left);
+  assert.doesNotMatch(roadPage('等一等') + hills('dong'), /undefined|NaN|href|url\(/);
+  assert.ok(TIPS.length >= 10 && TIPS.every((t) => t.length <= 32 && /[。！]$/.test(t)));
+});
+
+test('loading: the graphics card reports its own part, a lost picture is explained and comes back', async () => {
+  const s = setup(), saves = [];
+  s.game.story = { save: () => saves.push(1) };
+  s.game.engine = {};
+  s.ui.loading('磨墨…', 0.6);
+  s.game.engine.onProgress(0.5, '调颜色…');
+  assert.match(s.text(), /调颜色/);
+  assert.ok(Math.abs(Number(s.one('.load').getAttribute('aria-valuenow')) - 80) < 2);
+  s.ui.hideLoading();
+  s.game.engine.onProgress(1, '晚了');
+  assert.doesNotMatch(s.text(), /晚了/);
+  s.game.engine.onSleep(true);
+  assert.ok(s.one('.nap') && saves.length === 1);
+  s.game.engine.onSleep(false);
+  assert.equal(s.one('.nap'), null);
+});
+
+test('title: progress is read in from a code, or arrives from an earlier visit', async () => {
+  const s = setup();
+  s.watch(s.ui.title({ hasSave: false }));
+  s.label('读入进度').click();
+  s.one('.paste').children[0].value = 'nonsense';
+  s.label('用这段进度').click();
+  assert.match(s.text(), /读不出来/);
+  assert.ok(!s.game.restarted);
+  s.one('.paste').children[0].value = 'CODE';
+  s.label('用这段进度').click();
+  assert.ok(s.game.restarted && s.saved.game);
+  const old = s.watch(s.ui.title({ hasSave: true })); // begin() opens the title again: only one stands
+  await s.run(0.6);
+  assert.equal(s.all('.title').length, 1);
+  s.game.restarted = false;
+  s.game.store.onArrive();
+  assert.ok(s.game.restarted && !old.done);
+});
+
+test('an earlier visit that turns up late is offered, never forced', async () => {
+  for (const take of [true, false]) {
+    const s = setup(), answers = [];
+    s.game.store.found = { party: [createYao('zaobeng', 9)], time: 1500 };
+    s.game.store.answer = (v) => { answers.push(v); s.game.store.found = null; };
+    await s.run(0.3);
+    assert.match(s.text(), /上次的进度找回来了/);
+    s.label(take ? '接着上次' : '不用').click();
+    await s.run(0.3);
+    assert.deepEqual(answers, [take]);
+    assert.equal(!!s.game.restarted, take);
+    assert.equal(s.game.mode, take ? 'title' : 'field');
+  }
+});
+
 test('speech: letters appear, a tap completes, the next one goes on; calls and choices wait their turn', async () => {
   const s = setup();
   s.game.mode = 'talk';
@@ -327,7 +393,7 @@ test('HUD: shown while walking only; marks are hidden behind the camera', async 
   s.game.mode = 'cut';
   await s.run(0.1);
   assert.ok(s.one('.hud').classList.contains('off'));
-  s.ui.anchor('a', at, { icon: '!', text: '犟墩牛' });
+  s.ui.anchor('a', at, { icon: '!', text: '犟墩牛', tone: 'alert' });
   s.ui.update(0.05, camera());
   const m = s.one('.mark');
   assert.equal(m.style.visibility, 'visible');
@@ -343,6 +409,43 @@ test('HUD: shown while walking only; marks are hidden behind the camera', async 
   assert.deepEqual(s.all('.mark').map((x) => x.style.visibility), ['hidden', 'visible'], 'in a fight only its own marks');
   s.ui.unanchor('a'); s.ui.unanchor('stage'); s.ui.unanchor('nobody');
   assert.equal(s.one('.mark'), null);
+});
+
+test('the goal is never lost: out of the picture it waits at the edge, on the side one has to turn to', async () => {
+  const s = setup(), at = { x: 30, y: 0, z: 0 };
+  s.ui.anchor('goal', at, { icon: '!', tone: 'quest' });
+  s.ui.update(0.05, camera());
+  const m = s.one('.mark'), x = () => Number(/translate\(([\d.]+)px/.exec(m.style.transform)[1]);
+  assert.equal(m.style.visibility, 'visible');
+  assert.ok(x() > 340 && x() < 390 && m.textContent.includes('米'), `${m.style.transform} ${m.textContent}`);
+  at.x = -30; at.z = 40; // behind, to the left
+  s.ui.update(0.05, camera());
+  assert.ok(x() < 50);
+  at.x = 0; at.z = 0;
+  s.ui.update(0.05, camera());
+  assert.ok(Math.abs(x() - 195) < 1 && !m.textContent.includes('米'), 'in view it is a mark like the others');
+  s.game.mode = 'battle';
+  s.ui.update(0.05, camera());
+  assert.equal(m.style.visibility, 'hidden');
+});
+
+test('reset: speech, questions and windows that nobody waits for are gone, the next line comes at once', async () => {
+  const s = setup();
+  s.ui.say({ name: '师父', text: '喂，是我。' });
+  s.ui.say({ text: '还有一句。' });
+  await s.run(0.1);
+  assert.ok(s.one('.say'));
+  s.ui.reset();
+  await s.run(0.2);
+  assert.ok(!s.one('.say') && !s.one('.talk').classList.contains('on'));
+  s.ui.choose({ prompt: '走吗？', options: [{ label: '走' }] });
+  await s.run(0.1);
+  s.ui.reset();
+  const w = s.watch(s.ui.say({ text: '新的一天。' }));
+  await s.run(2);
+  assert.equal(s.all('.opts').length, 0);
+  await s.press('Enter');
+  assert.ok(w.done);
 });
 
 test('picking three: order of the taps, the button fills up', async () => {
@@ -450,6 +553,23 @@ test('battle: every kind of event can be shown, also in odd places', async () =>
   for (const type of kinds) for (const side of ['me', 'foe']) await s.ui.battle.show({ type, side, id: type === 'talisman' ? 'hu' : 'guogai', index: 0, amount: 3, hp: 9, maxHp: 30, effect: 1.5, link: type === 'link' ? 'huo' : true, element: 'huo', me: 3, foe: 2, kind: '灼', chance: 0.4, text: '好', yao: state.foe.team[0] });
   await s.run(0.1);
   assert.doesNotMatch(s.text(), /undefined|NaN|\[object/);
+});
+
+test('battle: the screen says what the other one is up to, how much it hurts, and what is special about it', async () => {
+  const s = setup(), foe = createYao('juedun', 8), state = startBattle({ kind: 'duel', me: { team: s.game.state.party, talismans: ['hu', 'ding'], paper: 0 }, foe: { name: '马尚道', team: [foe] }, seed: 3 });
+  s.ui.battle.open(state, { foeName: '马尚道' });
+  s.watch(s.ui.battle.choose(state, legal(state)));
+  assert.ok(s.text().includes('越打越犟') && s.text().includes('马尚道'));
+  const before = Number(/约疼 (\d+)/.exec(s.text())[1]);
+  await s.press('KeyZ');
+  const after = Number(/约疼 (\d+)/.exec(s.text())[1]);
+  assert.ok(after < before && after > 0, `${before} -> ${after}`);
+  for (let i = 0; i < 3; i++) await s.press('KeyZ'); // on and off again: explained once, never an error
+  assert.equal(Number(/约疼 (\d+)/.exec(s.text())[1]), before);
+  state.foe.team.push(createYao('dingdang', 8));
+  s.ui.battle.sync(state);
+  s.ui.battle.show({ type: 'switch', side: 'foe', index: 1 });
+  assert.ok(s.one('.habit').hidden, 'the habit of the one who left');
 });
 
 test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {

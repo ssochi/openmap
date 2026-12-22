@@ -49,6 +49,9 @@ export class Menu {
     this.el = h('div.shade.m', { onclick: (e) => { if (e.target === this.el) this.close(); } },
       h('div.menu.card', { role: 'dialog', 'aria-label': '菜单' }, h('div.tabs', {}, this.tabs, h('button.b', { type: 'button', 'aria-label': '关上', onclick: () => this.close() }, h('span', { html: icon('close') }), '关上')), this.view));
     ctx.root.append(this.el);
+    // What was being said on top would lie on the menu: it waits until the menu is closed; new notes go below.
+    ctx.root.classList.add('in-menu');
+    for (const e of [...(ctx.notes?.children ?? [])]) e.classList.add('later');
     this.closed = new Promise((resolve) => {
       this.leave = () => { this.leave = null; if (mine && game.mode === 'menu') game.setMode?.('field'); resolve(); };
     });
@@ -71,6 +74,8 @@ export class Menu {
     this.ctx.layers.remove(this.layer);
     this.el.remove();
     this.el = null;
+    this.ctx.root.classList.remove('in-menu');
+    for (const e of [...(this.ctx.notes?.children ?? [])]) e.classList.remove('later');
     this.leave();
   }
 
@@ -123,6 +128,7 @@ export class Menu {
         party.length > 1 && (home.length > 0 || party.length === PARTY_MAX) && h('button.b', { type: 'button', onclick: send }, h('span', { html: icon('home') }), '回观里歇着')]),
       y.status && h('p', { text: `${status(y.status.kind).name}：${status(y.status.kind).text}` }),
       h('div.stats', {}, [['攻', s.atk], ['御', s.def], ['身法', s.agi]].map(([n, v]) => h('div', {}, n, h('b', { text: v ?? '' })))),
+      h('p.knack', {}, h('b', { text: s.habit.name }), s.habit.text),
       y.moves.map((id) => skill(id)),
       learn && h('p.sub', { text: `${learn[0]} 级学会：${move(learn[1]).name}` }));
   }
@@ -144,6 +150,7 @@ export class Menu {
     const known = seen[id] || caught[id], where = haunts(id), count = (o) => ids.filter((k) => o[k]).length;
     const page = known
       ? [h('div.head', {}, h('span', { html: face(id) }), h('div.grow', {}, h('h3', {}, h('span', { html: badge(s.element) }), s.name), h('p.dim', { text: caught[id] ? '已立约' : '见过，还没立约' }), h('p.dim', { text: where ? `常在：${where}` : '野外遇不到它' }))),
+        h('p.knack', {}, h('b', { text: s.habit.name }), s.habit.text),
         h('ul.three', {}, (caught[id] ? s.book : s.book.slice(0, 1)).map((t) => h('li', { text: t }))),
         caught[id] ? h('p.quote', { text: s.source }) : h('p.quote.dim', { text: '和它立了约，才看得到后面两句和古书上怎么写它。' })]
       : [h('div.head.shadow', {}, h('span', { html: face(id) }), h('div.grow', {}, h('h3', { text: '？？？' }), h('p.dim', { text: '还没见过' }))), h('p.quote.dim', { text: where ? `听说在${where}一带出没。` : '还没有人说起过它。' })];
@@ -226,7 +233,7 @@ export class Menu {
     if (mode === 'clear') {
       return h('div.code', {}, h('p', { text: '从头开始会忘掉现在的伙伴、符和印，找不回来。' }), h('div.row', {}, h('button.b.bad', { type: 'button', onclick: () => { store?.clear?.(); this.saving = null; restart(); }, text: '忘掉，从头开始' }), back));
     }
-    return h('div.row', { style: 'margin-top:0' }, h('button.b', { type: 'button', onclick: to('out'), text: '带走进度' }), h('button.b', { type: 'button', onclick: to('in'), text: '读入进度' }), h('button.b', { type: 'button', onclick: to('clear'), text: '从头开始' }));
+    return h('div', {}, store?.lasting === false && h('p.dim', { style: 'font-size:.88em;margin:0 0 8px', text: '这个页面关掉就忘。歇之前抄走一段进度码，下次在开头读进来。' }), h('div.row', { style: 'margin-top:0' }, h('button.b', { type: 'button', onclick: to('out'), text: '带走进度' }), h('button.b', { type: 'button', onclick: to('in'), text: '读入进度' }), h('button.b', { type: 'button', onclick: to('clear'), text: '从头开始' })));
   }
 }
 

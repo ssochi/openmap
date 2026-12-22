@@ -10,6 +10,7 @@ import { HALL, PEOPLE, SPOTS } from '../src/game/data/places.js';
 import { TALISMANS } from '../src/game/data/talismans.js';
 import { YAO } from '../src/game/data/yao.js';
 import { createStore, decode, encode, mend, newState } from '../src/game/story/save.js';
+import { createYao } from '../src/game/battle/rules.js';
 import { Story } from '../src/game/story/story.js';
 
 const shelf = () => { const m = new Map(); return { localStorage: { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }; };
@@ -17,8 +18,8 @@ const flush = () => new Promise((done) => setImmediate(done));
 const text = (o) => [o.name ?? o.from ?? '', o.text];
 
 /** Everything the story touches. outcome(spec, n) decides the fights, choose(o) the answers. */
-function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'), choose = null, query = '' } = {}) {
-  const listeners = new Map(), timers = new Set(), seen = new Map();
+function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'), choose = null, query = '', seen = new Map() } = {}) {
+  const listeners = new Map(), timers = new Set();
   const log = { lines: [], notes: [], toasts: [], banners: [], fights: [], music: [], sfx: new Set(), seals: 0 };
   const now = async (v) => v, list = [];
   const game = {
@@ -26,7 +27,7 @@ function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'
     on(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); }, emit(type, data) { for (const fn of listeners.get(type) ?? []) fn(data); },
     setMode(mode) { game.mode = mode; }, wait: (s) => new Promise((done) => timers.add({ at: game.time + s, done })),
     setHour(h, s = 0) { if (s) game.shift = { from: game.hour, to: h, t: 0, seconds: s }; else { game.hour = h; game.shift = null; } },
-    ground: { heightAt: () => 10, props: { resolve: () => false }, sight: () => 1 },
+    ground: { heightAt: () => 10, props: { resolve: () => false }, sight: () => 1, push: () => false, slopeAt: () => 0, waterAt: () => -Infinity, isOpen: () => true, surfaceAt: () => 'grass', bridges: [] },
     actors: { list, prepare(id) { assert.ok(actorDef(id), `no model ${id}`); }, add(id, o) { this.prepare(id); const a = new Actor(actorDef(id), o); list.push(a); return a; }, remove(a) { const i = list.indexOf(a); if (i >= 0) list.splice(i, 1); } },
     input: { prompt: null, setPrompt(p) { this.prompt = p; }, pressed: () => false },
     rig: { shot() { return now(); }, release: () => now(), track() {} },
@@ -113,6 +114,7 @@ test('the chapter can be played from the telephone to the lights of the silos', 
   assert.deepEqual(log.fights.slice(0, 2).map((f) => f.tutorial), ['fight', 'pact']);
   assert.deepEqual(log.fights.at(-1).team, [['wulian', 8], ['dingdang', 8], ['suisui', 10]]);
   assert.equal(log.fights.at(-1).music, 'master');
+  assert.ok(log.music.filter((m) => m === 'mountain' || m === 'town').length >= log.fights.length - 1, `the field has its music back after every fight: ${log.music}`);
   assert.ok(game.wild.calmed.includes('bamboo') && game.wild.enabled);
   assert.ok(game.hour > 19.5 && log.banners.some(([t]) => t === '第一章 完'));
   assert.ok(state.bag.paper >= 10);
@@ -155,8 +157,8 @@ test('a pact that ends in a victory still brings the companion', async () => {
 });
 
 test('the game goes on from what was saved, after every step and in the middle of them', async () => {
-  const win = shelf();
-  let game = await start({ win, outcome: catchWild }), visits = 0;
+  const win = shelf(), seen = new Map(); // the player remembers what was wrong
+  let game = await start({ win, seen, outcome: catchWild }), visits = 0;
   for (let i = 0; i < 400 && !finished(game)(); i++) {
     const at = game.time;
     try { await play(game, () => finished(game)() || game.time > at + 4, 60); } catch (e) { throw new Error(`visit ${visits}: ${e.message}`, { cause: e }); }
@@ -164,7 +166,7 @@ test('the game goes on from what was saved, after every step and in the middle o
     if (game.mode !== 'field' || game.story.busy) continue; // the page may close at any time, but only what is saved counts
     const { step, flags } = game.state;
     game.story.save();
-    game = await start({ win, outcome: catchWild });
+    game = await start({ win, seen, outcome: catchWild });
     visits++;
     assert.equal(game.state.step, step);
     assert.deepEqual(game.state.flags, flags);
@@ -187,6 +189,55 @@ test('jump() starts every step with a party, an objective and something to do', 
     const next = STEPS[STEP[id].index + 1]?.id;
     if (next) await play(game, () => story.step === next);
   }
+});
+
+test('the lens glides to what is near and cuts to what is far', async () => {
+  const game = await start({ query: 'step=explore' }), { story } = game, shots = [];
+  game.rig.shot = (o) => { shots.push(o.seconds); return Promise.resolve(); };
+  const at = { x: 0, y: 11, z: 0 };
+  game.camera = { position: { x: 5, y: 12, z: 0 } };
+  story.look(at, { from: [3, 1.5, 0], seconds: 0.9 });
+  game.camera.position.x = 60;
+  story.look(at, { from: [3, 1.5, 0], seconds: 0.9 });
+  assert.deepEqual(shots, [0.9, 0]);
+});
+
+test('after a match the two stand before each other, and a fence keeps nobody out of the picture', async () => {
+  const game = await start({ query: 'step=hall' }), { story, player } = game, a = story.folk.get('gaoliang').actor, far = () => Math.hypot(a.x - player.x, a.z - player.z), fight = game.stage.fight, shots = [];
+  await story.scene(async () => {
+    game.stage.fight = async (spec) => { const r = await fight.call(game.stage, spec); player.teleport(a.x + 8, a.z, 0); return r; };
+    const done = story.fight({ kind: 'duel', foe: { name: '高粱', npc: a, team: [createYao('wulian', 8)] } });
+    for (let i = 0; i < 20; i++) { game.tick(0.1); await flush(); }
+    await done;
+    assert.ok(far() > 1.5 && far() < 3, `${far()} m apart`);
+    // He runs up, a fence between them stops him.
+    player.teleport(100, 20, 0);
+    a.x = 100; a.z = 15;
+    game.ground.rails = [[90, 18, 110, 18]];
+    game.rig.shot = (o) => { shots.push(o); return Promise.resolve(); };
+    story.folk.go = async () => { a.z = 17.6; };
+    const near = story.overtake('gaoliang', 2.2);
+    for (let i = 0; i < 40; i++) { game.tick(0.1); await flush(); }
+    await near;
+    assert.ok(a.z > 18 && far() < 2.5, `at ${a.x}, ${a.z}`);
+    story.frame(a);
+    assert.equal(shots.at(-1).seconds, 0, 'a cut, or one sees him jump');
+  });
+});
+
+test('at the end of the world one is told why, once', async () => {
+  const game = await start({ query: 'step=explore' }), { story, player, log } = game, told = () => log.toasts.filter((t) => t === LINES.WORDS.edge).length;
+  for (const [x, n] of [[0, 0], [231.8, 1], [225, 1], [231.8, 1], [180, 1], [231.8, 2]]) { player.teleport(x, 40); story.edge(); assert.equal(told(), n); }
+});
+
+test('starting over from the menu puts the menu away before the title comes up', async () => {
+  const game = await start({ query: 'step=explore' }), seen = [];
+  game.setMode('menu');
+  game.ui.menu = { close() { seen.push(game.mode); game.setMode('field'); } };
+  const title = game.ui.title;
+  game.ui.title = (o) => { seen.push(game.mode); return title(o); };
+  game.restart();
+  assert.deepEqual(seen, ['menu', 'title']);
 });
 
 test('everybody has something to say in every step, and nothing breaks', async () => {
@@ -269,6 +320,50 @@ test('codes and stores keep a game, and refuse what is none', () => {
   assert.equal(later.load(), null);
   assert.equal(later.setting('text'), 1.2);
   assert.equal(createStore({ name: 'daoshi:{broken', get localStorage() { throw new Error('sandbox'); } }).load(), null);
+});
+
+test('the record of an artifact: found at the title, offered during a game, written once in a while', async () => {
+  const state = (time, step = 'parcel') => { const s = newState('dong'); s.step = step; s.party = [createYao('zaobeng', 7)]; s.time = time; return s; };
+  const page = (code, o = {}) => {
+    const writes = [], doc = { get: async () => { if (o.fails) throw new Error('offline'); return { exists: code !== undefined, data: () => ({ code }), metadata: { fromCache: !!o.cached } }; }, set: async (v) => { writes.push(v.code); } };
+    return { writes, win: { name: '', get localStorage() { throw new Error('sandbox'); }, claude: { use: async (n) => ({ db: { doc: (path) => { assert.equal(path, 'data/users/u1/daoshi'); return doc; } }, user: { id: async () => 'u1' } })[n] ?? null } } };
+  };
+  let clock = 0;
+  const now = () => clock, idle = async () => { for (let i = 0; i < 20; i++) await null; };
+  // Before anything was played: it is simply there.
+  let p = page(encode(state(900))), store = createStore(p.win, now), told = 0;
+  store.onArrive = () => { told++; };
+  assert.equal(store.lasting, false);
+  await store.ready;
+  assert.deepEqual([told, store.load().time, store.lasting, store.found], [1, 900, true, null]);
+  store.save(state(910)); await idle();
+  store.save(state(930)); await idle();
+  assert.equal(p.writes.length, 1, 'autosaves of one step wait');
+  store.flush(); await idle();
+  assert.equal(decode(p.writes[1]).time, 930);
+  store.save(state(940, 'radio')); await idle();
+  assert.equal(p.writes.length, 3, 'a new step goes at once');
+  store.clear(); await idle();
+  assert.equal(p.writes[3], null);
+  // A new game was already on: both are kept until somebody has chosen.
+  for (const take of [true, false]) {
+    p = page(encode(state(900))); store = createStore(p.win, now);
+    store.save(state(5, 'bridge'));
+    await store.ready; await idle();
+    assert.equal(store.found.time, 900);
+    store.save(state(25, 'bridge')); await idle();
+    assert.equal(p.writes.length, 0);
+    store.answer(take); await idle();
+    assert.equal(store.load().time, take ? 900 : 25);
+    if (!take) assert.equal(decode(p.writes[0]).time, 25);
+  }
+  // Nothing there, no answer, no such thing: the game does not notice.
+  for (const [q, wrote] of [[page(undefined), 1], [page(undefined, { cached: true }), 0], [page('junk'), 1], [page(null, { fails: true }), 0], [{ win: { name: '', claude: { use: async () => null } }, writes: [] }, 0], [{ win: { name: '' }, writes: [] }, 0]]) {
+    store = createStore(q.win, now);
+    store.save(state(5));
+    await store.ready; await idle();
+    assert.deepEqual([q.writes.length, store.found, store.load().time], [wrote, null, 5]);
+  }
 });
 
 // ------------------------------------------------------------------ words

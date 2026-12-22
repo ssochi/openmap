@@ -68,7 +68,8 @@ export const PLAY = {
       await s.wait(0.05);
       await s.live(ui.fade(0, 0.8));
       place('temple', ui);
-      game.rig.shot({ from: [x - ux * 3.2 - uz * 1.5, y + 2.1, z - uz * 3.2 + ux * 1.5], at: [x + ux * 5, y + 0.9, z + uz * 5], fov: 48, seconds: 3.4 });
+      const [back, aside] = game.rig.portrait ? [4.6, 0.75] : [3.2, 1.5];
+      game.rig.shot({ from: [x - ux * back - uz * aside, y + 2.1, z - uz * back + ux * aside], at: [x + ux * 5, y + 0.9, z + uz * 5], fov: 48, seconds: 3.4 });
       await s.wait(2.9);
       s.hero('phone');
       await s.call(SCENES.call);
@@ -83,7 +84,8 @@ export const PLAY = {
       companion.visible = true;
       if (companion.actor) { const a = companion.actor; a.x = chu.x + (x - chu.x) * 0.15 + 1; a.z = chu.z + (z - chu.z) * 0.15; a.y = game.ground.heightAt(a.x, a.z); }
       s.face(chu.x, chu.z);
-      s.look({ x: x + (chu.x - x) * 0.3, y: y + 0.8, z: z + (chu.z - z) * 0.3 }, { side: 4.4, up: 0.9, seconds: 0.7 });
+      const m = Math.hypot(chu.x - x, chu.z - z) || 1; // the lid stops in front of the hero: both of them, from the side
+      s.look({ x: x + ((chu.x - x) / m) * 0.75, y: y + 0.72, z: z + ((chu.z - z) / m) * 0.75 }, { side: 3.3, up: 1, seconds: 0.7 });
       await s.say(SCENES.stove);
       companion.actor?.play('happy', { duration: 1.2 });
       audio.sfx('caught', player);
@@ -207,6 +209,7 @@ export const PLAY = {
       await s.scene(async () => {
         const aunt = s.folk.put('luoshen', yard.x + Math.sin(to) * 7, yard.z + Math.cos(to) * 7, to + Math.PI);
         const mid = { x: (box.x + yard.x) / 2, y: ground.heightAt(box.x, box.z) + 0.9, z: (box.z + yard.z) / 2 };
+        s.lawn = { x: (box.x * 2 + yard.x) / 3, z: (box.z * 2 + yard.z) / 3, r: 4.6 };
         s.humming = false;
         s.buzz(0.85);
         if (first) {
@@ -234,7 +237,7 @@ export const PLAY = {
         three = sulk();
         if (outcome !== 'win') { await s.wake(); s.humming = true; return; }
         for (const a of three) { a.mood = 'calm'; a.faceTo(aunt.x, aunt.z); a.play('down'); }
-        s.folk.put('luoshen', yard.x + Math.cos(to) * 1.8, yard.z - Math.sin(to) * 1.8, to + Math.PI);
+        s.folk.put('luoshen', mid.x - Math.cos(to) * 1.5 + Math.sin(to) * 0.8, mid.z + Math.sin(to) * 1.5 + Math.cos(to) * 0.8, to + Math.PI);
         s.face(aunt.x, aunt.z); aunt.faceTo(player.x, player.z);
         s.buzz(0.6);
         s.look(mid, { from: [yard.x + Math.sin(to) * 2.6 + Math.cos(to) * 3.4, 2.5, yard.z + Math.cos(to) * 2.6 - Math.sin(to) * 3.4], seconds: 0.8 });
@@ -352,7 +355,7 @@ export const PLAY = {
       const g = s.folk.put('gaoliang', t.x + 1.4, t.z - 1.6, -Math.PI / 2);
       await s.say(SCENES.sealed.slice(0, 2));
       ui.toast(WORDS.chun, { kind: 'good' });
-      s.folk.go(t, g.x + 0.9, g.z - 0.4, 3.4);
+      s.folk.go(t, g.x + 0.9, g.z - 0.4, 3.4).then(() => t.faceTo(player.x, player.z));
       await s.say(SCENES.sealed.slice(2));
       await s.say(SCENES.silos);
       // Night falls, the lamps climb the silos.
@@ -382,6 +385,9 @@ export const PLAY = {
       await s.call(SCENES.end);
       s.hero('idle');
       s.flags.end = true;
+      rig.shot({ from: from(-40, 8.6, -60), at: silos, fov: 46, seconds: 0 }); // the last picture: the lamps, and room in the sky for the words
+      await s.wait(0.05);
+      rig.shot({ from: from(-47, 12.4, -58), at: silos, fov: 46, seconds: 9 });
       for (const [title, sub] of WORDS.credits) { ui.banner(title, sub); await s.wait(3.4); }
     }, 'cut');
     s.next('free', 'free');

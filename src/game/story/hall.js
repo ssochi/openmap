@@ -6,6 +6,8 @@ import { WORDS, YARDS } from '../data/lines.js';
 
 const RIGHT = { stove: 'hit-shui', shutter: 'hit-jin', heap: 'hit-mu' }, WRONG = { stove: 'feed' };
 
+const BULK = { stove: [[0, 0.65]], shutter: [[-0.8, 0.5], [0, 0.5], [0.8, 0.5]], heap: [[0, 0.9]] }; // discs that hide things: [along x, radius]
+
 export class Yards {
   constructor(story) {
     this.story = story;
@@ -21,6 +23,17 @@ export class Yards {
       ...this.seats.filter((s) => !s.given).map((s) => ({ x: s.x, z: s.z, r: 1.7, prompt: WORDS.put, on: () => this.open && !this.flags[`st_${s.id}`], act: () => story.scene(() => this.stone(s)) })),
     ];
     this.open = false;
+  }
+
+  /** How much of the way from a point to the lens at (x, z) is free of the stove, the shutter and the heap, 0..1. */
+  blocks(at, x, z) {
+    let free = 1;
+    const dx = x - at[0], dz = z - at[2], l = Math.hypot(dx, dz) || 1;
+    for (const o of this.obstacles) for (const [u, r] of BULK[o.id]) {
+      const px = o.x + u - at[0], pz = o.z - at[2], t = (px * dx + pz * dz) / l, off = Math.hypot(px - (dx / l) * t, pz - (dz / l) * t), r2 = r + 0.25;
+      if (off < r2 && t > 0) free = Math.min(free, Math.max(0, t - Math.sqrt(r2 * r2 - off * off)) / l);
+    }
+    return free;
   }
 
   get flags() { return this.story.flags; }
@@ -43,7 +56,7 @@ export class Yards {
     s.face(x, z);
     // The answers cover the right half of a wide picture, the lower half of a tall one.
     if (s.game.rig.portrait) s.look({ x, y: o.actor.y + 0.4, z: z + 1.9 }, { from: [x + 1.2, 3.4, z + 5.6], seconds: 0.6 });
-    else s.look({ x: x + 1.7, y: o.actor.y + 0.95, z: z + 0.3 }, { from: [x + 3.5, 2.3, z + 5.4], seconds: 0.6 });
+    else s.look({ x: x + 2.3, y: o.actor.y + 0.15, z: z + 0.3 }, { from: [x + 3.6, 2.7, z + 6.2], seconds: 0.6 });
     const options = [...CARDS.map((id) => ({ label: YARDS.cards[id] })), { label: YARDS.leave }];
     const card = CARDS[await s.live(ui.choose({ prompt: s.fill(YARDS.askCard, { thing: YARDS.obstacles[o.id] }), options }))];
     if (!card) return;

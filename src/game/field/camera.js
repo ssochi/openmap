@@ -59,23 +59,37 @@ export class CameraRig {
     const p = this.game.player;
     this.pitch = VIEW.pitch;
     this.px = p.x; this.py = p.y + VIEW.head; this.pz = p.z;
-    this.yaw = yaw;
-    let best = 0;
-    for (const off of ASIDE) {
-      const free = this.open(yaw + off, -VIEW.pitch, this.want());
-      if (free > best + 0.6) { best = free; this.yaw = yaw + off; }
-      if (best > 3.4) break;
-    }
+    this.yaw = this.roomy(yaw);
     this.hold = 9;
     this.lift = this.tight = this.fov = this.dipY = this.dipV = 0;
     this.snapped = true;
     if (this.source === null) { this.t = 1; this.finish(); }
   }
 
+  /** `yaw`, or the nearest heading that has room for the lens behind the hero: no wall, no trunk, no leaves. */
+  roomy(yaw) {
+    let best = 0, to = yaw;
+    for (const off of ASIDE) {
+      const a = yaw + off, free = this.open(a, -VIEW.pitch, this.want()) * (this.leafy(a, -VIEW.pitch) ? 0.55 : 1);
+      if (free > best + 0.6) { best = free; to = yaw + off; }
+      if (best > 3.4) break;
+    }
+    return to;
+  }
+
+  /** Would the lens hang among leaves there? Bushes and crowns, as the fights know them (battle/place.js: hides). */
+  leafy(yaw, e) {
+    const { game: { actors, ground }, px, py, pz } = this, s = Math.sin(yaw) * Math.cos(e), c = Math.cos(yaw) * Math.cos(e);
+    return !!actors?.soft && [1, 0.7].some((k) => { const d = this.want() * k, x = px - s * d, z = pz - c * d; return actors.soft(x, z, py + Math.sin(e) * d - ground.heightAt(x, z)); });
+  }
+
   /** Goes to a place and looks at a point: { from: [x, y, z], at: [x, y, z], fov, seconds } -> Promise when it is there. */
-  shot({ from, at, fov = this.fov0, seconds = 0.8 }) {
+  shot({ from, at, fov = this.fov0, seconds = 0.8, words = this.game.mode === 'talk' || this.game.mode === 'cut' }) {
     for (let i = 0; i < 3; i++) { this.aim.from[i] = from[i]; this.aim.at[i] = at[i]; }
     this.aim.fov = fov;
+    // Words lie over the lower part of a wide picture: what it is about moves up, most of all on a phone held sideways.
+    const { camera, isTouch } = this.game;
+    if (words && camera.aspect > 1.2) this.aim.at[1] -= Math.hypot(at[0] - from[0], at[1] - from[1], at[2] - from[2]) * Math.tan((fov * Math.PI) / 360) * (isTouch ? 0.3 : 0.13);
     return this.blend('shot', seconds);
   }
 
@@ -89,6 +103,7 @@ export class CameraRig {
     this.yaw = yaw ?? Math.atan2(now.at[0] - now.from[0], now.at[2] - now.from[2]);
     this.pitch = VIEW.pitch;
     this.px = p.x; this.py = p.y + VIEW.head; this.pz = p.z;
+    this.yaw = this.roomy(this.yaw);
     this.hold = 0;
     this.dist = this.reach = this.want();
     return this.blend(null, seconds);
@@ -177,7 +192,7 @@ export class CameraRig {
     const dx = this.px - p.x, dz = this.pz - p.z, lag = Math.sqrt(dx * dx + dz * dz);
     if (lag > VIEW.lagMax) { this.px = p.x + (dx * VIEW.lagMax) / lag; this.pz = p.z + (dz * VIEW.lagMax) / lag; }
     if (lag > 0.05) { // never let the corner of a house come between them
-      const f = ground.sight(p.x, ty, p.z, this.px, ty, this.pz);
+      const f = ground.sight(p.x, ty, p.z, this.px, ty, this.pz, false);
       if (f < 1) { this.px = p.x + (this.px - p.x) * f * 0.8; this.pz = p.z + (this.pz - p.z) * f * 0.8; }
     }
 
@@ -242,7 +257,7 @@ export class CameraRig {
     let best = 1;
     for (let i = 0; i < (wide ? RAYS.length : 1); i++) {
       const [u, v] = RAYS[i], ox = -c * u * r, oz = s * u * r, oy = v * r;
-      best = Math.min(best, ground.sight(px + ox * 0.4, py + oy * 0.4, pz + oz * 0.4, px - s * ce * reach + ox, py + se * reach + oy, pz - c * ce * reach + oz));
+      best = Math.min(best, ground.sight(px + ox * 0.4, py + oy * 0.4, pz + oz * 0.4, px - s * ce * reach + ox, py + se * reach + oy, pz - c * ce * reach + oz, false)); // a post passes by like a trunk
     }
     return Math.max(0.25, Math.min(want, best * reach - r));
   }

@@ -7,6 +7,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
+import { ROAD_CSS, roadPage } from '../src/game/ui/road.js';
+import { compile, unit } from '../src/game/ui/style.js';
 import { buildAssetPack } from './asset-pack.mjs';
 
 const repo = resolve(fileURLToPath(import.meta.url), '../..'), args = process.argv.slice(2), at = args.indexOf('--out');
@@ -24,7 +26,7 @@ const [result, packed] = await Promise.all([
       rollupOptions: { external: (id) => id === 'three' || id.startsWith('three/'), output: { codeSplitting: false } },
     },
   }),
-  args.includes('--no-assets') ? null : buildAssetPack(['yunjiao'], { maps: [{ id: 'yunjiao', load: () => import('../maps/yunjiao.js') }] }),
+  args.includes('--no-assets') ? null : buildAssetPack(['yunjiao'], { all: true, maps: [{ id: 'yunjiao', load: () => import('../maps/yunjiao.js') }] }),
 ]);
 const files = [result].flat().flatMap((r) => r.output);
 if (files.length !== 1 || files[0].type !== 'chunk') die(`expected one chunk, got ${files.map((f) => f.fileName)}`);
@@ -35,7 +37,14 @@ const imports = [...chunk.imports, ...chunk.dynamicImports].filter((s) => s !== 
 if (imports.length) die(`unexpected imports: ${imports}`);
 if (/<\/script|<!--/i.test(chunk.code)) die('the code contains "</script" or "<!--": write it differently');
 const json = (v) => JSON.stringify(v).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-const pack = packed && (({ left, ...p }) => p)(packed);
+// What is worth its bytes goes along finished (ms of generating saved per KiB, on this machine); the names of all parts go
+// along in any case, so that the page makes them ahead, a few at a time (engine.js: warmAssets).
+const WORTH = 0.15;
+const pack = packed && { version: packed.version, assets: {}, plan: { full: [], mobile: [] } };
+for (const [name, a] of Object.entries(packed?.assets ?? {})) {
+  for (const tier of ['full', 'mobile']) pack.plan[tier].push(...Object.keys(a.keys[tier]));
+  if (a.ms >= WORTH * a.kib) pack.assets[name] = a;
+}
 
 const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif';
 const page = `<!DOCTYPE html>
@@ -47,30 +56,28 @@ const page = `<!DOCTYPE html>
 <meta name="claude:search" content="道士下山：手绘卡通风格的 3D 开放野外收妖冒险游戏。扮演现代小道士，走进山野，用符纸和可爱的妖怪立约，回合制五行对战，挑战满仓馆馆主。电脑和手机都能玩（monster taming RPG, three.js, Chinese folklore）。">
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe0ea; font-family: ${FONT}; }
-#om-boot { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #fbf3df; color: #2a2523; }
-#om-boot b { font-size: 40px; letter-spacing: .24em; margin-right: -.24em; }
-#om-boot span { font-size: 14px; opacity: .7; max-width: 80vw; text-align: center; line-height: 1.6; }
-#om-boot i { width: 160px; height: 4px; border-radius: 4px; background: #e9dcc0; overflow: hidden; }
-#om-boot i::after { content: ""; display: block; width: 40%; height: 100%; background: #f0803c; animation: b 1.3s ease-in-out infinite; }
-@keyframes b { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
-#om-boot button { height: 44px; padding: 0 28px; border: 0; border-radius: 22px; background: #1f4f4a; color: #fff; font: 600 15px ${FONT}; }
+${compile(ROAD_CSS)}
+#om-boot { position: fixed; z-index: 50; }
+#om-boot button { height: 48px; padding: 0 30px; border: 0; border-radius: 17px 13px 18px 12px; background: #f0803c; box-shadow: 0 3px 0 #b85518; color: #2a2523; font: 700 16px ${FONT}; margin-top: 8px; }
 </style>
 <script type="importmap">${JSON.stringify({ imports: { three: `${cdn}build/three.module.js`, 'three/addons/': `${cdn}examples/jsm/` } })}</script>
 </head>
 <body>
-<div id="om-boot"><b>道士下山</b><i></i><span>正在请妖怪们起床…</span></div>
+<div id="om-boot" class="load">${roadPage('正在请妖怪们起床…')}</div>
 <script>
 (function () {
+  var u = (${unit})(innerWidth, innerHeight), st = document.getElementById('om-boot').style;
+  st.setProperty('--u', u + 'px'); st.setProperty('--t', u + 'px');
   function fail(why) {
     var boot = document.getElementById('om-boot');
     if (!boot || boot.dataset.failed) return;
     boot.dataset.failed = 1;
-    boot.querySelector('i').remove();
-    boot.querySelector('span').textContent = why;
+    boot.querySelector('.line').remove();
+    boot.querySelector('.word').textContent = why;
     var b = document.createElement('button');
     b.textContent = '再试一次';
     b.onclick = function () { location.reload(); };
-    boot.append(b);
+    boot.querySelector('.say2').append(b);
   }
   addEventListener('error', function (e) { if (e.target && e.target.tagName === 'SCRIPT') fail('3D 引擎没有下载成功，请检查网络。'); }, true);
   setTimeout(function () { fail('等了很久还没有打开，可能是网络较慢。'); }, 45000);

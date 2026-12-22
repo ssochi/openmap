@@ -8,7 +8,7 @@ const { PI, sin, cos, tan, abs, hypot, min, max, atan2, ceil } = Math;
 export const PLACE = {
   radius: 5, small: 3.5, // m: the circle, and the one for tight spots
   slope: tan((15 * PI) / 180), rough: [0.32, 0.45], // steepest plane, and how far the ground may leave it (m)
-  gap: 5.6, tight: 4.8, level: 0.6, // m between the two, and the largest difference in height
+  gap: 4.4, tight: 3.9, level: 0.6, // m between the two (they are half a metre tall: farther apart the other one is a dot), and the largest difference in height
   reach: 13, cell: 0.7, // m: how far from the contact, and the grid of the search
   bush: 1.6, // m: how high bushes stand in the way of the camera
   hero: [2, 1.5], // the hero stands this far behind the companion and beside it (2.5 m away)
@@ -22,7 +22,8 @@ const boxHit = (b, x, z, r) => {
 /**
  * The best circle around (x, z) -> { x, y, z, radius, axis: [dx, dz], gap, forced }. axis points from the companion to
  * the foe; `toward` ([dx, dz]) is the direction the player already faces them. boxes: solid boxes
- * { x, z, hw, hd, rotation }; soft(x, z): true where a bush would be in the way (avoided, not forbidden).
+ * { x, z, hw, hd, rotation }; soft(x, z, height): true where a bush or leaves would be in the way
+ * (avoided, not forbidden).
  * forced: nothing fits, this is the least bad spot.
  */
 export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = null, reach = PLACE.reach }) {
@@ -77,22 +78,35 @@ export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = nu
   return finishPlace(ground, { x: cx, z: cz, radius, forced }, toward, soft);
 }
 
+const CROWNS = { // [from this height up, radius] of the leaves at scale 1: nothing solid, but a curtain in front of the lens
+  bamboo: [[0, 0.95], [2, 2.4]], pine: [[0, 2.5]], blossom: [[2, 2.6], [2.8, 3.5]], birch: [[3, 2.1]], elder: [[0, 1.4], [2.8, 3]], oak: [[2.2, 1.6], [3.8, 4.8]],
+};
+
 /**
- * Bushes among the instances of a map as circles x, z, radius, ...: walked through, but they hide a fighter. Rows (hedges,
- * tea, crops) lie along their local x axis.
+ * What one walks through but does not see through, among the instances of a map: [x, z, radius, from, to] with heights
+ * above the ground. Rows (hedges, tea, crops) lie along their local x axis.
  */
-export function bushes(instances = []) {
-  const list = [];
+export function covers(instances = []) {
+  const list = [], top = PLACE.bush;
   for (const i of instances) {
-    const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0);
-    if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push(i.x + c * u * s, i.z + n * u * s, 0.45 * s);
-    else if (/^(bush|reed|bamboo|grass\.pampas)/.test(i.name)) list.push(i.x, i.z, 0.7 * s);
+    const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0), crown = i.name.startsWith('tree.') && CROWNS[i.name.slice(5)];
+    if (crown) for (const [from, r] of crown) list.push([i.x, i.z, r * s, from * s, Infinity]);
+    else if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push([i.x + c * u * s, i.z + n * u * s, 0.45 * s + 0.35, 0, top]);
+    else if (/^(bush|reed|grass\.pampas)/.test(i.name)) list.push([i.x, i.z, 0.7 * s + 0.35, 0, top]);
   }
   return list;
 }
 
+/** covers() -> soft(x, z, height above the ground = 0.3): is something in the way there? */
+export function hides(list) {
+  if (!list.length) return null;
+  const S = 4, cells = new Map(), key = (i, j) => i * 4096 + j;
+  for (const c of list) for (let i = Math.floor((c[0] - c[2]) / S); i <= Math.floor((c[0] + c[2]) / S); i++) for (let j = Math.floor((c[1] - c[2]) / S); j <= Math.floor((c[1] + c[2]) / S); j++) { const k = key(i, j); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  return (x, z, h = 0.3) => !!cells.get(key(Math.floor(x / S), Math.floor(z / S)))?.some((c) => h >= c[3] && h < c[4] && (x - c[0]) ** 2 + (z - c[1]) ** 2 < c[2] * c[2]);
+}
+
 /**
- * How well b sees a, 0..1: ground, houses, rocks and bushes hide it, tree trunks in between spoil the picture.
+ * How well b sees a, 0..1: ground, houses, rocks, bushes and leaves hide it, tree trunks in between spoil the picture.
  * ground.trunk() is optional.
  */
 const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
@@ -101,7 +115,7 @@ const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
   if (trunk < 1) open = min(open, 0.35 + 0.4 * trunk);
   if (soft) for (let n = ceil(hypot(bx - ax, bz - az) / 0.35), i = 2; i <= n; i++) { // the first steps are the fighter's own place
     const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-    if (ay + (by - ay) * t < ground.heightAt(x, z) + PLACE.bush && soft(x, z)) return min(open, 0.6 * t);
+    if (soft(x, z, max(0.3, ay + (by - ay) * t - ground.heightAt(x, z)))) return min(open, 0.6 * t);
   }
   return open;
 };
@@ -180,4 +194,17 @@ export function pickView(ground, views, see, soft = null) {
   }
   if (best) best.from = [best.from[0], max(best.from[1], ground.heightAt(best.from[0], best.from[2]) + 0.5), best.from[2]];
   return best;
+}
+
+/**
+ * Those of `people` ({ x, z, r }) who spoil a view { from, at }: they stand between the lens and one of `see` ({ x, z, r }),
+ * or so close before the lens that they fill the picture. spread: tangent of half the width of the picture.
+ */
+export function inTheWay({ from, at }, see, people, spread = 0.7) {
+  const [x, , z] = from, fx = at[0] - x, fz = at[2] - z, fl = hypot(fx, fz) || 1;
+  return people.filter((p) => {
+    const px = p.x - x, pz = p.z - z, ahead = (px * fx + pz * fz) / fl, aside = abs(px * fz - pz * fx) / fl;
+    if (ahead > -p.r && ahead < 3.2 && aside < max(ahead, 0) * spread + p.r + 0.25) return true;
+    return see.some((b) => { const dx = b.x - x, dz = b.z - z, l = hypot(dx, dz) || 1, k = (px * dx + pz * dz) / l; return k > 0 && k < l - b.r && abs(px * dz - pz * dx) / l < b.r + p.r + 0.15; });
+  });
 }
