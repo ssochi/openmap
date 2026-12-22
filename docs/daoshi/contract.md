@@ -56,7 +56,7 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 - `route.js` `Route`：纸鹤带路用的寻路，`next(x, z, ahead)`；`story/guide.js` 让纸鹤飞在前面。`puffs.js`：脚下的尘与草屑。
 - `player.js`：`x y z yaw actor control`，`teleport(x, z, yaw)`，`walkTo(x, z, { run }) -> Promise`，`face(x, z)`，`setHero('mang'|'dong')`。走 4.5、跑 7 m/s；能跳；不能游泳，深水边停住；自动沿 `stepWalk`（explore/physics.js，可传参数表）。
 - `camera.js` `CameraRig`：第三人称跟随，拖动环视，被挡则拉近；`shot({ from: [x,y,z], at: [x,y,z], fov, seconds }) -> Promise`，`track(fn)`（每帧返回 `{ from, at }`），`release(seconds, { yaw })`（那个方向贴着墙、树干或树叶时，转到最近的空处），`shake(k)`。宽画面上，对话时 `shot` 自动把主体抬高，让开下面的字（`words: false` 关掉）。
-- `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed')`；键盘 WASD/方向键/Shift/空格/E/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
+- `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed'|'ride'|'swap')`，`setRide('bike'|'moto'|null, 另一辆|null, 骑着吗)`（车的按钮、换车的小圆、键位提示；骑着又没别的事时动作钮变成铃，还是 `act`），`newRide()`（刚得到，按钮闪）；键盘 WASD/方向键/Shift/空格/E/R/T/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
 - `companion.js`：领头的妖怪跟在脚边；`refresh()` 在队伍变化后调用；`visible`。
 - `wild.js` `Wild`：按 `REGIONS` 布置野怪，保底数量，近处才模拟；性情见 research/mechanics.md 6.10【核对】后的参数。`enabled`，`list`（`{ species, level, actor, state, region, home }`），`spawn({ species, level, x, z, still })`，`remove(w, { seconds })`（之后在别处补）`release(w)`（战后放走，10 秒不理人），`calm(regionId)`（该区更温和）。碰到时调用 `wild.onContact(w, opening)`（由 story 设置）。头顶标记用 `ui.anchor`。
 
@@ -70,8 +70,10 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 
 ## 界面 `ui/`
 
+样子、零件、动效、每一屏怎么摆：`docs/daoshi/ui.md`。
+
 `createUI({ root, isTouch, game })`：
-`loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新；`tone: 'quest'` 的目标在画面外时贴着边，带箭头和距离）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
+`loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`（只管给，什么时候出现、什么时候收起由它自己定）；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`（不给 `prompt` 时，刚说完的那句话留在屏幕上）；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新；`tone: 'quest'` 配 `'!'` 画成纸鹤，在画面外时贴着边，带箭头和距离）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
 `battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，结算可带 `tip`（输了以后的一句建议），`reset()`（回标题时收掉所有层），`battle.speed`（1 或 2）。
 
 菜单后面的活画面 `game.figure`（`ui/figure.js`，和游戏共用一个渲染器，没有渲染器时什么也不做）：

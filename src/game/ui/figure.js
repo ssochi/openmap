@@ -693,7 +693,7 @@ export class Figure {
     const at = (e) => { const b = this.game.app?.getBoundingClientRect?.() ?? { left: 0, top: 0 }; return [e.clientX - b.left, e.clientY - b.top]; };
     addEventListener('pointerdown', (e) => {
       const r = this.rect;
-      if (!this.still || !this.body || !r || this.finger || e.button > 0 || e.target?.closest?.('button,a,input,textarea,select,[role=button],[data-solid],.b,.scroll')) return;
+      if (!this.still || !this.body || !r || this.finger || e.button > 0 || e.target?.closest?.('button,a,input,textarea,select,[role=button],[data-solid],.b,.k-scroll,.scroll')) return;
       const [x, y] = at(e);
       if (x < r.x || y < r.y || x > r.x + r.w || y > r.y + r.h) return;
       this.finger = { id: e.pointerId, x, y, far: 0, since: this.time, last: this.time };

@@ -69,7 +69,7 @@ export const KIT_CSS = `
 .dsu[data-touch="0"] .k-key, .gi .k-key { display: inline-block; }
 /* the quiet line of key hints at the foot of a menu */
 .k-hints { position: absolute; left: calc(var(--sl) + 24u); right: calc(var(--sr) + 24u); bottom: calc(var(--sb) + 10u); display: flex; justify-content: flex-end; gap: 20u; font-size: 14t; color: var(--mist); }
-.k-hints .b, .k-hints span { display: inline-flex; align-items: center; gap: 7u; }
+.k-hints .b, .k-hints > span { display: inline-flex; align-items: center; gap: 7u; }
 .k-hints .b { min-height: 44u; min-width: 44u; justify-content: center; color: var(--ivory); }
 .dsu[data-touch="1"] .k-hints > span { display: none; }
 

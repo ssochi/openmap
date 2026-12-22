@@ -65,6 +65,8 @@ const { badge, brush, face, hero, icon, logo, mark, seal, slip } = await import(
 const { pickable, reorder, toggleSlot } = await import('../src/game/ui/menu.js');
 const { RING, SLIP, Tracer, VARIANT_COUNT, grade, ringAt, strokePath } = await import('../src/game/ui/stroke.js');
 const { TIPS, hills, roadPage, wayAt } = await import('../src/game/ui/road.js');
+const { eased } = await import('../src/game/ui/frame.js');
+const { piece, rich, whose } = await import('../src/game/ui/words.js');
 const { compile, unit } = await import('../src/game/ui/style.js');
 const { act, createYao, legal, startBattle } = await import('../src/game/battle/rules.js');
 const { need } = await import('../src/game/team.js');
@@ -347,6 +349,72 @@ test('speech: letters appear, a tap completes, the next one goes on; calls and c
   await s.run(1);
   assert.equal(s.one('.say'), null);
   assert.ok(!(await s.press('KeyE')).swallowed, 'the game gets its keys back');
+});
+
+test('words that matter: names in mint, places and things in gold, each the first time; nothing is lost', () => {
+  const text = '收音机没坏，是竹林里的叮当雀。收音机给我。', parts = rich(text);
+  assert.equal(parts.map((p) => p.text).join(''), text);
+  assert.deepEqual(parts.filter((p) => p.tone).map((p) => [p.text, p.tone]), [['收音机', 'gold'], ['竹林', 'gold'], ['叮当雀', 'mint']]);
+  assert.deepEqual(piece(parts, 1, 5), [{ text: '音机', tone: 'gold' }, { text: '没坏', tone: '' }]);
+  assert.equal([0, 1, 2, 3, 4, 5].map((i) => piece(parts, i * 4, i * 4 + 4).map((p) => p.text).join('')).join(''), text);
+  assert.equal(whose('师父'), 'chu');
+  assert.equal(whose('路过的人'), null);
+});
+
+test('the frame of gold: on the first answer at once, it follows the keys and is gone with the question', async () => {
+  const s = setup(), w = s.watch(s.ui.choose({ prompt: '去吗？', options: [{ label: '去' }, { label: '不去' }] }));
+  await s.run(0.3);
+  const frame = s.one('.k-frame'), here = () => s.all('.b').filter((b) => b.classList.contains('here')).map((b) => b.textContent);
+  assert.equal(frame.dataset.on, '1');
+  assert.equal(here().length, 1);
+  assert.match(here()[0], /^去/);
+  s.label('不去').fire('pointerdown', { pointerType: 'touch' });
+  await s.run(0.05);
+  assert.match(here()[0], /不去/);
+  await s.press('Enter');
+  await s.run(0.2);
+  assert.equal(w.value, 1);
+  assert.equal(frame.dataset.on, '');
+  assert.ok(eased(0) < 1e-6 && eased(1) === 1 && Math.max(...[0.6, 0.7, 0.8].map(eased)) > 1.02);
+});
+
+test('while walking almost nothing is on the screen; standing still or a tap brings it back', async () => {
+  const s = setup(), low = (c) => s.one(c).classList.contains('low');
+  s.game.player = { speed: 4, x: 0, z: 0 };
+  for (const y of s.game.state.party) y.hp = y.maxHp;
+  s.ui.hud({ visible: true, objective: '沿石阶下山', paper: 5, party: s.game.state.party });
+  await s.run(1);
+  assert.ok(!low('.goal') && !low('.dots') && !low('.purse'), 'what is new is shown');
+  await s.run(8);
+  assert.ok(low('.goal') && low('.dots') && low('.purse'), 'then it goes');
+  s.one('.goal').click();
+  await s.run(0.2);
+  assert.ok(!low('.goal') && !low('.dots'));
+  await s.run(7);
+  assert.ok(low('.goal'));
+  s.game.player.speed = 0;
+  await s.run(3);
+  assert.ok(!low('.goal') && !low('.purse'), 'standing still');
+  s.game.player.speed = 4;
+  await s.run(2);
+  assert.ok(low('.goal'));
+  s.game.state.party[1].hp = 3;
+  s.ui.hud({ party: s.game.state.party });
+  await s.run(9);
+  assert.ok(!low('.dots') && s.all('.hurt').length === 1, 'who is not well stays in sight');
+});
+
+test('a question without words of its own keeps the line before it on the screen', async () => {
+  const s = setup();
+  s.watch(s.ui.say({ name: '丁小鹤', text: '来一场？' }));
+  await s.run(1);
+  await s.press('KeyE');
+  const w = s.watch(s.ui.choose({ options: [{ label: '来吧' }, { label: '等等' }] }));
+  await s.run(0.6);
+  assert.ok(!w.done && /来一场/.test(s.one('.say').textContent) && s.one('.opts'));
+  await s.press('Digit1');
+  await s.run(0.5);
+  assert.ok(w.done && !s.one('.say'));
 });
 
 test('questions without a possible answer do not hang', async () => {

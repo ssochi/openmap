@@ -84,10 +84,14 @@ export class Layers {
     addEventListener('keydown', this.onKey, true);
     addEventListener('keyup', (e) => { if (this.stack.length && e.code === 'Space') e.preventDefault(); }, true); // no second click on a focused button
     addEventListener('pointerdown', () => { root.dataset.keys = '0'; }, true);
+    let x = -1, y = -1; // a mouse that lies still chooses nothing when something opens under it
     const over = (e) => {
+      if (e.type === 'pointerover' && e.clientX === x && e.clientY === y) return;
+      x = e.clientX; y = e.clientY;
       const { top } = this, b = top?.framed && e.target?.closest?.('.b');
       if (b && top.el.contains(b) && (e.type === 'pointerdown' || e.pointerType === 'mouse')) this.focus(b, e.type === 'pointerdown');
     };
+    addEventListener('pointermove', (e) => { x = e.clientX; y = e.clientY; }, true);
     root.addEventListener('pointerover', over);
     root.addEventListener('pointerdown', over);
   }

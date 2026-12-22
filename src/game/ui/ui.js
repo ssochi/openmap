@@ -5,7 +5,7 @@
 //   title.js   loading, title                     menu.js   party, handbook, talismans, settings, picker
 //   battle.js  battle screen and result           trace.js  drawing a talisman (stroke.js: its geometry)
 // Every promise is answered by a tap, a key or a clock; the clock runs on game time (update).
-import { loadFonts } from './art.js';
+import { loadFonts, loadPortraits } from './art.js';
 import { BattleUI } from './battle.js';
 import { Clock, Layers, clamp, h } from './dom.js';
 import { Frame } from './frame.js';
@@ -24,6 +24,7 @@ const VOLUME = 0.8;
 export function createUI({ root: host, isTouch = false, game }) {
   installStyle([OLD_CSS, HUD_CSS, TALK_CSS, ROAD_CSS]); // every screen brings its own sheet
   loadFonts();
+  loadPortraits();
   game.figure ??= createFigure(game); // the living picture behind menus; does nothing where there is no renderer
   const root = h('div.dsu', { 'data-touch': isTouch ? '1' : '0', 'data-keys': '0' });
   host.append(root);
@@ -44,6 +45,8 @@ export function createUI({ root: host, isTouch = false, game }) {
     resize() {
       ctx.width = Math.max(1, host.clientWidth || innerWidth);
       ctx.height = Math.max(1, host.clientHeight || innerHeight);
+      ctx.calm = ctx.setting('calm') === true || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      root.classList.toggle('calm', ctx.calm);
       const u = unit(ctx.width, ctx.height), text = clamp(Number(ctx.setting('text')) || 1, 0.8, 1.4);
       for (const e of [root, document.documentElement]) { e?.style.setProperty('--u', `${u.toFixed(3)}px`); e?.style.setProperty('--t', `${(u * text).toFixed(3)}px`); } // the page, too: the touch controls measure with it
     },
