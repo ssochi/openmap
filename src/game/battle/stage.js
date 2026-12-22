@@ -13,7 +13,7 @@ import { PropGrid } from '../../explore/collision.js';
 import { addToTeam, gainXp } from '../team.js';
 import { rng } from '../../modeler/math.js';
 import { act, legal, startBattle } from './rules.js';
-import { finishPlace, findPlace, frame, pickView, stations } from './place.js';
+import { bushes, finishPlace, findPlace, frame, pickView, stations } from './place.js';
 import { BattleFx, CAST, LAND, PICTURE, TALISMAN, TINT, aura, drawInAir, pressGrass, ribbon, statusTick } from './fx.js';
 
 const { PI, sin, cos, min, max, hypot, atan2 } = Math, RAD = PI / 180;
@@ -53,9 +53,7 @@ export class BattleStage {
     this.r = rng('stage');
     this.reset();
     // Bushes are not solid for a walker, but they hide a fighter.
-    const bushes = [];
-    for (const i of game.map?.scatterer?.instances ?? []) if (/^(bush|reed|bamboo|crop|town\.tealeaf)/.test(i.name)) bushes.push(i.x, i.z, 0.7 * (i.scale ?? 1));
-    const grid = bushes.length ? new PropGrid(bushes, game.map.size) : null, p = { x: 0, z: 0 };
+    const list = bushes(game.map?.scatterer?.instances), grid = list.length ? new PropGrid(list, game.map.size) : null, p = { x: 0, z: 0 };
     this.soft = grid && ((x, z) => grid.resolve(x, z, p));
     this.track = (dt) => this.camera(dt);
     const hurry = (e) => { if (this.playing && this.since > 0.12 && !e.target?.closest?.('button')) this.rush = RUSH; };
@@ -134,23 +132,24 @@ export class BattleStage {
   compose(kind) {
     const { me, foe, hero, axis, side } = this, aspect = this.game.camera.aspect || 1.6, tall = aspect < 1;
     const yaw = atan2(axis[0], axis[1]), pts = [], fov = tall ? 27 : 29, tanV = Math.tan(((tall ? fov + 12 : fov) / 2) * RAD);
-    const add = (b, low = 0, high = 1, pad = 0) => { if (b) { pts.push([b.home.x, b.y + b.h * low, b.home.z], [b.home.x, b.y + b.h * high + pad, b.home.z]); if (pad) for (const s of [-1, 1]) pts.push([b.home.x + axis[1] * b.r * s, b.y + b.h * 0.5, b.home.z - axis[0] * b.r * s]); } };
+    const floor = (b) => this.game.ground.heightAt(b.home.x, b.home.z); // where they will stand: they may still be on the way
+    const add = (b, low = 0, high = 1, pad = 0) => { if (b) { const y = floor(b); pts.push([b.home.x, y + b.h * low, b.home.z], [b.home.x, y + b.h * high + pad, b.home.z]); if (pad) for (const s of [-1, 1]) pts.push([b.home.x + axis[1] * b.r * s, y + b.h * 0.5, b.home.z - axis[0] * b.r * s]); } };
     // Turn away from the axis (the hero stands on the other side), pitch, rectangle: [left, right, bottom, top].
-    let turns = tall ? [13, -13, 24, 5, -28] : [22, 30, 13, -15, 40, -30], pitches = tall ? [21, 29, 38] : [12, 19, 30], rect = tall ? [-0.66, 0.66, -0.02, 0.62] : [-0.5, 0.52, -0.3, 0.56], face = 0;
+    let turns = tall ? [10, -10, 18, 4, -24] : [22, 30, 13, -15, 40, -30], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.2, 0.66] : [-0.54, 0.54, -0.34, 0.6], face = 0;
     const see = [];
     if (kind === 'fight') { add(me, 0, 1, 0.12); add(foe, 0, 1, 0.12); } else if (kind === 'wide') { add(me, 0, 1, 0.1); add(foe, 0, 1, 0.1); add(hero, 0.45, 1, 0.05); rect = tall ? [-0.86, 0.86, -0.05, 0.66] : [-0.72, 0.5, -0.24, 0.62]; } else if (kind === 'win') {
       add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, -0.1, 0.62] : [-0.4, 0.4, -0.3, 0.62];
     } else {
-      const b = kind === 'me' ? me : kind === 'hero' ? hero : foe, s = kind === 'pact' ? 0.3 + b.h * 0.3 : 0.3;
-      pts.push([b.home.x, b.y - 0.05, b.home.z], [b.home.x, b.y + b.h + s, b.home.z], [b.home.x + axis[1] * (b.r + s), b.y + 0.3, b.home.z - axis[0] * (b.r + s)], [b.home.x - axis[1] * (b.r + s), b.y + 0.3, b.home.z + axis[0] * (b.r + s)]);
+      const b = kind === 'me' ? me : kind === 'hero' ? hero : foe, s = kind === 'pact' ? 0.3 + b.h * 0.3 : 0.3, y = floor(b);
+      pts.push([b.home.x, y - 0.05, b.home.z], [b.home.x, y + b.h + s, b.home.z], [b.home.x + axis[1] * (b.r + s), y + 0.3, b.home.z - axis[0] * (b.r + s)], [b.home.x - axis[1] * (b.r + s), y + 0.3, b.home.z + axis[0] * (b.r + s)]);
       if (kind === 'me' || kind === 'hero') { face = PI; turns = [-38, 38, -60, 60, -20]; } else turns = kind === 'pact' ? [34, 48, -34, 20, -52] : [22, 36, -22, 8, -40];
       pitches = [9, 16, 28]; rect = tall ? [-0.6, 0.6, 0, 0.6] : [-0.4, 0.4, -0.3, 0.55];
     }
-    for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, b.y + b.h * 0.8, b.home.z]);
+    for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
     const views = [];
     for (const p of pitches) for (const t of turns) views.push(frame(pts, { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 }));
-    const v = pickView(this.game.ground, views, see);
-    return { from: v.from, at: v.at, fov };
+    const v = pickView(this.game.ground, views, see, this.soft);
+    return { from: v.from, at: v.at, fov, clear: v.clear };
   }
 
   /** The camera goes to a view within `seconds` (stage time); `again` keeps the goal fresh after somebody moved. */
@@ -305,7 +304,7 @@ export class BattleStage {
     // Ground: what the story gives, else the best circle around the contact.
     const toward = face ? [face.x - hero.x, face.z - hero.z] : [sin(player.actor.yaw), cos(player.actor.yaw)];
     const from = face ? { x: (face.x + hero.x) / 2, z: (face.z + hero.z) / 2 } : { x: hero.x, z: hero.z };
-    const place = this.at = spec.place ? finishPlace(ground, { radius: 5, ...spec.place }, toward) : findPlace(ground, { ...from, toward, boxes: COLLIDERS, soft: this.soft });
+    const place = this.at = spec.place ? finishPlace(ground, { radius: 5, ...spec.place }, toward, this.soft) : findPlace(ground, { ...from, toward, boxes: COLLIDERS, soft: this.soft });
     const s = this.spots = stations(ground, place);
     this.axis = place.axis; this.side = s.side; this.middle = place;
     fx.floor = min(ground.heightAt(s.me.x, s.me.z), ground.heightAt(s.foe.x, s.foe.z), place.y);
@@ -465,10 +464,13 @@ export class BattleStage {
     else if (e.type === 'heal') { this.sfx('heal', b); fx.stars({ x: b.x, y: b.y + b.h * 0.5, z: b.z }, 6, ['#c8ff9a', '#ffffff'], b.h * 0.5); } else if (e.type === 'guard') { this.sfx('guard', b); if (!this.bubble) TALISMAN.hu(fx, b); }
   }
 
+  /** Effects close to the lens would fill the picture: smaller there. */
+  size(b) { const p = this.game.camera.position; return min(1, max(0.45, hypot(p.x - b.x, p.y - b.y, p.z - b.z) / 8)); }
+
   /** A blow arrives: flash, hit stop, knock back, the numbers of `parts`. k: weight of the move. */
   land(to, element, parts, k) {
     const hit = parts.find((p) => p.type === 'damage'), { fx, axis } = this, sign = to === this.foe ? 1 : -1;
-    LAND[element ?? 'none'](fx, to, k * (hit?.effect > 1 ? 1.2 : hit?.effect < 1 ? 0.8 : 1) * (to === this.me ? 0.7 : 1)); // ours is close to the camera
+    LAND[element ?? 'none'](fx, to, k * (hit?.effect > 1 ? 1.2 : hit?.effect < 1 ? 0.8 : 1) * this.size(to));
     if (hit) {
       const heavy = hit.amount > hit.maxHp * 0.3 || hit.effect > 1 || k > 1.2, push = (heavy ? 0.55 : 0.28) * (hit.guarded ? 0.3 : 1), h = to.home;
       to.actor.flash = 1;

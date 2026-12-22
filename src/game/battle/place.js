@@ -10,6 +10,7 @@ export const PLACE = {
   slope: tan((15 * PI) / 180), rough: [0.32, 0.45], // steepest plane, and how far the ground may leave it (m)
   gap: 5.6, tight: 4.8, level: 0.6, // m between the two, and the largest difference in height
   reach: 13, cell: 0.7, // m: how far from the contact, and the grid of the search
+  bush: 1.6, // m: how high bushes stand in the way of the camera
   hero: [2, 1.5], // the hero stands this far behind the companion and beside it (2.5 m away)
 };
 
@@ -73,11 +74,40 @@ export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = nu
   };
   if (!search(PLACE.radius, PLACE.rough[0]) && !search(PLACE.small, PLACE.rough[1])) { forced = true; search(PLACE.small, 9, true); }
   const cx = x + best[0] * S, cz = z + best[1] * S;
-  return finishPlace(ground, { x: cx, z: cz, radius, forced }, toward);
+  return finishPlace(ground, { x: cx, z: cz, radius, forced }, toward, soft);
 }
 
+/**
+ * Bushes among the instances of a map as circles x, z, radius, ...: walked through, but they hide a fighter. Rows (hedges,
+ * tea, crops) lie along their local x axis.
+ */
+export function bushes(instances = []) {
+  const list = [];
+  for (const i of instances) {
+    const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0);
+    if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push(i.x + c * u * s, i.z + n * u * s, 0.45 * s);
+    else if (/^(bush|reed|bamboo|grass\.pampas)/.test(i.name)) list.push(i.x, i.z, 0.7 * s);
+  }
+  return list;
+}
+
+/**
+ * How well b sees a, 0..1: ground, houses, rocks and bushes hide it, tree trunks in between spoil the picture.
+ * ground.trunk() is optional.
+ */
+const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
+  let open = ground.sight ? ground.sight(ax, ay, az, bx, by, bz) : 1;
+  const trunk = ground.trunk ? ground.trunk(ax, az, bx, bz) : 1;
+  if (trunk < 1) open = min(open, 0.35 + 0.4 * trunk);
+  if (soft) for (let n = ceil(hypot(bx - ax, bz - az) / 0.35), i = 2; i <= n; i++) { // the first steps are the fighter's own place
+    const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
+    if (ay + (by - ay) * t < ground.heightAt(x, z) + PLACE.bush && soft(x, z)) return min(open, 0.6 * t);
+  }
+  return open;
+};
+
 /** Adds height, gap and the duel axis to { x, z, radius, axis? }: level ends first, then the direction they already face. */
-export function finishPlace(ground, place, toward = [0, 1]) {
+export function finishPlace(ground, place, toward = [0, 1], soft = null) {
   const gap = place.radius >= PLACE.radius ? PLACE.gap : PLACE.tight, r = gap / 2, y = ground.heightAt(place.x, place.z);
   let axis = place.axis;
   if (!axis) {
@@ -88,8 +118,9 @@ export function finishPlace(ground, place, toward = [0, 1]) {
       const me = ground.heightAt(place.x - dx, place.z - dz), foe = ground.heightAt(place.x + dx, place.z + dz), drop = abs(me - foe);
       const turn = min(i, 36 - i) / 36; // 0 .. 0.5
       // Room for the camera behind the companion: a tree or a wall there costs more than turning around.
-      const seen = ground.sight ? ground.sight(place.x, y + 1.2, place.z, place.x - dx * 2.6, y + 2.4, place.z - dz * 2.6) : 1;
-      const cost = drop * 1.4 + (drop > PLACE.level ? 20 + drop * 10 : 0) + turn * 1.6 + (1 - seen) * 3;
+      let seen = 0;
+      for (const s of [-0.9, 0, 0.9]) seen += clearness(ground, soft, place.x, y + 1.2, place.z, place.x - dx * 2.6 + dz * s, y + 2.4, place.z - dz * 2.6 - dx * s) / 3;
+      const cost = drop * 1.4 + (drop > PLACE.level ? 20 + drop * 10 : 0) + turn * 1.6 + (1 - seen) * 6;
       if (cost < least - 1e-9) { least = cost; axis = [sin(a), cos(a)]; }
     }
   }
@@ -137,12 +168,12 @@ export function frame(points, { yaw, pitch, tanV, aspect, rect = [-0.7, 0.7, -0.
  * Tries views in order: { from, at } with nothing between the camera and any of `see` ([x, y, z]), half a metre above the
  * ground. Returns the first good one, else the best of them; `clear` is 0..1.
  */
-export function pickView(ground, views, see) {
+export function pickView(ground, views, see, soft = null) {
   let best = null;
   for (const v of views) {
     const [x, y, z] = v.from, floor = ground.heightAt(x, z), water = ground.waterAt(x, z);
     let clear = 1;
-    if (ground.sight) for (const p of see) clear = min(clear, ground.sight(p[0], p[1], p[2], x, y, z));
+    for (const p of see) clear = min(clear, clearness(ground, soft, p[0], p[1], p[2], x, y, z));
     if (y < max(floor, water) + 0.45) clear = min(clear, 0.5);
     if (!best || clear > best.clear + 0.02) best = { ...v, clear };
     if (clear > 0.985) break;

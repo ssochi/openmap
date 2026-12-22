@@ -54,6 +54,7 @@ varying vec4 vUv;     // quad, age 0..1, random
 varying vec4 vTone;
 varying vec3 vWorld;
 varying float vAdd;
+varying float vFoot;
 flat varying int vKind;
 void main() {
   float age = uClock - aPos.w, k = age / aVel.w, rnd = aLook.w, d = aMove.y;
@@ -79,7 +80,7 @@ void main() {
     float speed = length(vv);
     if (vKind == 2 || vKind == 5 || (vKind == 4 && aMove.z == 0.0)) { along = speed > 0.05 ? vv / speed : along; sy = 1.0 + speed * (vKind == 2 ? 0.16 : 0.07); sx = vKind == 2 ? 0.34 : 0.62; }
     else if (vKind == 8) { along = normalize(vec2(sin(rnd * 40.0 + age * 5.0) * 0.25, 1.0) + vv * 0.05); sy = 1.35; }
-    else if (vKind == 9 || vKind == 10 || vKind == 11 || vKind == 7) { along = vKind == 10 ? vec2(sin(age * 5.0 + rnd * 6.0) * 0.25, 1.0) : along; along = normalize(along); }
+    else if (vKind == 6 || vKind == 9 || vKind == 10 || vKind == 11 || vKind == 7) { along = vKind == 10 ? vec2(sin(age * 5.0 + rnd * 6.0) * 0.25, 1.0) : along; along = normalize(along); }
     else along = vec2(sin(turn), cos(turn));
     if (vKind == 1 || vKind == 12 || vKind == 15) sx = 0.35 + 0.65 * abs(cos(age * (4.0 + rnd * 5.0) + rnd * 6.0)); // flutters
     p += eye / max(dist, 1e-3) * min(size * 0.35, dist * 0.4);
@@ -87,6 +88,8 @@ void main() {
     mv.xy += (vec2(along.y, -along.x) * q.x * sx + along * q.y * sy) * size;
   }
   vUv = vec4(q, k, rnd);
+  vFoot = 1.0;
+  if (vKind == 6 || vKind == 11) vFoot = (p.y + (transpose(mat3(viewMatrix)) * vec3(q * size, 0.0)).y - aMove.z) / (0.4 * size); // rings and glows fade towards the ground, whose height is in aMove.z
   vTone = aTone;
   vAdd = GLOW(aTone.w);
   vWorld = p;
@@ -104,6 +107,7 @@ varying vec4 vUv;
 varying vec4 vTone;
 varying vec3 vWorld;
 varying float vAdd;
+varying float vFoot;
 flat varying int vKind;
 void main() {
   vec2 p = vUv.xy;
@@ -148,7 +152,7 @@ void main() {
   } else if (vKind == 6 || vKind == 14) { // ring in the air, shock on the ground: a dry brush circle
     float ang = atan(p.y, p.x), n = scNoise(vec2(ang * 2.2 + rnd * 20.0, r * 9.0)), w = mix(0.2, 0.015, k);
     a = smoothstep(0.0, 0.05, w * (0.55 + 0.75 * n) - abs(r - 0.84 + w * 0.5));
-    if (vKind == 6) a *= smoothstep(0.18, 0.34, scNoise(vec2(ang * 1.1 + rnd * 40.0, 3.0)) + 0.12);
+    if (vKind == 6) a *= smoothstep(0.18, 0.34, scNoise(vec2(ang * 1.1 + rnd * 40.0, 3.0)) + 0.12) * smoothstep(0.0, 1.0, vFoot);
     a *= 1.0 - k * k;
   } else if (vKind == 7) { // star
     float s = sqrt(abs(p.x)) + sqrt(abs(p.y));
@@ -175,6 +179,7 @@ void main() {
   } else if (vKind == 11) { // glow
     float g = max(0.0, 1.0 - r);
     a = g * g * (1.0 - k) * smoothstep(0.0, 0.1, k);
+    a *= smoothstep(0.0, 1.0, vFoot);
   } else if (vKind == 12) { // scrap of paper
     vec2 q = abs(p + vec2(0.0, 0.1 * sin(p.x * 9.0 + rnd * 20.0)));
     a = smoothstep(0.0, 0.05, 0.6 - max(q.x, q.y * 1.2)) * out1;
@@ -579,8 +584,8 @@ export class BattleFx {
     this.burst('puff', p, 8 * amount, { speed: [0.8, 2.2 * Math.sqrt(amount)], up: 0.35, flat: 0.2, spread: 0.2, colors: [color, '#efe2c4'], size: [0.07, 0.13], grow: 2.3, life: [0.4, 0.8], drag: 3, spin: 0.6 });
   }
   shock(p, size = 1, color = '#fff6dc', life = 0.4, glow = 0.7) { this.speck('shock', p.x, p.y, p.z, 0, 0, 0, { life, size: size * 0.2, end: size, color, glow, floor: -1e3 }); }
-  ring(p, size = 0.8, color = '#ffffff', life = 0.35, glow = 0.8) { this.speck('ring', p.x, p.y, p.z, 0, 0, 0, { life, size: size * 0.25, end: size, color, glow, floor: -1e3 }); }
-  glow(p, size, color, life = 0.4, glow = 1) { this.speck('glow', p.x, p.y, p.z, 0, 0, 0, { life, size, end: size * 1.15, color, glow, floor: -1e3 }); }
+  ring(p, size = 0.8, color = '#ffffff', life = 0.35, glow = 0.8) { this.speck('ring', p.x, p.y, p.z, 0, 0, 0, { life, size: size * 0.25, end: size, color, glow, spin: this.ground.heightAt(p.x, p.z), floor: -1e3 }); }
+  glow(p, size, color, life = 0.4, glow = 1) { this.speck('glow', p.x, p.y, p.z, 0, 0, 0, { life, size, end: size * 1.15, color, glow, spin: this.ground.heightAt(p.x, p.z), floor: -1e3 }); }
   stars(p, count, colors = ['#fff2b0', '#ffd86a'], spread = 0.4) { this.burst('star', p, count, { speed: [0.3, 1.1], up: 0.5, spread, colors, glow: 0.8, size: [0.06, 0.15], grow: 0.5, life: [0.45, 0.9], drag: 2, floor: -1e3 }); }
 
   /** Where a blow lands: a star of brush strokes, a ring, a few specks. k: 0.6 light .. 1.6 heavy. */

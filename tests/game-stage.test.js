@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import test from 'node:test';
 import { Scene } from 'three';
-import { PLACE, findPlace, finishPlace, frame, pickView, stations } from '../src/game/battle/place.js';
+import { PLACE, bushes, findPlace, finishPlace, frame, pickView, stations } from '../src/game/battle/place.js';
 import { BattleFx, CAST, ELEMENT_IDS, LAND, TALISMAN, aura, drawInAir, ribbon, statusTick } from '../src/game/battle/fx.js';
 
 const { sin, cos, hypot, abs, tan, PI } = Math;
@@ -98,6 +98,17 @@ test('pickView: takes the next view when a tree is in the way, never goes under 
   assert.equal(pickView(g, [a, b], see).from[0], 6);
   assert.equal(pickView(g, [b, a], see).clear, 1);
   assert.ok(pickView(makeGround({ height: () => 3 }), [a], see).from[1] >= 3.5);
+});
+
+test('bushes: rows are longer than wide; no view through a hedge, no bush inside the circle when there is room', () => {
+  const list = bushes([{ name: 'bush.hedge', x: 0, z: 0, rotation: PI / 2, scale: 1.3 }, { name: 'tree.oak', x: 5, z: 5 }, { name: 'bush.thorn', x: 3, z: 0 }]);
+  assert.equal(list.length, 12);
+  assert.ok(abs(list[0]) < 1e-9 && abs(abs(list[1]) - 1.04) < 1e-9);
+  const g = makeGround(), soft = (x, z) => abs(z + 4) < 0.6 && abs(x) < 4, see = [[0, 0.6, 0]];
+  const through = { from: [0, 1.4, -7], at: [0, 1, 0] }, over = { from: [0, 6, -7], at: [0, 1, 0] };
+  assert.equal(pickView(g, [through, over], see, soft).from[1], 6);
+  const p = findPlace(g, { x: 0, z: 0, soft });
+  assert.ok(Math.max(0, abs(p.z + 4) - 0.6) ** 2 + Math.max(0, abs(p.x) - 4) ** 2 > (p.radius - PLACE.cell) ** 2);
 });
 
 // -------------------------------------------------------------------------------------------- effects
