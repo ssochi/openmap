@@ -6,7 +6,7 @@
 //   map.scatter('tree.oak', { density: 0.004, cluster: { scale: 60 } });
 //   map.grass({ density: 16 });
 //   const world = map.build(scene);   // -> three.js objects; world.update(camera, dt) every frame
-import { Box3, Group, Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { Environment } from '../render/environment.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { isMobileTier } from '../render/tier.js';
@@ -21,10 +21,11 @@ import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeom
 import { spline } from '../modeler/curves.js';
 import { GRASS_DEFAULTS, Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
-import { assetParts } from '../assets/index.js';
+import { SiteFacts, createBloomTexture, createSwardTexture, crownRadius, growSward } from './ecology.js';
 import { createBackdrop } from './Backdrop.js';
 import { createLightShafts } from './LightShafts.js';
 import * as features from './features.js';
+import { dress } from './dress.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
 // once: three recomposes the matrix of every object with matrixAutoUpdate on every frame.
@@ -300,6 +301,12 @@ export class WorldMap {
   rocks(opts) { return features.rocks(this, opts); }
 
   /**
+   * Dress the whole map in one call, plants in the communities the terrain asks for (dress.js); call it last:
+   *   dress({ biome: 'auto' | 'meadow' | 'forest' | 'alpine' | 'shore', density: 1, seed, area, keep: [areas], trees })
+   */
+  dress(opts) { return dress(this, opts); }
+
+  /**
    * Add something that lives on top of the finished world (animals, smoke, sound ...). `build(ctx)` runs at the end of
    * map.build() with { map, terrain, env, group, mobile, groundAt(x, z), waterAt(x, z) } and returns null or a layer:
    *   { name, object, update(camera, dt, view), start(), setDetail(0.6..1), dispose() }     (all optional)
@@ -383,6 +390,15 @@ export class WorldMap {
     return this;
   }
 
+  /**
+   * The sward as the map stands now (ecology.js growSward: height, tone, bare earth, litter, flower drifts), from
+   * the terrain, the water, the paths and everything placed so far. null with grass({ patches: false }).
+   */
+  sward() {
+    if (this.grassOptions.patches === false) return null;
+    return growSward(new SiteFacts(this), this.grassOptions.patches || {}, this.terrain.seed);
+  }
+
   // ------------------------------------------------------------------- build
 
   /** Summary of the map for logs and sanity checks. */
@@ -444,18 +460,17 @@ export class WorldMap {
     if (env) this.scatterer.attachShadow(env.sun.shadow);
 
     // Tree cover darkens the ground (and the grass blades) below the crowns.
-    const crown = new Map();
-    const footprint = (inst) => {
-      if (!inst.name.startsWith('tree.') || inst.name === 'tree.dead') return 0;
-      if (!crown.has(inst.name)) {
-        const box = new Box3();
-        for (const part of assetParts(inst.name, { seed: 1 })) box.union(part.geometry.boundingBox);
-        crown.set(inst.name, Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.42);
-      }
-      return crown.get(inst.name) * inst.scale;
-    };
+    const footprint = (inst) => crownRadius(inst.name) * inst.scale;
     ground.uCanopy.value = createCanopyTexture(terrain, this.scatterer.instances, footprint, Math.min(1024, Math.max(256, Math.round(terrain.size / 2))));
     ground.uCanopyParams.value.set(1 / terrain.size, this.forestShade ?? 1);
+
+    // The living cover of the open ground: patches of height, tone and flowers that terrain and blades share.
+    const sward = this.sward();
+    if (sward) {
+      ground.uSward.value = createSwardTexture(sward);
+      ground.uBloom.value = createBloomTexture(sward, this.scatterer.instances);
+      ground.uSwardParams.value.set((sward.res - 1) / (terrain.size * sward.res), 0.5);
+    }
 
     const sea = this.waters.find((w) => w.kind === 'sea');
     // Without a horizon of its own a map still gets rolling ground beyond its border (horizon(false): nothing).
@@ -480,6 +495,7 @@ export class WorldMap {
       grass = new Grass(terrain, this.grassOptions, {
         groundUniforms: ground,
         isWet: (x, z) => this.waterLevelAt(x, z) > -Infinity,
+        cover: sward ? sward.cover : null,
       });
       group.add(grass.object);
     }

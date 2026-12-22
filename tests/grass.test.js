@@ -356,8 +356,10 @@ test('integer keys, static tile matrices, shared blade template', () => {
   assert.ok(tiles.every((t) => t.mesh.matrixAutoUpdate === false));
   const pos = new Set(tiles.map((t) => t.mesh.geometry.attributes.position));
   const idx = new Set(tiles.map((t) => t.mesh.geometry.index));
-  assert.equal(pos.size, 1);
-  assert.equal(idx.size, 1);
+  // One template per geometry level (3, 2 and 1 quads per blade), shared by every tile of the level.
+  assert.equal(pos.size, new Set(tiles.map((t) => t.segs)).size);
+  assert.equal(idx.size, pos.size);
+  assert.ok(pos.size <= 3 && tiles.length > pos.size);
 });
 
 test('tiles that leave the view are cached and come back without a rebuild', () => {
@@ -455,7 +457,7 @@ test('detail scale shrinks the grass radius of both layers', () => {
 
 test('per-layer segment LOD: fewer quads per blade in far tiles', () => {
   const map = fixture();
-  const grass = newGrass(map, { segments: 3, segmentsFar: 2, segmentsFarFrom: 8, detail: { density: 14, width: 0.034, height: 1.05, distance: 20, tile: 13, segments: 4, segmentsFar: 3, segmentsFarFrom: 5 } });
+  const grass = newGrass(map, { segments: 3, segmentsFar: 2, segmentsFarFrom: 8, segmentsEnd: null, detail: { density: 14, width: 0.034, height: 1.05, distance: 20, tile: 13, segments: 4, segmentsFar: 3, segmentsFarFrom: 5 } });
   const cam = cameraAt(map, 12, 6);
   grass.update(cam, Infinity);
   grass.update(cam, Infinity);
@@ -464,12 +466,30 @@ test('per-layer segment LOD: fewer quads per blade in far tiles', () => {
   const far = [...grass.tiles.values()].filter((t) => verts(t) === 5);
   assert.ok(near.length >= 1 && far.length > near.length, `${near.length} near, ${far.length} far`);
   assert.ok([...grass.near.tiles.values()].some((t) => verts(t) === 7));
-  // defaults keep one template
-  const plain = newGrass(map);
+  // One level each when the options say so.
+  const plain = newGrass(map, { segmentsFar: null, segmentsEnd: null });
   plain.update(cam, Infinity);
   plain.update(cam, Infinity);
   assert.ok([...plain.tiles.values()].every((t) => verts(t) === 7));
   assert.ok([...plain.near.tiles.values()].every((t) => verts(t) === 11));
+});
+
+test('the desktop defaults draw the same blades with far fewer triangles', () => {
+  const map = new WorldMap({ size: 320, seed: 3 });
+  map.terrain.fill(4);
+  const cam = cameraAt(map, 0, 0);
+  const count = (o) => {
+    const g = new Grass(map.terrain, o, hooksFor(map, { worker: null }));
+    g.update(cam, Infinity);
+    g.update(cam, Infinity);
+    const out = { blades: g.bladeCount(), triangles: g.triangleCount() };
+    g.dispose();
+    return out;
+  };
+  const { detail } = GRASS_DEFAULTS;
+  const before = count({ segmentsFar: null, segmentsEnd: null, detail: { ...detail, segmentsFar: null } }), after = count({});
+  assert.equal(after.blades, before.blades);
+  assert.ok(after.triangles < before.triangles * 0.6, `${after.triangles} of ${before.triangles}`);
 });
 
 test('dispose frees every tile', () => {
@@ -524,5 +544,9 @@ test('the blade program: colour and light in the vertex stage, one shadow lookup
   assert.doesNotMatch(shader.fragmentShader, /omGrassColor/);
   assert.equal(main.split('omGrade(').length - 1, 1); // graded once: the shared fog block, which grades too, is compiled out
   assert.ok(shader.uniforms.uGroundFields && shader.uniforms.uGrassLook);
+  // The sward: read once per vertex, before the colour functions that use it.
+  assert.equal(vs.split('omReadSward(iPos.xz);').length - 1, 1);
+  assert.ok(vs.indexOf('omReadSward(iPos.xz);') < vs.indexOf('omGrassColorFields(iPos.xz'));
+  for (const u of ['uSward', 'uBloom', 'uSwardParams', 'uGrassStraw', 'uGrassLush', 'uLitter']) assert.ok(shader.uniforms[u], u);
   g.dispose();
 });

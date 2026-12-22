@@ -27,17 +27,28 @@ export const DEFAULT_PALETTE = {
   rockB: '#68635a', // rock dark / strata
   snow: '#f3f7fb',
   forestFloor: '#6f937e', // multiplier for the ground under trees (white = no forest floor shade)
+  straw: null, // ripe tall grass (default: from grassDry)
+  lush: null, // grass in damp hollows and along water (default: from grassB)
+  litter: '#8f6a42', // fallen leaves under trees
 };
 
 /** Uniforms shared by the terrain, the grass blades and anything that must match the ground. */
 export function createGroundUniforms(palette = {}) {
   const p = { ...DEFAULT_PALETTE, ...palette };
+  const straw = p.straw ? new Color(p.straw) : new Color(p.grassDry).lerp(new Color('#e0bd6c'), 0.62);
+  const lush = p.lush ? new Color(p.lush) : new Color(p.grassB).multiply(new Color('#b4dcc4'));
   return {
     uGrassA: { value: new Color(p.grassA) },
     uGrassB: { value: new Color(p.grassB) },
     uGrassDry: { value: new Color(p.grassDry) },
     uGrassTip: { value: new Color('#c5e07a') }, // set from the grass options (WorldMap)
     uTipBlend: { value: 0.4 },
+    uGrassStraw: { value: straw },
+    uGrassLush: { value: lush },
+    uLitter: { value: new Color(p.litter) },
+    uSward: { value: evenSward() }, // height, tone, bare earth, litter (ecology.js createSwardTexture)
+    uBloom: { value: noBloom() }, // flower drifts (ecology.js createBloomTexture)
+    uSwardParams: { value: new Vector2(1 / 512, 0.5) }, // uv per metre, offset
     uDirt: { value: new Color(p.dirt) },
     uDirtDark: { value: new Color(p.dirtDark) },
     uSand: { value: new Color(p.sand) },
@@ -79,12 +90,30 @@ vec4 omGroundFields(vec2 xz) { return texture(uGroundFields, xz * uGroundFieldsP
 export const GROUND_GLSL = /* glsl */ `
 #ifndef OM_GROUND_GLSL
 #define OM_GROUND_GLSL
-uniform vec3 uGrassA, uGrassB, uGrassDry, uGrassTip;
+uniform vec3 uGrassA, uGrassB, uGrassDry, uGrassTip, uGrassStraw, uGrassLush;
 uniform float uTipBlend;
 uniform sampler2D uCanopy;     // tree cover over the ground (R), see createCanopyTexture
 uniform vec3 uForestFloor;     // colour multiplier under closed canopy
 uniform vec2 uCanopyParams;    // x: 1 / terrain size, y: strength
+uniform sampler2D uSward;      // blade height / 3, tone (0 straw .. 0.5 .. 1 lush), bare earth, litter
+uniform sampler2D uBloom;      // flower drifts: sqrt colour, amount
+uniform vec2 uSwardParams;     // uv per metre, offset
 ${GROUND_FIELDS_GLSL}
+// The sward where the shader stands: omReadSward(xz) once, then the colour functions below use it.
+vec4 omSward = vec4(1.0, 0.5, 0.0, 0.0); // blade height factor, tone, bare, litter
+vec4 omBloom = vec4(0.0);                // linear colour, amount
+void omReadSward(vec2 xz) {
+  vec2 uv = xz * uSwardParams.x + uSwardParams.y;
+  omSward = textureLod(uSward, uv, 0.0) * vec4(3.0, 1.0, 1.0, 1.0);
+  omBloom = textureLod(uBloom, uv, 0.0);
+  omBloom.rgb *= omBloom.rgb;
+}
+float omStraw() { return clamp(1.0 - omSward.y * 2.0, 0.0, 1.0); }
+float omLush() { return clamp(omSward.y * 2.0 - 1.02, 0.0, 1.0); }
+/** Waist-high stands: 0 lawn .. 1 stand. */
+float omStand() { return smoothstep(1.3, 1.9, omSward.x); }
+/** Colour of the blade tips: straw stands ripen, lush grass stays green. */
+vec3 omTipColor() { return mix(uGrassTip, uGrassStraw * 1.12, omStraw() * 0.85); }
 #ifdef OM_INT_HASH
 // Integer hash of the lattice cell plus 8 fractional bits (lowbias32): exact at any distance from the map
 // centre. Maps reaching beyond ~1 km use it (see groundDefines); terrainBake.js mirrors it bit for bit.
@@ -112,28 +141,48 @@ float omFbm(vec2 p) {
 vec3 omGrassColorFields(vec2 xz, vec2 n12) {
   vec3 c = mix(uGrassB, uGrassA, smoothstep(0.34, 0.62, n12.x));
   c = mix(c, uGrassDry, smoothstep(0.52, 0.72, n12.y) * 0.65);
+  c = mix(c, uGrassStraw, omStraw() * 0.85);
+  c = mix(c, uGrassLush, omLush() * 0.8);
   // Under trees the ground is darker and cooler: forests read as masses, not as dots on a lawn.
   float canopy = texture2D(uCanopy, xz * uCanopyParams.x + 0.5).r;
   c *= mix(vec3(1.0), uForestFloor, smoothstep(0.08, 0.75, canopy) * uCanopyParams.y);
   return c;
 }
-vec3 omGrassColor(vec2 xz) { return omGrassColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
+vec3 omGrassColor(vec2 xz) { omReadSward(xz); return omGrassColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
 /** The lawn as the terrain paints it (grass colour + mottling + painterly strokes). Grass blades
  *  blend into exactly this colour at distance, so there is no boundary. */
 vec3 omLawnColorFields(vec2 xz, vec2 n12) {
   vec3 c = omGrassColorFields(xz, n12);
-  c = mix(c, uGrassTip, uTipBlend * 0.42);  // the average colour of the blades growing on it
-  c *= 0.94 + 0.12 * omNoise(xz * 0.35);
+  c = mix(c, omTipColor(), uTipBlend * 0.42);  // the average colour of the blades growing on it
+  c = mix(c, omBloom.rgb, omBloom.a * 0.14);   // and of the flowers among them
+  c *= 0.94 + 0.12 * omNoise(xz * 0.35) + (omSward.x - 1.0) * 0.12 * (omNoise(xz * 0.35) - 0.7);
   float stroke = omNoise(vec2(xz.x * 0.9 + xz.y * 0.35, xz.y * 0.9 - xz.x * 0.35) * vec2(1.0, 3.2));
   c *= 0.965 + 0.07 * stroke;
   return c;
 }
-vec3 omLawnColor(vec2 xz) { return omLawnColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
+/** Clumps and tussocks a few metres across: light and dark on any slope, near and far. */
+float omClumps(vec4 gf) { return 1.0 + (smoothstep(0.32, 0.68, gf.w) - 0.5) * 0.2 + (gf.z - 0.5) * 0.24; }
+vec3 omLawnColor(vec2 xz) { omReadSward(xz); return omLawnColorFields(xz, vec2(omFbm(xz * 0.035), omFbm(xz * 0.011 + 31.0))); }
 #endif
+`;
+
+/**
+ * Gusts crossing the fields: omGust(xz) 0..1, long fronts across the wind, 15-40 m apart, running with it. One
+ * fetch of the (tiling) cloud field. Needs SCENE_GLSL. omGustLight(gust) is the light on grass bowing under it:
+ * taller grass shows it more.
+ */
+export const GUST_GLSL = /* glsl */ `
+float omGust(vec2 xz) {
+  vec2 w = vec2(dot(xz, uWindDir), dot(xz, vec2(-uWindDir.y, uWindDir.x)));
+  float n = textureLod(uCloudField, vec2(w.x * 0.0042 - fract(uTime * 0.0272), w.y * 0.0016), 0.0).r;
+  return smoothstep(0.42, 0.66, n) * min(uWindStrength, 1.4);
+}
+float omGustLight(float gust) { return 1.0 + (gust - 0.35) * mix(0.1, 0.36, omStand()); }
 `;
 
 const TERRAIN_PARS = /* glsl */ `
 ${GROUND_GLSL}
+uniform vec3 uLitter;
 uniform vec3 uDirt, uDirtDark, uSand, uRockA, uRockB, uSnow;
 uniform sampler2D uSplat;
 uniform float uRockSlope, uSnowLine;
@@ -208,7 +257,43 @@ const TERRAIN_COLOR = /* glsl */ `
   float fine = omNoise(wp.xz * 0.9);
   float mid = gf.z;
 
+  omReadSward(wp.xz);
   vec3 col = omLawnColorFields(wp.xz, gf.xy);
+  col *= omClumps(gf) * omGustLight(omGust(wp.xz));
+  float eye = distance(cameraPosition, wp);
+  // The mat of the turf between the blades.
+  if (eye < 22.0) col *= 1.0 + (omNoise(vec2(wp.x * 11.0 + wp.z * 4.0, wp.z * 11.0 - wp.x * 4.0)) - 0.62) * 0.5 * smoothstep(22.0, 5.0, eye);
+  // and the shade under standing grass.
+  col *= 1.0 - 0.3 * smoothstep(24.0, 7.0, eye) * smoothstep(0.35, 1.1, omSward.x) * smoothstep(0.86, 0.94, wn.y) * (1.0 - omSward.z);
+
+  // Moss (stored as very lush and very short): soft cushions at rock feet and in the shade of trees.
+  float moss = smoothstep(0.9, 0.98, omSward.y) * smoothstep(0.62, 0.42, omSward.x);
+  if (moss > 0.0) {
+    float cushion = eye < 30.0 ? mix(0.5, omNoise(wp.xz * 5.3 + fine), smoothstep(30.0, 14.0, eye)) : 0.5;
+    col = mix(col, mix(vec3(0.085, 0.125, 0.03), vec3(0.2, 0.27, 0.07), cushion), moss * 0.92);
+  }
+
+  // Fallen leaves under the trees: drifts of russet, single leaves up close.
+  float litter = omSward.w * smoothstep(0.3, 0.6, gf.w * 0.7 + fine * 0.3);
+  if (litter > 0.02) {
+    vec2 lp = mat2(0.8, 0.6, -0.6, 0.8) * wp.xz * 7.0;
+    vec2 lc = floor(lp), lf = fract(lp) - 0.5;
+    float lh = omHash(lc);
+    lf = mat2(0.6, 0.8, -0.8, 0.6) * (lf + (vec2(lh, fract(lh * 7.7)) - 0.5) * 0.4);
+    float leaf = step(fract(lh * 13.1), litter * 0.85) * (1.0 - smoothstep(0.24, 0.3, length(lf * vec2(1.0, 1.9)))) * (1.0 - smoothstep(14.0, 34.0, eye));
+    col = mix(col, uLitter * 0.62, litter * 0.5);
+    col = mix(col, uLitter * (0.75 + 0.8 * fract(lh * 31.7)) * mix(vec3(1.0), vec3(1.25, 1.02, 0.55), fract(lh * 5.3)), leaf * 0.85);
+  }
+  // Bare earth where the turf is worn through, cracked where it lies dry.
+  float bare = smoothstep(0.34, 0.6, omSward.z + (gf.w - 0.5) * 0.7 + (fine - 0.5) * 0.3) * step(0.04, omSward.z);
+  if (bare > 0.0) {
+    vec3 earth = mix(uDirtDark, uDirt, smoothstep(0.25, 0.65, mid)) * (0.93 + 0.14 * fine);
+    if (eye < 26.0) {
+      vec2 cr = omCells(wp.xz * 2.6 + (fine - 0.5) * 0.7);
+      earth *= 1.0 + (cr.y - 0.5) * 0.14 - 0.42 * (1.0 - smoothstep(0.015, 0.075, cr.x)) * smoothstep(26.0, 12.0, eye) * smoothstep(0.55, 0.95, bare) * (1.0 - omSward.w);
+    }
+    col = mix(col, earth, bare * mix(0.92, 0.5, smoothstep(40.0, 150.0, eye)));
+  }
 
   if (splat.r > 0.15) {
     // Dirt: two tones, trodden paler towards the middle of a path, with a few small stones pressed into it.
@@ -390,13 +475,24 @@ export function createTerrainMaterial(uniforms, { terrain = null, lod = null } =
     lit(shader, renderer);
     const defs = defineLines({ ...shaderDefines(), ...groundDefines(uniforms), ...(lod ? { OM_TERRAIN_NORMALMAP: '' } : {}) });
     // Mobile: a clean terminator (the light wobble is a 3D value noise per fragment).
-    const fs = shader.fragmentShader.replace(/float wobble = [^;]*;/, (s) => `\n#ifdef OM_MOBILE\nfloat wobble = 0.0;\n#else\n${s}\n#endif\n`);
+    const fs = shader.fragmentShader.replace(/float wobble = [^;]*;/, (s) => `\n#ifdef OM_MOBILE\nfloat wobble = 0.0;\n#else\n${s}\n#endif\n`)
+      .replace('void main() {', `${GUST_GLSL}\nvoid main() {`); // after the scene uniforms
     shader.vertexShader = defs + shader.vertexShader;
     shader.fragmentShader = defs + fs;
   };
   mat.customProgramCacheKey = () => `om-terrain|${shaderKey()}|${groundHashMode(uniforms.uTerrainSize.value)}${lod ? '|lod' : ''}`;
   return mat;
 }
+
+function onePixel(bytes) {
+  const tex = new DataTexture(new Uint8Array(bytes), 1, 1, RGBAFormat, UnsignedByteType);
+  tex.needsUpdate = true;
+  return tex;
+}
+let _even = null, _noBloom = null;
+/** An even lawn: height factor 1, neutral tone, nothing bare. */
+const evenSward = () => (_even ||= onePixel([85, 128, 0, 0]));
+const noBloom = () => (_noBloom ||= onePixel([230, 230, 215, 0]));
 
 let _blank = null;
 function blankCanopy() {
