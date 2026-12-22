@@ -13,11 +13,17 @@ import { CANVAS, tileRun } from './town-parts.js';
 
 export const GOLD = ['#c9822a', '#f6c55c'], TEAL = ['#3f5f68', '#86a5a4'], OAK = ['#a5683a', '#e0a866'], LACQUER = ['#a03a28', '#d85f42'], JADE = '#3c8d80', GILT = '#e9b048', BRICK = '#c9583d', CREAM = '#fff0cf';
 
+/** Paper: of lanterns (lit when it gets dark) and of windows with a lamp behind them (lit by day, too). */
+export const PAPER = { ...GLASS, surface: 'paper' }, LIT = { ...GLOW, surface: 'paper' };
+
+/** Runs fn as if everything were near: for the round things that people look at although they hang high. */
+export function near(k, fn) { const c = k.close; k.close = Infinity; fn(); k.close = c; }
+
 /** Directions of a wall frame: (right, up, out) -> vector. */
 export const facing = (at) => { const z = at(0, 0, 0); return (u, v, o) => { const q = at(u, v, o); return [q[0] - z[0], q[1] - z[1], q[2] - z[2]]; }; };
 
 /** Wall paint with broad hand-painted changes: rosy and honey-coloured clouds, darker and cooler under the eaves (top) and near the ground. */
-export const washed = (color, { top = 4, seed = 1, eave = 0.2, foot = '#b0705a' } = {}) => { const c = col(color); return (u, v) => { const s = Math.sin(u * 1.05 + seed * 2.1 + v * 0.5) * Math.sin(v * 0.9 - u * 0.35 + seed), q = 1 - smoothstep(0.2, 1.5, v); return mul(mix(mix(c, s > 0 ? '#f79f70' : '#ffe2a6', Math.abs(s) * 0.34), foot, q * 0.42), (1 + 0.05 * s) * (1 - eave * smoothstep(top - 1.0, top, v))); }; };
+export const washed = (color, { top = 4, seed = 1, eave = 0.2, foot = '#b0705a' } = {}) => { const c = col(color); return (u, v) => { const s = Math.sin(u * 1.05 + seed * 2.1 + v * 0.5) * Math.sin(v * 0.9 - u * 0.35 + seed), q = 1 - smoothstep(0.2, 1.5, v); return mul(mix(mix(c, s > 0 ? '#ffa374' : '#ffe8c0', Math.abs(s) * 0.36), foot, q * 0.4), (1 + 0.05 * s) * (1 - eave * smoothstep(top - 1.0, top, v))); }; };
 
 /** Rows of [u, v, o, colour, [nu, nv, no]] joined to a skin that looks the way its normals do. */
 export function quilt(k, desc, at, rows, { closed = false, smooth = true, dir = facing(at) } = {}) {
@@ -127,7 +133,7 @@ export function sash(k, at, h, { deep = 0.17, tone = '#f7ecd0', bars = [2, 2], i
     if (sill && L < 2) rect(k, STONE, at, x0 - 0.12, x1 + 0.12, h.v0 - 0.13, h.v0, 0.1, sill);
     return;
   }
-  const GL = lit ? GLOW : GLASS;
+  const GL = lit ? LIT : GLASS;
   if (closed) { if (sill) panel(k, STONE, at, x0 - 0.13, x1 + 0.13, h.v0 - 0.14, h.v0 + 0.006, -0.06, 0.13, sill, 'fulr', 0.03); return; }
   const f = 0.075, g = o + 0.012, nu = bars[0] + 1, nv = bars[1] + 1, U = (i) => lerp(x0 + f * 0.6, x1 - f * 0.6, i / nu), V = (j) => lerp(h.v0 + f * 0.6, top - (h.arch ? 0 : f * 0.6), j / nv), open = (i) => leaf && (leaf < 0 ? i < nu / 2 : i >= nu / 2);
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
@@ -186,18 +192,20 @@ function quiltRing(k, desc, at, A, B, o, p, lo, hi) {
 const blob = (k, u, v, w, h, n = 11) => { const ph = k.rng() * TAU; return Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU, q = 1 + 0.12 * Math.sin(a * 2 + ph) + 0.07 * Math.sin(a * 3 + ph * 2); return [Math.cos(a) * (w / 2) * q, Math.sin(a) * (h / 2) * q, u, v]; }); };
 const ringOf = (B, e, o, c, z) => B.map(([x, y, u, v]) => { const l = Math.hypot(x, y); return [u + x + (x / l) * e, v + y + (y / l) * e, o, c, [(x / l) * z[0], (y / l) * z[0], z[1]]]; });
 
-/** Patch where the plaster came off: a thick round lip and a few real bricks. wall: colour of the plaster there. */
-export function bare(k, at, u, v, w, h, wall, { o = 0, brick = '#c8694a' } = {}) {
+/** Patch where the plaster came off: a handful of real bricks in their courses, the edge of the plaster round them. */
+export function bare(k, at, u, v, w, h, wall, { o = 0, brick = '#cf7352' } = {}) {
   if (k.level) return;
-  const { rng } = k, B = blob(k, u, v, w, h), n = facing(at)(0, 0, 1), bw = 0.29, bh = 0.125;
-  k.face(WALL, B.map(([x, y]) => at(u + x, v + y, o + 0.004)), mul(brick, 0.62));
-  for (let j = Math.floor(-h / 2 / bh); j * bh < h / 2; j++) for (let i = Math.floor(-w / 2 / bw) - 1; i * bw < w / 2; i++) {
-    const x = (i + (j % 2 ? 0.5 : 0)) * bw, X = [x + 0.009, x + bw - 0.009], Y = [j * bh + 0.008, (j + 1) * bh - 0.008], cx = (X[0] + X[1]) / 2, cy = (Y[0] + Y[1]) / 2;
-    if (Math.hypot(cx / (w / 2 - 0.07), cy / (h / 2 - 0.03)) > 0.9) continue;
-    const c = mul(mix(brick, rng.pick(['#dd8560', '#b95740', '#d9775a']), 0.6), rng.range(0.95, 1.06)), q = o + 0.016 + rng.range(0, 0.008);
-    pillow(k, WALL, [at(u + X[0], v + Y[0], q), at(u + X[1], v + Y[0], q), at(u + X[1], v + Y[1], q), at(u + X[0], v + Y[1], q)], [mul(c, 0.9), mul(c, 0.9), mul(c, 1.08), mul(c, 1.08)], n, 0.3);
+  const { rng } = k, n = facing(at)(0, 0, 1), bw = 0.34, bh = 0.155, m = Math.max(3, Math.round(h / bh)), slant = rng.range(-0.5, 0.5);
+  for (let j = 0; j < m; j++) {
+    const t = ((j + 0.5) / m) * 2 - 1, half = (w / 1.7) * Math.sqrt(1 - t * t * 0.7) * rng.range(0.7, 1.08), mid = slant * t * w * 0.35, off = j % 2 ? 0.5 : 0;
+    const a = Math.round((mid - half) / bw - off), b = Math.max(a + 1, Math.round((mid + half) / bw - off)), x0 = u + (a + off) * bw, x1 = u + (b + off) * bw, y0 = v + (j - m / 2) * bh, y1 = y0 + bh;
+    rect(k, WALL, at, x0 - 0.04, x1 + 0.04, y0 - 0.035, y1 + 0.035, o + 0.005, mul(wall, 1.04), mul(wall, 0.9)); // broken edge of the plaster
+    rect(k, WALL, at, x0 - 0.014, x1 + 0.014, y0 - 0.01, y1 + 0.012, o + 0.01, mul(brick, 0.74), mul(brick, 0.56));
+    for (let i = a; i < b; i++) {
+      const p = u + (i + off) * bw + 0.012, q = p + bw - 0.024, c = mul(mix(brick, rng.pick(['#e2936c', '#bd5f46', '#dd8262']), 0.55), rng.range(0.97, 1.05)), z = o + 0.018 + rng.range(0, 0.014);
+      pillow(k, WALL, [at(p, y0 + 0.01, z), at(q, y0 + 0.01, z), at(q, y1 - 0.01, z), at(p, y1 - 0.01, z)], [mul(c, 0.9), mul(c, 0.9), mul(c, 1.08), mul(c, 1.08)], n, 0.35);
+    }
   }
-  quilt(k, WALL, at, [ringOf(B, 0.07, o + 0.002, mul(wall, 1.0), [0.15, 1]), ringOf(B, 0.015, o + 0.034, mul(wall, 1.1), [0, 1]), ringOf(B, -0.03, o + 0.004, mul(wall, 0.72), [-1, 0.3])], { closed: true });
 }
 
 /** A mended place: smooth new plaster in its own tone, a little proud of the wall. */
@@ -223,13 +231,13 @@ export function voussoirs(k, at, h, color, { wide = 0.26, proud = 0.05, key = CR
 /** Moulded ring round a moon window of radius R at (u, v). */
 export function moonRing(k, at, u, v, R, color) {
   if (k.level > 1) return;
-  const n = k.pick(R < 0.7 ? 16 : 20, R < 0.7 ? 7 : 12), rows = k.level ? [[R, 0.03, 1, [0, 1]], [R + 0.16, 0.03, 1, [0, 1]]] : [[R + 0.01, -0.02, 0.72, [-1, 0.3]], [R + 0.05, 0.085, 1.12, [-0.35, 1]], [R + 0.14, 0.075, 1.08, [0.4, 1]], [R + 0.18, 0, 0.85, [1, 0.3]]];
+  const n = k.pick(20, R < 0.7 ? 7 : 12), rows = k.level ? [[R, 0.03, 1, [0, 1]], [R + 0.16, 0.03, 1, [0, 1]]] : [[R + 0.01, -0.02, 0.72, [-1, 0.3]], [R + 0.05, 0.085, 1.12, [-0.35, 1]], [R + 0.14, 0.075, 1.08, [0.4, 1]], [R + 0.18, 0, 0.85, [1, 0.3]]];
   quilt(k, STONE, at, rows.map(([r, o, t, z]) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU, x = Math.cos(a), y = Math.sin(a); return [u + x * r, v + y * r, o, mul(color, t * (1 + 0.04 * Math.sin(i * 2.1))), [x * z[0], y * z[0], z[1]]]; })), { closed: true });
 }
 /** Paper behind the lattice of a moon window, a bough and a vase drawn on it by the light of the room. */
 export function moonPane(k, at, u, v, R, o, side = 1) {
   const n = k.pick(20, 12);
-  k.face(GLASS, Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; return at(u + Math.cos(a) * (R + 0.02), v + Math.sin(a) * (R + 0.02), o); }), Array.from({ length: n }, (_, i) => mix('#e2b06a', '#fff1ca', 0.5 + 0.5 * Math.sin((i / n) * TAU))));
+  k.face(LIT, Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU; return at(u + Math.cos(a) * (R + 0.02), v + Math.sin(a) * (R + 0.02), o); }), Array.from({ length: n }, (_, i) => mix('#b0743a', '#d9a868', 0.5 + 0.5 * Math.sin((i / n) * TAU))));
   if (k.level) return;
   const S = (pts, c) => k.face(PAINT, pts.map(([x, y]) => at(u + x * side * R, v + y * R, o + 0.012))[side > 0 ? 'slice' : 'reverse'](), mul(c, 1));
   S([[-0.6, -0.72], [-0.28, -0.72], [-0.22, -0.5], [-0.34, -0.3], [-0.54, -0.3], [-0.66, -0.5]], '#c98a52');
@@ -265,7 +273,7 @@ export function brackets(k, p, s = 1, { colors = ['#d85f42', JADE], ry = 0, r = 
   k.at(p, { ry, s }, () => {
     if (!k.level) k.box(WOOD, [0, 0.09, 0], [0.34, 0.2, 0.34], colors[0], { faces: 'xXzZy', top: 1.3, r: 0 });
     if (k.level) { k.box(WOOD, [0, 0.3, 0], [1, 0.22, 0.2], colors[1], { faces: 'xXyzZ' }); return; }
-    for (const q of [0, 1]) { const at = q ? (u, v, o) => [o, v + 0.31, -u] : (u, v, o) => [u, v + 0.31, o]; carve(k, WOOD, at, ARM, -0.085, 0.085, colors[1], { r, both: true }); for (const e of [-0.42, 0.42]) k.box(WOOD, at(e, 0.225, 0), [0.2, 0.13, 0.2], colors[0], { faces: 'xXzZy', top: 1.25, r: 0 }); }
+    for (const q of [0, 1]) { const at = q ? (u, v, o) => [o, v + 0.31, -u] : (u, v, o) => [u, v + 0.31, o]; carve(k, WOOD, at, ARM, -0.085, 0.085, colors[1], { r, both: true }); for (const e of [-0.42, 0.42]) k.box(WOOD, at(e, 0.225, 0), [0.2, 0.13, 0.2], colors[0], { faces: 'xXzZ', top: 1.25, r: 0 }); }
   });
 }
 
@@ -286,15 +294,16 @@ export function slope(k, P, across, { colors, rolls = 12, r = 0.09, nu = 6, nv =
     if (!L) k.face(CLAY, twist([P(u0, s1), P(u1, s1), P(u1, s1, up), P(u0, s1, up)], P(0.5, 0), P(0.5, 1)), mul(dark, 0.6));
   }
   if (L > 1) return;
+  const on = (u, s, up = 0) => { const i = clamp(Math.floor(u * nu), 0, nu - 1), t = u * nu - i, a = P(i / nu, s, up), b = P((i + 1) / nu, s, up); return a.map((v, j) => lerp(v, b[j], t)); }; // on the faces, not on the curve they stand for: no row sinks in
   for (let i = 0; i <= rolls; i++) {
     const u = lerp(0.012, 0.988, i / rolls), c = mul(mix(dark, pale, 0.72 + 0.24 * broad(u, 0.7)), 1 + rng.range(-0.06, 0.05)), m = k.pick(seg, 1);
-    tileRun(k, Array.from({ length: m + 1 }, (_, j) => P(u, lerp(1.012, 0.02, j / m), 0.02)), across, L ? r * 1.7 : r, c, { disc, moss: moss * Math.max(0, broad(u * 1.7, 0.4)) });
-    if (!L && drip && i < rolls) { const v = lerp(0.012, 0.988, (i + 1) / rolls), D = (t, y) => { const q = P(lerp(u, v, t), 1.008); return [q[0], q[1] + y, q[2]]; }; k.face(CLAY, twist([D(0.16, 0.03), D(0.3, -0.05), D(0.5, -0.1), D(0.7, -0.05), D(0.84, 0.03)], P(0.5, 0), P(0.5, 1)), [0.8, 0.98, 1.1, 0.98, 0.8].map((t) => mul(c, t))); }
+    tileRun(k, Array.from({ length: m + 1 }, (_, j) => on(u, lerp(1.012, 0.02, j / m), 0.02)), across, L ? r * 1.7 : r, c, { disc, moss: moss * Math.max(0, broad(u * 1.7, 0.4)) });
+    if (!L && drip && i < rolls) { const v = lerp(0.012, 0.988, (i + 1) / rolls), D = (t, y) => { const q = on(lerp(u, v, t), 1.008); return [q[0], q[1] + y, q[2]]; }; k.face(CLAY, twist([D(0.16, 0.03), D(0.3, -0.05), D(0.5, -0.1), D(0.7, -0.05), D(0.84, 0.03)], P(0.5, 0), P(0.5, 1)), [0.8, 0.98, 1.1, 0.98, 0.8].map((t) => mul(c, t))); }
   }
   for (let i = 0; i < nu; i++) {
     const u0 = i / nu, u1 = (i + 1) / nu;
     if (board) k.face(WOOD, twist([P(u0, 1, -thick), P(u1, 1, -thick), P(u1, 1), P(u0, 1)], P(0.5, 0), P(0.5, 1)), [mul(board, 0.82), mul(board, 0.82), mul(board, 1.05), mul(board, 1.05)]);
-    if (soffit) k.out(WOOD, [vert(u0, 0, -thick, mul(soffit, 0.86), -1), vert(u1, 0, -thick, mul(soffit, 0.86), -1), vert(u1, 1, -thick, mul(soffit, 1.02), -1), vert(u0, 1, -thick, mul(soffit, 1.02), -1)]);
+    if (soffit) for (let j = 0; j < nv; j++) { const s0 = j / nv, s1 = (j + 1) / nv, a = mul(soffit, lerp(0.88, 1.04, s0)), b = mul(soffit, lerp(0.88, 1.04, s1)); k.out(WOOD, [vert(u0, s0, -thick, a, -1), vert(u1, s0, -thick, a, -1), vert(u1, s1, -thick, b, -1), vert(u0, s1, -thick, b, -1)]); } // it bends with the tiles
   }
 }
 /** The polygon turned so that it looks the way from a to b (level part of it). */
@@ -331,12 +340,13 @@ export function drying(k, p, len = 0.9, kind = 'maize') {
   const { rng } = k, L = k.level, maize = kind === 'maize';
   if (L > 1) return;
   if (L) { k.at(p, {}, () => k.turn(CLAY, [[0.05, -len], [0.15, -len * 0.6], [0.05, 0]], 4, maize ? '#f2b53a' : '#d8452e', { cap: false })); return; }
-  const n = Math.round(len * (maize ? 11 : 13)), l = maize ? 0.24 : 0.17, w = maize ? 0.052 : 0.026, m = 3;
-  k.at(p, {}, () => k.turn(CLAY, [[0.02, 0], [0.05, -0.16], [0.05, -len + 0.12], [0.01, -len]].reverse(), 4, mul(maize ? '#d8902c' : '#a83426', 0.9), { cap: false }));
-  for (let i = 0; i < n; i++) { // cobs lean out from the cord all round it, layer over layer
-    const a = i * 2.4, y = p[1] - 0.03 - (i / n) * (len - 0.2), c = mul(maize ? rng.pick(['#f4b93c', '#f9cf62', '#e9a42c']) : '#e04a32', rng.range(0.94, 1.06)), ca = Math.cos(a), sa = Math.sin(a);
-    const S = [[0, 0.03, 0.9, 0.9], [0.55, 0.11, 1, 1.05], [1, 0.09, 0.05, 0.92]].map(([t, o, q, s]) => Array.from({ length: m }, (_, j) => { const b = a + (j / m) * TAU; return k.vn([p[0] + ca * o + Math.cos(b) * w * q, y - t * l, p[2] + sa * o + Math.sin(b) * w * q], mul(c, s), [Math.cos(b) + ca, 0.25, Math.sin(b) + sa]); }));
-    for (let j = 0; j < m; j++) { const q = (j + 1) % m; k.out(CLAY, [S[0][j], S[0][q], S[1][q], S[1][j]]); k.out(CLAY, [S[1][j], S[1][q], S[2][j]]); }
+  const n = Math.round(len * (maize ? 9 : 11)), l = maize ? 0.24 : 0.19, w = maize ? 0.062 : 0.032, m = maize ? 4 : 3;
+  k.at(p, {}, () => k.turn(CLAY, [[0.02, 0], [0.07, -0.14], [0.07, -len + 0.14], [0.01, -len]].reverse(), 4, mul(maize ? '#e59a30' : '#b83a28', 0.95), { cap: false }));
+  for (let i = 0; i < n; i++) { // plump cobs with blunt ends lie against each other all round the cord, layer over layer
+    const a = i * 2.4, y = p[1] - 0.02 - (i / n) * (len - 0.2), c = mul(maize ? rng.pick(['#f8bd40', '#ffd468', '#f0a932']) : '#e8503a', rng.range(0.96, 1.05)), ca = Math.cos(a), sa = Math.sin(a);
+    const S = [[0, 0.05, 0.8, 0.86], [0.4, 0.088, 1.05, 1.04], [1, 0.092, maize ? 0.62 : 0.1, 0.94]].map(([t, o, q, s]) => Array.from({ length: m }, (_, j) => { const b = a + ((j + 0.5) / m) * TAU; return k.vn([p[0] + ca * o + Math.cos(b) * w * q, y - t * l, p[2] + sa * o + Math.sin(b) * w * q], mul(c, s), [Math.cos(b) + ca * 0.6, 0.35 - t * 0.9, Math.sin(b) + sa * 0.6]); }));
+    for (let r = 0; r < 2; r++) for (let j = 0; j < m; j++) { const q = (j + 1) % m; if (j !== m >> 1) k.out(CLAY, [S[r][j], S[r][q], S[r + 1][q], S[r + 1][j]]); } // the side against the cord stays open
+    if (maize) k.out(CLAY, S[2].slice());
   }
 }
 

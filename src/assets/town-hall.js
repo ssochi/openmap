@@ -7,7 +7,7 @@ import {
 } from './town-kit.js';
 import { CANVAS, pipe, shrub, tileRun, vent, vine, washing } from './town-parts.js';
 import {
-  BRICK, CREAM, GILT, GOLD, JADE, LACQUER, OAK, TEAL, bare, basket, brackets, carve, corner, drying, facing, mended, moonLattice, moonPane, moonRing,
+  BRICK, CREAM, GILT, GOLD, JADE, LACQUER, LIT, OAK, PAPER, TEAL, bare, basket, brackets, carve, corner, drying, facing, mended, moonLattice, moonPane, moonRing, near,
   paintedBeam, pierced, pillow, quilt, ridge, sack, sash, slope, stones, voussoirs, washed,
 } from './town-craft.js';
 
@@ -46,7 +46,7 @@ define('town.arena', {
         const mid = P(6.6, e * S), disc = (r, h, q, desc, n = k.pick(22, 10)) => k.face(desc, Array.from({ length: n }, (_, i) => [mid[0] + Math.sin((i / n) * TAU) * r, h, mid[2] + Math.cos((i / n) * TAU) * r]), q);
         disc(0.8, y + 0.004, mul(GILT, 0.95), BRASS); disc(0.72, y + 0.007, mul(CREAM, 1), GLAZE); emblem(k, e, mid, e * S, y + 0.012, mul(e === 3 ? '#8b98a1' : color, 0.82));
         // Grains on the ring, pointing on: each element feeds the next.
-        const q = (e + 0.5) * S; for (const d of k.pick([-0.12, 0, 0.12], [0])) { const r = d ? 0.62 : 1, w = 0.05 * r; for (const e of [-1, 1]) lying(k, [P(6.6 + e * 0.28 * r, q + d - w * 0.7), P(6.6 + e * 0.16 * r, q + d + w * 0.3), P(6.6, q + d + w), P(6.6, q + d - w * 0.1)].map(([x, , z]) => [x, z]), y + 0.008, mul('#f2cf7c', 1), BRASS); }
+        const q = (e + 0.5) * S; for (const d of k.pick([-0.12, 0, 0.12], [0])) { const r = d ? 0.62 : 1, w = 0.05 * r; const drop = (t, h, c) => lying(k, [[1.5, 0], [0.8, 0.62], [0, 1], [-0.8, 0.72], [-1.15, 0], [-0.8, -0.72], [0, -1], [0.8, -0.62]].map(([u, v]) => { const [x, , z] = P(6.6 + v * 0.17 * r * t, q + d + u * w * t); return [x, z]; }), h, mul(c, 1), BRASS); drop(1, y + 0.008, '#e0a94a'); if (!L) drop(0.62, y + 0.011, '#ffe2a0'); }
       }
     });
     // Stone rings and the inlaid star (which element holds which).
@@ -108,24 +108,27 @@ function lacquerPost(k, x, z, y0, y1, r = 0.24, { sides = 10 } = {}) {
   k.at([x, 0, z], {}, () => {
     const c = y1 - 0.75, red = (t) => mul(mix(LACQUER[0], LACQUER[1], t), 1);
     k.turn(PAINT, L ? [[r, y0], [r * 0.86, y1]] : [[r, y0], [r * 1.05, lerp(y0, c, 0.3)], [r * 0.88, c]], k.pick(sides, 5), (i) => (L ? red(0.4 + i * 0.4) : red([0.1, 0.5, 0.95][i])), { cap: false });
-    k.turn(STONE, L ? [[r * 1.8, y0 - 0.3], [r * 1.5, y0 + 0.3]] : [[r * 1.6, y0 - 0.3], [r * 1.88, y0 + 0.14], [r * 1.75, y0 + 0.27], [r * 1.1, y0 + 0.36]], k.pick(14, 5), (i) => mul('#dacdb2', L ? [0.8, 1.05][i] : [0.72, 1, 1.14, 0.88][i]), { cap: false });
+    k.turn(STONE, L ? [[r * 1.8, y0 - 0.3], [r * 1.5, y0 + 0.3]] : [[r * 1.6, y0 - 0.3], [r * 1.88, y0 + 0.14], [r * 1.75, y0 + 0.27], [r * 1.1, y0 + 0.36]], k.pick(18, 5), (i) => mul('#dacdb2', L ? [0.8, 1.05][i] : [0.72, 1, 1.14, 0.88][i]), { cap: false });
     if (L) return;
     k.turn(PAINT, [[r * 1.13, c], [r * 1.02, c + 0.1], [r * 1.02, y1 - 0.12], [r * 1.16, y1]], sides, (i) => (i % 3 ? mul(JADE, i === 1 ? 0.95 : 1.2) : mul(GILT, i ? 1.1 : 1)), { cap: false });
   });
 }
 
-/** Round paper lantern with a painted ear of grain: big and warm; from r = 0.3 on. */
-function paperLantern(k, p, r = 0.36, color = '#ff9c34') {
+/** Round paper lantern: big, plump and warm, eight soft ribs, caps of gilt wood, a tassel; from r = 0.3 on. */
+function paperLantern(k, p, r = 0.36, color = '#ff7a35') {
   const L = k.level;
   if (L > 1) return;
-  k.at(p, {}, () => {
-    const R = [[0.36, -2.0], [0.82, -1.8], [1.07, -1.24], [0.84, -0.64], [0.4, -0.4]], n = k.pick(12, 5);
-    k.turn(GLASS, (L ? [R[0], R[2], R[4]] : R).map(([a, b]) => [a * r, b * r]), n, (i, j) => mul(mix(color, '#ffd884', 0.55 * Math.sin((i / (L ? 2 : 4)) * Math.PI)), L ? 1 : j % 2 ? 0.93 : 1.05), { cap: false });
-    if (L) return;
-    for (const [a, b] of [[-0.42, -0.24], [-2.14, -1.98]]) k.turn(PAINT, [[r * 0.44, r * a], [r * 0.46, r * b]], 7, (i) => mul(BRICK, [0.8, 1.1][i]), { bottom: true });
-    k.rod(PAINT, [[0, -r * 0.26, 0], [0, 0.04, 0]], 0.016, 0.016, { sides: 3, colors: ['#5a4030', '#5a4030'], caps: [false, false] });
-    k.turn(CLOTH, [[0.055, -r * 3.0], [0.018, -r * 2.12]], 6, (i) => mul(RED, [0.85, 1.1][i]), { cap: false });
-  });
+  k.at(p, {}, () => near(k, () => {
+    const n = k.pick(14, 5), R = [[0.42, -2.02], [0.86, -1.84], [1.08, -1.46], [1.08, -1.04], [0.86, -0.64], [0.42, -0.44]], top = '#ffc06a';
+    if (L) k.turn(PAPER, [R[0], R[2], R[5]].map(([a, b]) => [a * r, b * r]), n, () => mix(color, top, 0.45), { cap: false });
+    else {
+      const V = R.map(([a, b], i) => Array.from({ length: n }, (_, j) => { const q = (j / n) * TAU, rib = j % 2, e = a * r * (rib ? 0.965 : 1.01), ny = [-1.2, -0.75, -0.25, 0.25, 0.75, 1.2][i]; return k.vn([Math.cos(q) * e, b * r, Math.sin(q) * e], mul(mix(color, top, [0.1, 0.35, 0.75, 0.85, 0.5, 0.15][i]), rib ? 0.9 : 1.04), [Math.cos(q), ny, Math.sin(q)]); }));
+      for (let i = 0; i < 5; i++) for (let j = 0; j < n; j++) { const q = (j + 1) % n; k.out(PAPER, [V[i][j], V[i][q], V[i + 1][q], V[i + 1][j]]); }
+      for (const [a, b] of [[-0.46, -0.26], [-2.18, -2.0]]) k.turn(BRASS, [[r * 0.4, r * a], [r * 0.48, r * (a + b) / 2], [r * 0.4, r * b]], 9, (i) => mul(GILT, [0.8, 1.15, 1][i]), { bottom: b < -1 });
+      k.rod(PAINT, [[0, -r * 0.28, 0], [0, 0.04, 0]], 0.016, 0.016, { sides: 3, colors: ['#5a4030', '#5a4030'], caps: [false, false] });
+      k.turn(CLOTH, [[0.06, -r * 3.15], [0.05, -r * 2.5], [0.016, -r * 2.16]], 6, (i) => mul(RED, [0.85, 1, 1.1][i]), { cap: false });
+    }
+  }));
 }
 
 /** Pennant with a forked tail between two points of a line: soft folds, a pale hem. */
@@ -187,9 +190,9 @@ define('town.hallRoof', {
     // Golden slopes over a ceiling of honey-coloured boards.
     for (const s of [-1, 1]) {
       const P = (u, t, up = 0) => { const x = lerp(-X, X, u), z = lerp(open - 0.15, out, t); return [x, Y(z, x) + 0.1 + up, s * z]; };
-      slope(k, P, [1, 0, 0], { colors: GOLD, rolls: 34, r: 0.14, nu: 10, nv: 2, seg: 1, soffit: L ? '#dba05e' : null, board: BRICK, thick: 0.2, lap: 0.05 });
+      slope(k, P, [1, 0, 0], { colors: GOLD, rolls: 34, r: 0.14, nu: 10, nv: 2, seg: 1, soffit: L ? '#f0a468' : null, board: BRICK, thick: 0.2, lap: 0.05 });
       if (!L) for (let b = 0; b < 5; b++) for (let j = 0; j < 6; j++) { // boards between the arches, no two alike
-        const u = (i) => clamp((i === 0 ? -X : i === 5 ? X : xs[i]) / (2 * X) + 0.5), a = u(b), c = u(b + 1), t0 = j / 6, t1 = (j + 1) / 6, y = -0.14, q = mul(mix('#ee9f58', '#ffdf9e', ((b * 3 + j * 5) % 7) / 6), 1.08), f = [P(a, t0, y), P(c, t0, y), P(c, t1, y), P(a, t1, y)], v = f.map((e) => k.vn(e, q, [0, -1, 0]));
+        const u = (i) => clamp((i === 0 ? -X : i === 5 ? X : xs[i]) / (2 * X) + 0.5), a = u(b), c = u(b + 1), t0 = j / 6, t1 = (j + 1) / 6, y = -0.14, q = mul(mix('#ffa264', '#ffbf8a', ((b * 3 + j * 5) % 7) / 6), 1.08), f = [P(a, t0, y), P(c, t0, y), P(c, t1, y), P(a, t1, y)], v = f.map((e) => k.vn(e, q, [0, -1, 0]));
         for (const e of v) e.open = 0.85; k.out(WOOD, v, false);
       }
       if (!L) for (let i = 0; i < 26; i++) { const a = P((i + 0.5) / 26, 0.995, -0.29); k.box(PAINT, [a[0], a[1], a[2] - s * 0.45], [0.17, 0.17, 0.9], i % 2 ? '#f3b45e' : RED, { faces: s > 0 ? 'xXyZ' : 'xXyz', r: 0 }); } // painted ends of the rafters
@@ -201,8 +204,8 @@ define('town.hallRoof', {
       if (L < 2) for (const e of [0, 1]) { const n = k.pick(5, 2), V = Array.from({ length: n + 1 }, (_, i) => { const t = lerp(-0.02, 1.03, i / n), a = P(e, t); return [[a[0] + (e ? 0.05 : -0.05), a[1] - 0.34 + t * 0.06, a[2]], [a[0] + (e ? 0.05 : -0.05), a[1] + 0.13, a[2]], [a[0] - (e ? 0.12 : -0.12), a[1] + 0.13, a[2]]]; }); for (let i = 0; i < n; i++) { k.out(PAINT, [V[i][0], V[i][1], V[i + 1][1], V[i + 1][0]].map((q, j) => k.vn(q, mul(BRICK, j === 1 || j === 2 ? 1.1 : 0.88), [e ? 1 : -1, 0, 0])), false); k.out(PAINT, [V[i][1], V[i][2], V[i + 1][2], V[i + 1][1]].map((q) => k.vn(q, mul(BRICK, 1.2), [0, 1, 0])), false); } }
     }
     // Gable over the way in: a small golden roof across the big one, the medallion of the hall in it.
-    const gx = 3.7, gy = Y(d / 2) + 0.12, top = gy + 2.35, zf = out + 0.35, zb = open + 1.2, G = (u, v, o) => [u, v, zf - 0.55 + o];
-    for (const s of [-1, 1]) slope(k, (u, t, up = 0) => [s * t * gx, top - (top - gy) * (t * 1.28 - 0.28 * t * t) + 0.3 * t ** 4 + up, lerp(zf, zb, u)], [0, 0, 1], { colors: GOLD, rolls: 9, r: 0.12, nu: 2, nv: 2, soffit: '#dba05e', board: BRICK, thick: 0.16, drip: false });
+    const gx = 3.7, gy = Y(d / 2) + 0.12, top = gy + 2.35, zf = out + 0.35, zb = open + 1.2, G = (u, v, o) => [u, v, zf - 0.24 + o]; // it stands before the ends of the tiles
+    for (const s of [-1, 1]) slope(k, (u, t, up = 0) => [s * t * gx, top - (top - gy) * (t * 1.28 - 0.28 * t * t) + 0.3 * t ** 4 + up, lerp(zf, zb, u)], [0, 0, 1], { colors: GOLD, rolls: 9, r: 0.12, nu: 2, nv: 2, soffit: '#f0a468', board: BRICK, thick: 0.16, drip: false });
     ridge(k, [[0, top + 0.1, zf + 0.12], [0, top + 0.1, zb]], 0.17, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 9 });
     const field = Array.from({ length: 9 }, (_, i) => { const t = (i / 8) * 2 - 1, a = Math.abs(t); return [t * (gx - 0.25), top - 0.2 - (top - gy) * (a * 1.28 - 0.28 * a * a) + 0.1 * a ** 4]; });
     k.face(WALL, [[-gx + 0.3, gy - 0.75], [gx - 0.3, gy - 0.75], ...[...field].reverse()].map(([u, v]) => G(u, v, 0)), mul(BRICK, 0.98)); k.face(WOOD, [[-gx + 0.3, gy - 0.3], [gx - 0.3, gy - 0.3], ...[...field].reverse()].map(([u, v]) => [u, v, zb + 0.15]).reverse(), mul(OAK[1], 0.9));
@@ -211,7 +214,7 @@ define('town.hallRoof', {
       carve(k, PAINT, (u, v, o) => [u, v, zf + o], [...V.map(([u, v]) => [u, v + 0.1]).reverse(), ...V.map(([u, v]) => [u * 0.985, v - 0.24 - 0.1 * (Math.abs(u) / gx) ** 3])], -0.08, 0.08, GILT, { r: 0.03, side: 0.8 });
       medallion(k, G, 0, gy + 0.62, 0.92, 0.02);
       paintedBeam(k, G, -gx + 0.2, gx - 0.2, gy - 0.62, gy - 0.2, 0, 0.16, 3, { blossom: 0 });
-      if (!L) for (const s of [-1, 1]) carve(k, PAINT, G, [[s * 1.15, gy - 0.02], [s * 2.7, gy - 0.02], [s * 2.5, gy + 0.2], [s * 2.05, gy + 0.18], [s * 1.85, gy + 0.46], [s * 1.45, gy + 0.42], [s * 1.2, gy + 0.62], [s * 1.08, gy + 0.3]], 0, 0.06, '#f0b04e', { r: 0.02 }); // clouds of carved wood
+      if (!L) for (const s of [-1, 1]) carve(k, PAINT, G, Array.from({ length: 20 }, (_, i) => { const a = (i / 20) * TAU, q = 1 + 0.17 * Math.sin(a * 5 + 0.6), c = Math.cos(a), h = Math.sin(a); return [s * (1.86 + c * 0.82 * q - h * 0.1), gy + 0.3 + (h > 0 ? h * 0.42 * q * (1 - c * 0.45) : h * 0.24)]; }), 0, 0.07, '#f0b04e', { r: 0.03, top: 1.18 }); // clouds of carved wood
     }
     if (L > 1) return;
     // A pair of brass lines let into the ground from post to post: they frame the round floor.
@@ -256,7 +259,10 @@ function paintedEar(k, desc, at, u, v, h, bow, color, { stem = 0.35, pairs = 5, 
   const l = (h * (1 - stem)) / (pairs + 0.6) * 1.5, q = l * 0.27, step = k.level ? 2 : 1;
   for (let i = 0; i < pairs; i += step) { const t = stem + (1 - stem) * (i / pairs), b = S(t), d = T(t), a = Math.atan2(d[0], d[1]); for (const s of [-1, 1]) grain(b, a + s * 0.52, l * step, q * step, s > 0 ? 1.04 : 0.94); }
   grain(S(0.97), Math.atan2(...T(1)), l, q, 1.1);
-  if (leaf && !k.level) for (const s of [-1, 1]) { const b = S(stem * (s > 0 ? 0.35 : 0.6)), r = h * 0.3; k.face(desc, [[0, 0], [0.32, 0.42], [0.75, 0.6], [1, 0.42], [0.7, 0.42], [0.36, 0.26]].map(([x, y]) => at(b[0] + s * x * r * 0.7, b[1] + y * r, o + 0.006))[s > 0 ? 'reverse' : 'slice'](), mul(leaf, s > 0 ? 1 : 0.9)); }
+  if (leaf && !k.level) for (const s of [-1, 1]) { // bowed blades, wide in the middle, their tips hanging
+    const b = S(stem * (s > 0 ? 0.2 : 0.5)), r = h * 0.17, M = [[0, 0, 0.03], [0.2, 0.6, 0.13], [0.52, 1.12, 0.16], [0.95, 1.42, 0.12], [1.35, 1.36, 0]];
+    for (let i = 0; i < 4; i++) { const [x0, y0, w0] = M[i], [x1, y1, w1] = M[i + 1], P = (x, y) => at(b[0] + s * x * r, b[1] + y * r, o + 0.006), f = [P(x0 + w0, y0 - w0 * 0.6), P(x1 + w1, y1 - w1 * 0.6), P(x1 - w1, y1 + w1 * 0.6), P(x0 - w0, y0 + w0 * 0.6)]; if (!w1) f.splice(2, 1); k.face(desc, s > 0 ? f : f.reverse(), mul(leaf, (s > 0 ? 1.02 : 0.92) * (1 + i * 0.05))); }
+  }
 }
 
 define('town.silo', {
@@ -267,14 +273,14 @@ define('town.silo', {
   anchors: (p) => ({ glow: Array.from({ length: 6 }, (_, i) => { const a = (i / 6) * TAU + 0.3; return [Math.sin(a) * (p.radius + 0.6), p.height * 0.815, Math.cos(a) * (p.radius + 0.6), 1.5, 0.8]; }) }),
   build(k, p) {
     const { radius: R, height: H } = p, L = k.level, n = k.pick(36, 18, 10), top = H * 0.79, Q = (a, r, v) => [Math.sin(a) * r, v, Math.cos(a) * r], skin = (u, v, o = 0) => Q(u / R, R + o, v); // u: metres round the tower
-    const paintWall = (a, y) => mul(mix('#ffd9a0', '#ffe9c0', smoothstep(0, 1, y / top) * 0.9 + 0.1 * Math.sin(a * 2 + y * 0.5)), lerp(0.93, 1.02, smoothstep(0, 0.5, y / top)) * (1 - 0.14 * smoothstep(top - 1.3, top, y)));
+    const paintWall = (a, y) => mul(mix('#ffd0ac', '#ffe6cc', smoothstep(0, 1, y / top) * 0.9 + 0.1 * Math.sin(a * 2 + y * 0.5)), lerp(0.93, 1.02, smoothstep(0, 0.5, y / top)) * (1 - 0.14 * smoothstep(top - 1.3, top, y)));
     const cyl = (desc, prof, c, m = n) => { const V = prof.map(([r, y, t = 1, s = 0]) => Array.from({ length: m }, (_, i) => { const a = (i / m) * TAU; return k.vn(Q(a, r, y), typeof c === 'function' ? mul(c(a, y), t) : mul(c, t), [Math.sin(a) * (1 - Math.abs(s)), s, Math.cos(a) * (1 - Math.abs(s))]); })); for (let i = 0; i + 1 < V.length; i++) for (let j = 0; j < m; j++) { const q = (j + 1) % m; k.out(desc, [V[i][j], V[i][q], V[i + 1][q], V[i + 1][j]]); } };
     cyl(WALL, (L > 1 ? [0.4, top] : L ? [0.4, top * 0.5, top] : [0.4, 3.2, 6, 8.6, 11.2, top - 0.5, top]).map((y) => [R, y]), paintWall);
     // Foot of laid stone.
     if (L) cyl(STONE, [[R + 0.3, -0.8, 0.8], [R + 0.3, 0.72], [R, 0.86, 1.1, 0.6]], '#c9bb9d');
     else {
-      cyl(STONE, [[R + 0.1, -0.8], [R + 0.1, 0.9]], '#8f836c', 24);
-      for (let r = 0; r < 2; r++) for (let i = 0; i < 26; i++) { const w = (TAU * R) / 26, u = (i + (r ? 0.5 : 0)) * w; k.at([0, 0, 0], {}, () => stones(k, skin, u + 0.01, u + w - 0.01, r ? 0.36 : -0.3, r ? 0.86 : 0.36, { size: 9, proud: r ? 0.24 : 0.32, o: 0.02 })); }
+      cyl(STONE, [[R + 0.26, -0.8], [R + 0.26, 0.355, 1, 0.5], [R + 0.18, 0.36], [R + 0.18, 0.845, 1, 0.5], [R, 0.86]], '#a8977c', 52);
+      for (let r = 0; r < 2; r++) for (let i = 0; i < 26; i++) { const w = (TAU * R) / 26, u = (i + (r ? 0.5 : 0)) * w; k.at([0, 0, 0], {}, () => stones(k, skin, u + 0.01, u + w - 0.01, r ? 0.36 : -0.3, r ? 0.86 : 0.36, { size: 9, proud: r ? 0.24 : 0.33, o: r ? 0.16 : 0.24 })); }
     }
     // The painted picture: a sun, three hills, a jade field, ears of grain, swallows. Big calm shapes, each lighter above.
     const hill = (a, q) => [3.3 + 0.75 * Math.sin(a * 3 - 0.6) + 0.2 * Math.sin(a * 6), 2.45 + 0.5 * Math.sin(a * 3 + 1.2) + 0.15 * Math.sin(a * 5), 1.65 + 0.26 * Math.sin(a * 3 + 3) + 0.12 * Math.sin(a * 7)][q];
@@ -282,13 +288,13 @@ define('town.silo', {
     for (let s = 0; s < 3; s++) { const m = ((s + 0.5) * TAU / 3 - 0.12) * R, disc = (r, o, c, q = k.pick(10, 7, 4), u = m + 0.35, v = 6.4) => { const V = Array.from({ length: q + 1 }, (_, i) => { const a = (i / q) * Math.PI, x = u - Math.cos(a) * r, h = Math.sin(a) * r; return [1, -1].map((e) => k.vn(skin(x, v + e * h, o), mul(c, 1 + 0.1 * e), Q(x / R, 1, 0))); }); for (let i = 0; i < q; i++) k.out(PAINT, i === 0 ? [V[0][0], V[1][1], V[1][0]] : i === q - 1 ? [V[i][0], V[i][1], V[q][0]] : [V[i][1], V[i + 1][1], V[i + 1][0], V[i][0]]); }; if (!L) disc(1.8, 0.012, '#ffcf8c'); disc(L > 1 ? 1.7 : 1.42, L > 1 ? 0.09 : 0.018, '#f2854a'); }
     if (L > 1) swath(() => 0.86, () => 2.7, 0.03, '#e79a35', '#f3bd4e');
     else {
-      swath((a) => 0.86, (a) => hill(a, 0), 0.022, '#f0b04c', '#f9d684'); swath((a) => 0.86, (a) => hill(a, 1), 0.028, '#5f9a58', '#8fc06c'); swath((a) => 0.86, (a) => hill(a, 2), 0.034, '#dd8a2c', '#f5b545');
-      for (let s = 0; s < 3; s++) { const m = ((s + 0.5) * TAU / 3 - 0.12) * R; for (const [d, h, bow, v] of k.pick([[-2.1, 3.7, -0.8, 1.35], [-1.05, 5.3, -0.4, 1.1], [0.15, 6.6, 0.2, 1.2], [1.35, 5.0, 0.6, 1.1], [2.3, 3.5, 0.9, 1.35]], [[-1.05, 5.3, -0.4, 1.1], [0.15, 6.6, 0.25, 1.2], [1.35, 5.0, 0.6, 1.1]])) paintedEar(k, PAINT, skin, m + d, v, h, bow, mix('#e8992c', '#c96f2c', (d + 2) * 0.1), { pairs: 6, stem: 0.44, o: 0.042, leaf: '#5f9a4e' });
+      swath((a) => 0.86, (a) => hill(a, 0), 0.022, '#ffc470', '#ffe0a0'); swath((a) => 0.86, (a) => hill(a, 1), 0.028, '#78b566', '#a9d67e'); swath((a) => 0.86, (a) => hill(a, 2), 0.034, '#f09a34', '#ffc558');
+      for (let s = 0; s < 3; s++) { const m = ((s + 0.5) * TAU / 3 - 0.12) * R; for (const [d, h, bow, v] of k.pick([[-2.1, 3.7, -0.8, 1.35], [-1.05, 5.3, -0.4, 1.1], [0.15, 6.6, 0.2, 1.2], [1.35, 5.0, 0.6, 1.1], [2.3, 3.5, 0.9, 1.35]], [[-1.05, 5.3, -0.4, 1.1], [0.15, 6.6, 0.25, 1.2], [1.35, 5.0, 0.6, 1.1]])) paintedEar(k, PAINT, skin, m + d, v, h, bow, mix('#f7a834', '#e2853a', (d + 2) * 0.12), { pairs: 6, stem: 0.44, o: 0.042, leaf: '#4f9a58' });
         if (!L) for (const [u, v, q] of [[m - 2.3, 7.6, 0.5], [m + 2.2, 8.5, 0.4]]) for (const e of [-1, 1]) k.face(PAINT, [[0, 0], [e * 0.5, 0.42], [e * 1.25, 0.5], [e * 0.62, 0.12], [e * 0.16, -0.16]].map(([x, y]) => skin(u + x * q, v + y * q, 0.02))[e > 0 ? 'slice' : 'reverse'](), mul('#3f6a78', 1)); } // swallows
     }
     // Hoops with round edges and rivets.
     const hoop = (y, h, c, o = 0.09) => { if (L) { cyl(PAINT, [[R + o * 0.7, y], [R + o * 0.7, y + h, 1.05]], c); return; } cyl(PAINT, [[R, y, 0.66, -0.6], [R + o, y + 0.05, 0.92], [R + o, y + h - 0.05, 1.06], [R, y + h, 1.15, 0.7]], c); for (let i = 0; i < 14; i++) stud(k, BRASS, (u, v, e) => Q(((i + 0.5) / 14) * TAU + u / R, R + o + e, y + h / 2 + v), 0, 0, 0, 0.11, '#eebb55'); };
-    if (L < 2) hoop(H * 0.205, 0.3, BRICK); hoop(H * 0.7, L > 1 ? 0.4 : 0.26, BRICK);
+    if (L < 2) hoop(0.88, 0.26, BRICK); hoop(H * 0.7, L > 1 ? 0.4 : 0.26, BRICK);
     // Frieze under the eaves: jade and gilt points, corbels.
     const f0 = H * 0.7 + 0.26, f1 = top - 0.12;
     if (L) cyl(PAINT, [[R + 0.05, f0], [R + 0.05, f1]], JADE);
@@ -347,24 +353,24 @@ function signBoard(k, at, w, h, o0, o1) {
   frame(k, BRASS, at, -x, x, -y, y, 0.13, o1 - 0.02, o1 + 0.09, GILT, { inner: o1 + 0.004, bevel: 0.04 });
   if (L) return;
   frame(k, GLAZE, at, -x - 0.16, x + 0.16, -y - 0.16, y + 0.16, 0.12, o0, o1 + 0.05, BRICK, { inner: o1, bevel: 0.04 });
-  const r = Math.min(0.34, h * 0.24), cloud = Array.from({ length: 12 }, (_, i) => { const a = (i / 12) * TAU, q = r * (0.86 + 0.2 * Math.cos(3 * a)); return [Math.cos(a) * q, Math.sin(a) * q]; }); // clouds of three lobes on the corners
-  for (const s of [-1, 1]) for (const t of [-1, 1]) { const c = Math.SQRT1_2, P = cloud.map(([u, v]) => [s * (x + 0.06 + (u * c - v * c)), t * (y + 0.06 + (u * c + v * c))]); carve(k, BRASS, at, P, o1 + 0.03, o1 + 0.13, GILT, { r: 0.045 }); k.ball(BRASS, at(s * (x + 0.06), t * (y + 0.06) - r * 0.3, o1 + 0.13), [r * 0.6, r * 0.6, r * 0.3], '#ffd471', { sides: 6, rows: 2 }); }
+  const r = Math.min(0.62, h * 0.42), curl = [[-0.16, -0.16], [0.86, -0.16], [1, -0.02], [0.88, 0.14], [0.62, 0.1], [0.52, 0.24], [0.3, 0.3], [0.24, 0.52], [0.1, 0.62], [0.14, 0.88], [-0.02, 1], [-0.16, 0.86]]; // curling fittings on the corners
+  for (const s of [-1, 1]) for (const t of [-1, 1]) carve(k, BRASS, at, curl.map(([u, v]) => [s * (x + 0.06 - u * r), t * (y + 0.06 - v * r)]), o1 + 0.03, o1 + 0.12, GILT, { r: 0.03, top: 1.15 });
 }
 
 /** Urn on a cornice: a chubby grain jar with a lid. */
 function urn(k, p, s = 1) {
   if (k.level > 1) return;
-  k.at(p, { s }, () => k.turn(CLAY, k.level ? [[0.16, 0], [0.3, 0.3], [0.1, 0.62]] : [[0.2, 0], [0.13, 0.09], [0.3, 0.26], [0.29, 0.42], [0.2, 0.53], [0.24, 0.57], [0.09, 0.67], [0, 0.78]], k.pick(7, 5), (i) => mul('#dc7a55', k.level ? 1 : [0.95, 0.8, 0.98, 1.08, 1, 1.15, 1.1, 1.15][i]), { cap: false }));
+  k.at(p, { s }, () => k.turn(CLAY, k.level ? [[0.16, 0], [0.3, 0.3], [0.1, 0.62]] : [[0.13, 0], [0.3, 0.24], [0.28, 0.44], [0.19, 0.53], [0.24, 0.58], [0, 0.78]], k.pick(6, 5), (i) => mul('#dc7a55', k.level ? 1 : [0.75, 0.98, 1.08, 0.95, 1.15, 1.15][i]), { cap: false }));
 }
 
 define('town.hallFront', {
   close: 6.5,
-  description: 'Front of the old granary behind the trial floor (26 x 5 m, 8 m high), towards +Z: a stepped gable with a grain medallion over a deep door with brass studs, open arcades with sacks, drying maize and lit windows to both sides, brick red pilasters, painted beams, grey-blue tiled roof; at the back shuttered windows, bare bricks, a hoist. A covered bridge with lit windows joins the two silos behind it (span: distance of their axes, back: metres behind the middle, silo: their radius). The glazed board above the door carries the name of the hall (sign layer).',
+  description: 'Front of the old granary behind the trial floor (26 x 5 m, 8 m high), towards +Z: a stepped gable with a grain medallion over a deep door with brass studs, open arcades with sacks, drying maize and lit windows to both sides, brick red pilasters, painted beams, grey-blue tiled roof; at the back shuttered windows, bare bricks, a hoist. A covered bridge with lit windows joins the two silos behind it and carries the head house, a square tower with medallions, a lantern room and two golden tent roofs, 24 m high (span: distance of their axes, back: metres behind the middle, silo: their radius). The glazed board above the door carries the name of the hall (sign layer).',
   radius: 13, params: { w: 26, d: 5, h: 4.9, span: 22, back: 11, silo: 5.5 },
   signs: (p) => [{ id: 'hall-big', at: [0, 4.62, p.d / 2 + 0.94], w: 6.6, h: 1.5, glow: 0.9 }, { id: 'motto-l', at: [-3.35, 1.95, p.d / 2 + 0.36], w: 0.62, h: 3.1, glow: 0 }, { id: 'motto-r', at: [3.35, 1.95, p.d / 2 + 0.36], w: 0.62, h: 3.1, glow: 0 }],
   anchors: (p) => ({ glow: [[-4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8], [4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8], ...[-1, 1].map((s) => [s * 8.65, 3.1, p.d / 2 - 0.75, 1.5, 0.6])] }),
   build(k, p) {
-    const { w, d, h } = p, L = k.level, r = L > 1 ? 0 : 0.14, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, ochre = washed('#ffc88c', { top: h, seed: 4 }), mid = 4.55;
+    const { w, d, h } = p, L = k.level, r = L > 1 ? 0 : 0.14, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, ochre = washed('#ffcf9e', { top: h, seed: 4 }), mid = 4.55;
     // Arcades: a wall 0.4 m thick with round arches, a warm lit room of 1.3 m behind it.
     const arches = [6.72, 10.58].map((u, i) => ({ u, w: 2.85, v0: i ? 0.95 : 0.12, v1: 3.72, arch: 1.12, door: i ? 0 : 1, deep: 0.42 }));
     for (const s of [-1, 1]) {
@@ -374,10 +380,10 @@ define('town.hallFront', {
       else {
         const o = -1.62, X = [mid + 0.35, e - 0.4], R = (u, v, q) => F(s * u, v, q); // back wall, floor, ceiling, ends
         const face = (pts, cs, desc = WALL) => { const v = pts.map((q, i) => { const x = k.vert(R(...q), mul(cs[i], 1)); x.open = 1; return x; }); k.mesh(desc).addFace(s > 0 ? v : v.reverse()); };
-        const warm = (u, v, q) => mix('#e2743a', '#ffeeb0', 1 / (1 + 0.3 * ((u - 8.65) ** 2 + (v - 2.7) ** 2 + (q + 0.8) ** 2))), glow = (pts) => face(pts, pts.map((e) => mul(warm(...e), 1.12))), N = 5; // the light of the lamp, painted
+        const warm = (u, v, q) => mix('#e2743a', '#ffeeb0', 1 / (1 + 0.3 * ((u - 8.65) ** 2 + (v - 2.7) ** 2 + (q + 0.8) ** 2))), glow = (pts) => face(pts, pts.map((e) => mul(warm(...e), 1.12)), GLASS), N = 5; // the light of the lamp, painted
         for (let i = 0; i < N; i++) { const a = lerp(X[0], X[1], i / N), b = lerp(X[0], X[1], (i + 1) / N); face([[a, 0.12, o], [b, 0.12, o], [b, 1.3, o], [a, 1.3, o]], [mul(BRICK, 0.92), mul(BRICK, 0.92), BRICK, BRICK]); for (const [c, d] of [[1.3, 2.6], [2.6, 4]]) glow([[a, c, o], [b, c, o], [b, d, o], [a, d, o]]); }
         face([[X[0], 0.12, -0.3], [X[1], 0.12, -0.3], [X[1], 0.12, o], [X[0], 0.12, o]], ['#dcb98a', '#dcb98a', '#c69a68', '#c69a68']); face([[X[0], 4, o], [X[1], 4, o], [X[1], 4, -0.3], [X[0], 4, -0.3]], ['#a8683c', '#a8683c', '#c98a52', '#c98a52']);
-        glow([[X[0], 0.12, -0.3], [X[0], 0.12, o], [X[0], 4, o], [X[0], 4, -0.3]]); glow([[X[1], 0.12, o], [X[1], 0.12, -0.3], [X[1], 4, -0.3], [X[1], 4, o]]);
+        for (const pts of [[[X[0], 0.12, -0.3], [X[0], 0.12, o], [X[0], 4, o], [X[0], 4, -0.3]], [[X[1], 0.12, o], [X[1], 0.12, -0.3], [X[1], 4, -0.3], [X[1], 4, o]]]) face(pts, pts.map((e) => mul(warm(...e), 1.1)));
         panel(k, PAINT, Fs, X[0], X[1], 1.28, 1.36, o, o + 0.05, CREAM, 'f', 0);
         const B = (u, v, q) => F(u, v, q + o + 0.1), win = { u: s * 6.9, w: 1.5, v0: 1.62, v1: 3.1 };
         sash(k, B, win, { deep: 0.08, bars: [1, 1], tone: BRICK, inside: 'jars', sill: '#f3dfb8', glass: ['#8a4618', '#c98432'], lit: 1 });
@@ -385,15 +391,15 @@ define('town.hallFront', {
         if (s < 0) for (const v of [1.9, 2.6]) { panel(k, WOOD, R, 9.6, 11.6, v - 0.06, v, o, o + 0.3, OAK[1], 'fu', 0); for (let i = 0; i < 3; i++) k.at(R(9.95 + i * 0.62, v, o + 0.17), { s: [1.1, 0.9, 1.2, 1][(i + (v > 2)) % 4] }, () => k.turn(CLAY, [[0.1, 0], [0.16, 0.16], [0.09, 0.32], [0.12, 0.36]], 6, (j) => mul(['#d98a5c', '#efd9a4', '#4f9a8c', '#c9604a'][(i * 3 + (v > 2)) % 4], [0.8, 1, 1.05, 1.15][j]))); } // jars on shelves
         // Harvest in the arcade: sacks in heaps, maize and chillies on a pole under the arch.
         const S = (u, v, q, t) => sack(k, F(s * u, v, q), t);
-        S(5.75, 0.12, -1.05, { ry: 0.2, s: 1.2 }); S(7.6, 0.12, -0.95, { open: 1, s: 1.25, ry: 0.4 });
-        S(10.0, 0.12, -0.8, { s: 1.6, open: 1, grain: '#f6e0a4' }); S(11.15, 0.12, -0.85, { s: 1.65, ry: 0.5, color: '#d6a868' });
+        if (s > 0) S(5.75, 0.12, -1.05, { ry: 0.2, s: 1.2 }); S(7.6, 0.12, -0.95, { open: 1, s: 1.25, ry: 0.4 });
+        S(s > 0 ? 9.75 : 11.4, 0.12, -0.85, { s: 1.65, ry: 0.5, open: +(s > 0), color: '#e0b478' });
         k.ball(GLOW, F(s * 8.65, 2.95, -0.8), [0.34, 0.34, 0.34], '#ffd486', { sides: 8, dark: 0.96, light: 1 });
-        for (const a of arches) { k.rod(WOOD, [F(s * (a.u - 1.45), 3.05, -0.2), F(s * (a.u + 1.45), 3.05, -0.2)], 0.035, 0.035, { sides: 5, colors: OAK, caps: [false, false] }); for (let i = 0; i < 2; i++) drying(k, F(s * (a.u + [-0.95, 0.8][i]), 3.05, -0.2), [0.95, 0.72][i], (i + (a.u > 8)) % 2 ? 'chilli' : 'maize'); }
+        for (const a of arches) { k.rod(WOOD, [F(s * (a.u - 1.45), 3.05, -0.2), F(s * (a.u + 1.45), 3.05, -0.2)], 0.035, 0.035, { sides: 5, colors: OAK, caps: [false, false] }); for (const [x, l, q] of a.u > 8 ? [[-0.9, 0.9, s > 0 ? 'chilli' : 'maize']] : [[0.92, 0.95, 'maize']]) drying(k, F(s * (a.u + x), 3.05, -0.2), l, q); }
       }
-      for (const a of A) voussoirs(k, F, a, BRICK, { wide: 0.3, proud: 0.07 });
+      for (const a of A) { voussoirs(k, F, a, BRICK, { wide: 0.3, proud: 0.07 }); if (!L) for (const q of [-1, 1]) { const m = a.u + q * (a.w / 2 + 0.17); panel(k, STONE, F, m - 0.2, m + 0.2, a.v1 - a.arch - 0.24, a.v1 - a.arch, -0.1, 0.13, CREAM, 'fudlr', 0.04); } } // the ring stands on two blocks
       if (L < 2) { const a = A[1]; panel(k, STONE, F, a.u - a.w / 2 - 0.16, a.u + a.w / 2 + 0.16, a.v0 - 0.16, a.v0 + 0.02, -0.4, 0.17, '#f0e2c4', 'fudlr', 0.04); }
       // Foot of laid stone, pilasters with capitals, the painted beam under the eaves.
-      for (const [a, b] of [[mid, 5.24], [8.2, e - 0.06]]) stones(k, F, s > 0 ? a : -b, s > 0 ? b : -a, -0.4, 0.56, { rows: 2, size: 1.3, proud: 0.1 });
+      for (const [a, b] of [[mid, 5.24], [8.2, e - 0.06]]) stones(k, F, s > 0 ? a : -b, s > 0 ? b : -a, -0.4, 0.56, { rows: 2, size: 1.5, proud: 0.1 });
       for (const u of [8.66, e - 0.42]) {
         if (L > 1) { rect(k, WALL, F, s * u - 0.32, s * u + 0.32, 0.4, h - 0.7, 0.13, BRICK); continue; }
         panel(k, WALL, F, s * u - 0.33, s * u + 0.33, 0.5, h - 0.62, 0, 0.18, BRICK, 'flr', 0.06);
@@ -402,15 +408,15 @@ define('town.hallFront', {
         rect(k, WALL, F, s * u - 0.17, s * u + 0.17, 1.0, 3.3, 0.186, mul(BRICK, 0.86), mul(BRICK, 1.16));
       }
       paintedBeam(k, F, s > 0 ? mid : -e - 0.05, s > 0 ? e + 0.05 : -mid, h - 0.72, h - 0.26, 0, 0.22, 3);
-      if (!L) for (let i = 0; i < 7; i++) { const u = s * lerp(mid + 0.5, e - 0.42, i / 6); k.box(WOOD, F(u, h - 0.17, 0.3), [0.17, 0.2, 0.62], i % 2 ? RED : OAK[1], { faces: 'xXyZ', r: 0 }); } // beam ends under the eaves
+      if (!L) for (let i = 0; i < 6; i++) { const u = s * lerp(mid + 0.5, e - 0.42, i / 5); k.box(WOOD, F(u, h - 0.17, 0.3), [0.17, 0.2, 0.62], i % 2 ? RED : OAK[1], { faces: 'xXyZ', r: 0 }); } // beam ends under the eaves
       // Side: round corners, a loft door with a hoist, a shuttered window, bricks showing.
       const G = s > 0 ? W.right : W.left, rise = 2.0;
       pierced(k, WALL, G, -z + r, z - r, -0.6, h, ochre, [{ u: 0, w: 1.15, v0: 1.55, v1: 2.95, arch: 0.3 }], { step: 2.2, deep: 0.2 });
       for (const q of [-1, 1]) corner(k, WALL, s * e, q * z, s, q, r, -0.6, h, (v) => ochre(q * 3, v));
-      k.face(WALL, [G(-z, h, 0), G(z, h, 0), G(0, h + rise, 0)], [mul('#ffc88c', 0.9), mul('#ffc88c', 0.9), mul('#ffe0ac', 0.98)]);
+      k.face(WALL, [G(-z, h, 0), G(z, h, 0), G(0, h + rise, 0)], [mul('#ffcf9e', 0.92), mul('#ffcf9e', 0.92), mul('#ffdfc0', 1)]);
       if (L < 2) {
         sash(k, G, { u: 0, w: 1.15, v0: 1.55, v1: 2.95, arch: 0.3 }, { deep: 0.2, bars: [1, 2], inside: s > 0 ? 'curtain' : 'jars', shutters: JADE, tone: '#fff0cf' });
-        stones(k, G, -z, z, -0.4, 0.56, { rows: 2, size: 1.4, proud: 0.1 }); panel(k, WALL, G, -z, z, 3.55, 3.78, 0, 0.12, BRICK, 'fud', 0.04);
+        stones(k, G, -z, z, -0.4, 0.56, { rows: 2, size: 1.7, proud: 0.1 }); panel(k, WALL, G, -z, z, 3.55, 3.78, 0, 0.12, BRICK, 'fud', 0.04);
         for (const q of [-1, 1]) panel(k, WALL, G, q * (z - 0.3) - 0.3, q * (z - 0.3) + 0.3, 0.5, h - 0.05, 0, 0.12, BRICK, 'flr', 0.05);
         const y = h - 0.55; // loft door of planks, its beam with a pulley and a sack on the rope
         if (L) rect(k, WOOD, G, -0.45, 0.45, y - 0.2, y + 1.2, 0.05, OAK[0], OAK[1]);
@@ -418,15 +424,15 @@ define('town.hallFront', {
           frame(k, WOOD, G, -0.42, 0.42, y - 0.15, y + 1.05, 0.12, 0, 0.12, OAK[1], { inner: 0.02, bevel: 0.03 }); for (let i = 0; i < 4; i++) pillow(k, WOOD, [G(-0.42 + i * 0.21 + 0.006, y - 0.15, 0.03), G(-0.21 + i * 0.21 - 0.006, y - 0.15, 0.03), G(-0.21 + i * 0.21 - 0.006, y + 1.05, 0.03), G(-0.42 + i * 0.21 + 0.006, y + 1.05, 0.03)], mul(mix(OAK[0], OAK[1], [0.3, 0.6, 0.2, 0.5][i]), 1), facing(G)(0, 0, 1), 0.3);
           k.beam(WOOD, G(0, h + 1.02, -0.2), G(0, h + 1.02, 1.1), 0.18, 0.22, { colors: OAK, end: '#f0cd95', r: 0.03 }); k.at(G(0, h + 0.76, 0.92), { rz: Math.PI / 2 }, () => k.turn(METAL, [[0.14, -0.05], [0.09, 0], [0.14, 0.05]], 10, CHARCOAL, { bottom: true }));
           k.rod(CLOTH, [G(0, h + 0.7, 1.05), G(0, 3.35, 1.05)], 0.018, 0.018, { sides: 3, colors: ['#c9a468', '#ecd09a'], caps: [false, false] }); sack(k, G(0, 2.68, 1.05), { ry: 0.5, s: 0.95 });
-          bare(k, G, s * 1.45, 1.25, 1.1, 0.8, '#f4c98a'); mended(k, G, -s * 1.5, 2.6, 1.0, 0.7, '#ffdcae'); pipe(k, G, -s * (z - 0.62), 0.05, h, { r: 0.07, color: '#d9a05c' });
+          bare(k, G, s * 1.45, 1.2, 1.1, 0.8, '#f8cda2'); mended(k, G, -s * 1.35, 2.75, 0.8, 0.5, '#ffd6ac'); pipe(k, G, -s * (z - 0.62), 0.05, h, { r: 0.07, color: '#d9a05c' });
           panel(k, METAL, G, -s * 1.3 - 0.2, -s * 1.3 + 0.2, 1.1, 1.62, 0, 0.16, '#a9b8ae', 'fudlr', 0.03);
         }
       }
     }
     // Roof of dark blue-grey tiles.
-    const hz = z + 0.95, hx = e + 0.55, top = h + 2.35, RP = (q) => (u, t, up = 0) => { const x = lerp(-hx, hx, u); return [x, top - (top - h + 0.02) * (t * 1.22 - 0.22 * t * t) + 0.34 * Math.abs(x / hx) ** 5 * (0.4 + 0.6 * t) + up, q * t * hz]; }, tiles = { colors: TEAL, r: 0.125, nv: 2, seg: 1, soffit: '#d9975a', thick: 0.14, moss: 0.4 }, cut = (mid - 0.02) / (2 * hx);
-    slope(k, RP(-1), [1, 0, 0], { ...tiles, rolls: 24, r: 0.13, nu: 6, drip: false });
-    for (const s of [-1, 1]) slope(k, (u, t, up = 0) => RP(1)(s < 0 ? lerp(0, 0.5 - cut, u) : lerp(0.5 + cut, 1, u), t, up), [1, 0, 0], { ...tiles, rolls: 11, nu: 3 }); // the gable stands between the two
+    const hz = z + 0.95, hx = e + 0.55, top = h + 2.35, RP = (q) => (u, t, up = 0) => { const x = lerp(-hx, hx, u); return [x, top - (top - h + 0.02) * (t * 1.22 - 0.22 * t * t) + 0.34 * Math.abs(x / hx) ** 5 * (0.4 + 0.6 * t) + up, q * t * hz]; }, tiles = { colors: TEAL, r: 0.125, nv: 2, seg: 1, soffit: '#eb9c66', thick: 0.14, moss: 0.4 }, cut = (mid - 0.02) / (2 * hx);
+    slope(k, RP(-1), [1, 0, 0], { ...tiles, rolls: 15, r: 0.165, nu: 6, drip: false });
+    for (const s of [-1, 1]) slope(k, (u, t, up = 0) => RP(1)(s < 0 ? lerp(0, 0.5 - cut, u) : lerp(0.5 + cut, 1, u), t, up), [1, 0, 0], { ...tiles, rolls: 9, r: 0.135, nu: 3, seg: 2 }); // the gable stands between the two
     k.face(CLAY, [RP(1)(0.5 - cut, 0.5), RP(1)(0.5 + cut, 0.5), RP(1)(0.5 + cut, 0), RP(1)(0.5 - cut, 0)], mul(TEAL[0], 1.1));
     if (L < 2) {
       ridge(k, [0, 0.12, 0.88, 1].map((u) => { const q = RP(1)(u, 0); return [q[0], q[1] + 0.12, 0]; }), 0.17, TEAL, { sides: 7 });
@@ -434,12 +440,12 @@ define('town.hallFront', {
       for (const s of [-1, 1]) { const q = RP(1)(s > 0 ? 1 : 0, 0); if (L) { k.beam(CLAY, [q[0] - s * 0.3, q[1] + 0.2, 0], [q[0] + s * 0.25, q[1] + 0.75, 0], 0.3, 0.36, { colors: TEAL, taper: 0.4 }); continue; } carve(k, CLAY, (u, v, o) => [q[0] + s * u, q[1] + v, o], [[-0.55, 0.02], [0.1, 0.0], [0.2, 0.16], [0.4, 0.34], [0.42, 0.62], [0.3, 0.9], [0.18, 0.66], [-0.02, 0.5], [-0.2, 0.34], [-0.5, 0.26]], -0.13, 0.13, TEAL[0], { r: 0.04, both: true, top: 1.3 }); } // ridge ends like curling leaves
     }
     // Middle: a stepped gable standing out, its door set deep.
-    const steps = [[mid, h + 0.95], [3.2, h + 2.05], [1.85, h + 3.05]], door = { u: 0, w: 3.9, v0: 0.08, v1: 3.42, arch: 0, door: 1, deep: 0.5 }, o1 = 0.3, cream = washed('#ffd79c', { top: 20, seed: 9 });
+    const steps = [[mid, h + 0.95], [3.2, h + 2.05], [1.85, h + 3.05]], door = { u: 0, w: 3.9, v0: 0.08, v1: 3.42, arch: 0, door: 1, deep: 0.5 }, o1 = 0.3, cream = washed('#ffdcae', { top: 20, seed: 9 });
     steps.forEach(([u, v], i) => {
       const v0 = i ? steps[i - 1][1] : -0.4;
       pierced(k, WALL, F, -u, u, v0, v, cream, i ? [] : [door], { o: o1, step: 1.6, r: 0.07 });
-      for (const s of [-1, 1]) k.face(WALL, s > 0 ? [F(u, v0, o1), F(u, v0, -0.5), F(u, v, -0.5), F(u, v, o1)] : [F(-u, v0, -0.5), F(-u, v0, o1), F(-u, v, o1), F(-u, v, -0.5)], [0, 1, 2, 3].map(() => mul('#ffdca4', 0.88)));
-      k.face(WALL, [F(u, Math.max(v0, h), -0.5), F(-u, Math.max(v0, h), -0.5), F(-u, v, -0.5), F(u, v, -0.5)], mul('#ffdca4', 0.9));
+      for (const s of [-1, 1]) k.face(WALL, s > 0 ? [F(u, v0, o1), F(u, v0, -0.5), F(u, v, -0.5), F(u, v, o1)] : [F(-u, v0, -0.5), F(-u, v0, o1), F(-u, v, o1), F(-u, v, -0.5)], [0, 1, 2, 3].map(() => mul('#ffdab8', 0.88)));
+      k.face(WALL, [F(u, Math.max(v0, h), -0.5), F(-u, Math.max(v0, h), -0.5), F(-u, v, -0.5), F(u, v, -0.5)], mul('#ffdab8', 0.9));
       if (L > 1) { panel(k, WALL, F, -u - 0.14, u + 0.14, v, v + 0.22, -0.6, 0.44, BRICK, 'fu'); return; }
       panel(k, WALL, F, -u - 0.2, u + 0.2, v + 0.02, v + 0.24, -0.62, o1 + 0.24, BRICK, 'fudlr', 0.07);
       if (!L) { panel(k, WALL, F, -u - 0.1, u + 0.1, v - 0.13, v + 0.02, -0.5, o1 + 0.13, CREAM, 'fdlr', 0.04); if (i) for (const s of [-1, 1]) urn(k, F(s * (u - 0.22), v + 0.24, -0.1), 0.86); }
@@ -453,8 +459,8 @@ define('town.hallFront', {
     for (const s of [0, 1]) {
       const D = door.w / 2, o = o1 - 0.42, a = s ? 0.02 : -D, b = s ? D : -0.02;
       if (L) { rect(k, PAINT, F, a, b, 0.08, 3.4, L > 1 ? o1 + 0.02 : o1 + 0.015, mul('#2f7a6d', 0.8), '#2f7a6d'); continue; }
-      for (let i = 0; i < 4; i++) { const u0 = lerp(a, b, i / 4) + 0.008, u1 = lerp(a, b, (i + 1) / 4) - 0.008; for (const [v0, v1, t] of [[0.08, 1.7, 0.86], [1.7, 3.42, 1.02]]) pillow(k, PAINT, [F(u0, v0, o), F(u1, v0, o), F(u1, v1, o), F(u0, v1, o)], [0.92, 0.92, 1.08, 1.08].map((q) => mul('#35877a', q * t * [1, 0.94, 1.05, 0.97][i])), [0, 0, 1], 0.28); }
-      for (const v of [0.45, 1.05, 2.4, 3.0]) { panel(k, BRASS, F, a + 0.05, b - 0.05, v - 0.07, v + 0.07, o, o + 0.035, '#d99f45', 'fud', 0); for (let i = 0; i < 5; i++) stud(k, BRASS, F, lerp(a + 0.22, b - 0.22, i / 4), v, o + 0.035, 0.085, '#ffd471'); }
+      for (let i = 0; i < 4; i++) { const u0 = lerp(a, b, i / 4) + 0.008, u1 = lerp(a, b, (i + 1) / 4) - 0.008; pillow(k, PAINT, [F(u0, 0.08, o), F(u1, 0.08, o), F(u1, 3.42, o), F(u0, 3.42, o)], [0.82, 0.82, 1.1, 1.1].map((q) => mul('#3a9384', q * [1, 0.94, 1.05, 0.97][i])), [0, 0, 1], 0.28); }
+      for (const v of [0.45, 1.05, 2.4, 3.0]) { panel(k, BRASS, F, a + 0.05, b - 0.05, v - 0.07, v + 0.07, o, o + 0.035, '#d99f45', 'fud', 0); for (let i = 0; i < 4; i++) stud(k, BRASS, F, lerp(a + 0.25, b - 0.25, i / 3), v, o + 0.035, 0.105, '#ffd471'); }
       const x = s ? a + 0.34 : b - 0.34, ringAt = (R, q) => Array.from({ length: 14 }, (_, i) => F(x + Math.cos((i / 14) * TAU) * R, 1.7 + Math.sin((i / 14) * TAU) * R, q));
       k.face(BRASS, ringAt(0.27, o + 0.03), mul('#c98a36', 1)); k.face(BRASS, ringAt(0.21, o + 0.045), mul('#f0bb58', 1)); k.ball(BRASS, F(x, 1.62, o + 0.05), [0.24, 0.22, 0.16], '#ffd471', { sides: 9 });
       k.rod(BRASS, Array.from({ length: 10 }, (_, i) => F(x + Math.sin((i / 9) * TAU) * 0.17, 1.52 - Math.cos((i / 9) * TAU) * 0.17, o + 0.12)), 0.03, 0.03, { sides: 4, colors: ['#b98435', '#ffe09a'], caps: [false, false] });
@@ -476,11 +482,11 @@ define('town.hallFront', {
     }
     // The back: pilasters, shuttered windows, a loading door under a small roof, a creeper, bare bricks, a downpipe.
     const Bk = W.back, sides = [-9.4, -5.4, 5.4, 9.4], load = { u: 0, w: 2.2, v0: 0.5, v1: 2.75, door: 1, deep: 0.3 }, hole = sides.map((u) => ({ u, w: 1.3, v0: 1.75, v1: 3.1 }));
-    pierced(k, WALL, Bk, -e + r, e - r, -0.6, h, ochre, [...hole, load], { step: 3, deep: 0.2 });
+    pierced(k, WALL, Bk, -e + r, e - r, -0.6, h, ochre, [...hole, load], { step: 5, deep: 0.2 });
     if (L < 2) {
-      hole.forEach((q, i) => sash(k, Bk, q, { deep: 0.2, bars: [1, 1], inside: ['curtain', 'sacks', 'jars', 'lamp'][i], shutters: i % 3 ? BRICK : JADE, closed: i % 2, tone: '#fff0cf' }));
+      hole.forEach((q, i) => sash(k, Bk, q, { deep: 0.2, bars: [1, 1], inside: ['curtain', 'sacks', 'jars', 'lamp'][i], shutters: i % 3 ? BRICK : JADE, closed: i !== 1, tone: '#fff0cf' }));
       for (const u of [-e + 0.35, -7.4, -2.4, 2.4, 7.4, e - 0.35]) panel(k, WALL, Bk, u - 0.28, u + 0.28, 0.4, h - 0.1, 0, 0.13, BRICK, L ? 'f' : 'flr', 0.05);
-      panel(k, WALL, Bk, -e, e, 3.65, 3.86, 0, 0.1, CREAM, L ? 'f' : 'fud', 0.04); stones(k, Bk, -e, e, -0.4, 0.42, { rows: 1, size: 1.4, proud: 0.1 });
+      panel(k, WALL, Bk, -e, e, 3.65, 3.86, 0, 0.1, CREAM, L ? 'f' : 'fud', 0.04); stones(k, Bk, -e, e, -0.4, 0.42, { rows: 1, size: 1.9, proud: 0.1 });
       if (L) rect(k, WOOD, Bk, -1.1, 1.1, 0.5, 2.75, 0.02, OAK[0], OAK[1]);
       else {
         rect(k, WALL, Bk, -1.1, 1.1, 0.5, 2.75, -0.28, '#5a351f');
@@ -488,11 +494,11 @@ define('town.hallFront', {
         for (const v of [0.9, 2.2]) panel(k, METAL, Bk, -1.08, 1.08, v, v + 0.12, -0.27, -0.23, CHARCOAL, 'fud', 0);
         k.at([0, 0, 0], { ry: Math.PI }, () => slope(k, (u, t, up = 0) => [lerp(-1.7, 1.7, u), 3.62 - 0.42 * t + up, z + 0.05 + t * 1.05], [1, 0, 0], { colors: TEAL, rolls: 8, r: 0.09, nu: 1, nv: 2, seg: 1, thick: 0.1, drip: false }));
         for (const s of [-1, 1]) k.beam(WOOD, Bk(s * 1.45, 2.55, 0.05), Bk(s * 1.45, 3.15, 0.85), 0.1, 0.12, { colors: OAK, end: null });
-        panel(k, STONE, Bk, -1.5, 1.5, -0.4, 0.5, 0, 0.55, '#d6c6a5', 'fulr', 0.05); sack(k, Bk(1.95, 0, 0.45), { ry: 0.3 });
-        bare(k, Bk, -6.6, 1.15, 1.3, 0.9, '#f4c98a'); mended(k, Bk, 4.0, 1.35, 1.5, 0.9, '#ffdcae');
+        panel(k, STONE, Bk, -1.5, 1.5, -0.4, 0.5, 0, 0.55, '#d6c6a5', 'fulr', 0.05); 
+        bare(k, Bk, -6.6, 1.15, 1.3, 0.9, '#f8cda2'); mended(k, Bk, 4.0, 1.35, 1.5, 0.9, '#ffd6ac');
         for (const u of [-7.95]) pipe(k, Bk, u, 0.1, h, { r: 0.07, color: '#d9a05c' }); vent(k, Bk, -4.0, 3.0, 0.7, 0.5, '#d9c39a');
       }
-      vine(k, Bk, e - 2.6, 0.1, 4.3, 1.7, { avoid: [[8.4, 10.4, 1.4, 3.3]] });
+      vine(k, Bk, e - 2.6, 0.1, 3.4, 1.4, { avoid: [[8.4, 10.4, 1.4, 3.3]] });
     }
     if (p.span) bridgeRoom(k, p);
   },
@@ -503,20 +509,52 @@ function bridgeRoom(k, p) {
   const L = k.level, x = p.span / 2 - p.silo + 0.55, z = -p.back, y0 = 11.3, y1 = 13.7, hw = 1.35, wood = mul(BRICK, 1.02);
   for (const s of [1, -1]) {
     const F = (u, v, o = 0) => [s * u, v, z + s * (hw + o)];
-    rect(k, WALL, F, -x, x, y0, y1, 0, mul('#ffd9a0', 0.94), mul('#ffe6b8', 1)); if (L > 1) { rect(k, GLASS, F, -x + 0.8, x - 0.8, y0 + 1.1, y1 - 0.45, 0.02, '#7fb4bf', '#d8ecdf'); rect(k, PAINT, F, -x, x, y0, y0 + 0.75, 0.03, JADE); continue; }
+    rect(k, WALL, F, -x, x, y0, y1, 0, mul('#ffd2ac', 0.94), mul('#ffe3c8', 1)); if (L > 1) { rect(k, GLASS, F, -x + 0.8, x - 0.8, y0 + 1.1, y1 - 0.45, 0.02, '#7fb4bf', '#d8ecdf'); rect(k, PAINT, F, -x, x, y0, y0 + 0.75, 0.03, JADE); continue; }
     panel(k, PAINT, F, -x, x, y0 - 0.12, y0 + 0.14, -0.1, 0.14, wood, 'fud', 0); panel(k, PAINT, F, -x, x, y1 - 0.3, y1 - 0.06, -0.1, 0.12, wood, 'fud', 0); rect(k, PAINT, F, -x, x, y0 + 0.14, y0 + 0.86, 0.02, mul(JADE, 0.86), mul(JADE, 1.05));
-    const n = k.pick(8, 4);
+    const n = k.pick(6, 4);
     for (let i = 0; i < n; i++) { const a = lerp(-x, x, i / n) + 0.16, b = lerp(-x, x, (i + 1) / n) - 0.16, t = 1 + 0.05 * Math.sin(i * 2.3); rect(k, GLASS, F, a, b, y0 + 1.02, y1 - 0.42, 0.02, mul('#7fb4bf', t), mul('#dcefe2', t)); if (!L) { panel(k, WOOD, F, b, b + 0.32, y0 + 0.1, y1 - 0.1, 0, 0.1, wood, 'flr', 0); panel(k, WOOD, F, (a + b) / 2 - 0.03, (a + b) / 2 + 0.03, y0 + 1.02, y1 - 0.42, 0.02, 0.07, CREAM, 'flr', 0); rect(k, PAINT, F, a + 0.1, b - 0.1, y0 + 0.28, y0 + 0.72, 0.03, mul(GILT, 0.95), mul(GILT, 1.1)); } }
     for (const e of [-1, 1]) { k.beam(WOOD, F(e * (x - 0.1), y0 - 2.0, -0.2), F(e * (x - 2.4), y0 - 0.1, -0.2), 0.26, 0.3, { colors: OAK, end: null }); }
   }
   k.face(WOOD, [[-x, y0 - 0.1, z - hw], [x, y0 - 0.1, z - hw], [x, y0 - 0.1, z + hw], [-x, y0 - 0.1, z + hw]], mul(OAK[0], 0.9));
-  const roofAt = (cx, half, eave, top, out) => { for (const s of [1, -1]) slope(k, (u, t, up = 0) => [lerp(cx - half, cx + half, u), top - (top - eave) * (t * 1.25 - 0.25 * t * t) + up, z + s * t * out], [1, 0, 0], { colors: GOLD, rolls: Math.round(half * 1.6), r: 0.16, nu: 2, nv: 1, seg: 1, soffit: '#d9975a', thick: 0.14, drip: false }); ridge(k, [[cx - half - 0.1, top + 0.1, z], [cx + half + 0.1, top + 0.1, z]], 0.16, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 6 }); };
+  const roofAt = (cx, half, eave, top, out) => { for (const s of [1, -1]) slope(k, (u, t, up = 0) => [lerp(cx - half, cx + half, u), top - (top - eave) * (t * 1.25 - 0.25 * t * t) + up, z + s * t * out], [1, 0, 0], { colors: GOLD, rolls: Math.round(half * 1.3), r: 0.17, nu: 2, nv: 1, seg: 1, soffit: '#eb9c66', thick: 0.14, drip: false }); ridge(k, [[cx - half - 0.1, top + 0.1, z], [cx + half + 0.1, top + 0.1, z]], 0.16, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 6 }); };
   roofAt(0, x - 0.2, y1 - 0.05, y1 + 1.35, hw + 0.75);
-  // Turret in the middle with the medallion of the hall on both sides.
-  const tw = 1.75, ty = y1 + 2.3;
-  for (const s of [1, -1]) { const F = (u, v, o = 0) => [s * u, v, z + s * (hw + 0.25 + o)]; k.face(WALL, [F(-tw, y0 + 0.4), F(tw, y0 + 0.4), F(tw, ty), F(0, ty + 1.35), F(-tw, ty)], [mul('#ffd9a0', 0.95), mul('#ffd9a0', 0.95), col('#ffe6b8'), col('#ffe6b8'), col('#ffe6b8')]); const G = (u, v, o = 0) => [s * (tw + o), v, z - s * u]; rect(k, WALL, G, -hw - 0.25, hw + 0.25, y0 + 0.4, ty, 0, mul('#ffd9a0', 0.9), mul('#ffe0ac', 0.98)); if (L < 2) { medallion(k, F, 0, y1 + 1.35, 1.05, 0, { plain: 1 }); for (const e of [-1, 1]) panel(k, WOOD, F, e * (tw - 0.1) - 0.14, e * (tw - 0.1) + 0.14, y0 + 0.4, ty, 0, 0.12, wood, 'flr', 0); panel(k, PAINT, F, -tw, tw, y0 + 0.4, y0 + 0.7, 0, 0.2, wood, 'fud', 0); if (!L) rect(k, GLASS, F, -0.9, 0.9, y0 + 1.0, y1 + 0.1, 0.03, '#7fb4bf', '#dcefe2'); } }
-  for (const s of [1, -1]) slope(k, (u, t, up = 0) => [s * t * (tw + 0.6), ty + 1.55 - 1.75 * (t * 1.25 - 0.25 * t * t) + 0.2 * t ** 4 + up, lerp(z + hw + 0.75, z - hw - 0.75, u)], [0, 0, 1], { colors: GOLD, rolls: 8, r: 0.12, nu: 1, nv: 2, seg: 1, soffit: '#d9975a', thick: 0.14, drip: false });
-  ridge(k, [[0, ty + 1.64, z + hw + 0.95], [0, ty + 1.64, z - hw - 0.95]], 0.17, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 7 });
+  headHouse(k, z, y0 + 0.3, y1 + 0.9);
+}
+
+/** Tent roof over a square: half widths a (eaves) and b (top), corners that sweep up. */
+function tent(k, z, ya, yb, a, b, rolls, r, { nu = 4, nv = 2, soffit = null } = {}) {
+  const top = (t) => yb - (yb - ya) * (t * 1.45 - 0.45 * t * t), P = (q) => (u, t, up = 0) => { const e = u * 2 - 1, h = lerp(b, a, t), x = e * h, o = h, y = top(t) + 0.5 * Math.abs(e) ** 5 * t * t + up; return [[x, y, z + o], [o, y, z - x], [-x, y, z - o], [-o, y, z + x]][q]; };
+  for (let q = 0; q < 4; q++) {
+    slope(k, P(q), q % 2 ? [0, 0, 1] : [1, 0, 0], { colors: GOLD, rolls: q === 2 ? rolls >> 1 : rolls, r, nu, nv, seg: 1, soffit, board: BRICK, thick: 0.16, drip: false });
+    if (k.level < 2) { const n = k.pick(3, 2); for (let i = 0; i < n; i++) k.beam(PAINT, P(q)(1, i / n, 0.06), P(q)(1, (i + 1 + (i === n - 1 ? 0.12 : 0)) / n, i === n - 1 ? 0.22 : 0.06), 0.2, 0.22, { colors: [mul(BRICK, 0.95), mul(BRICK, 1.15)], end: i === n - 1 ? GILT : null, r: 0 }); }
+  }
+}
+
+/** The head house over the bridge, the landmark of the town: a square tower with the medallion of the hall, a lit lantern room, two golden tent roofs, a gilt gourd. */
+function headHouse(k, z, y0, y1) {
+  const L = k.level, w = 2.05, y2 = y1 + 3.3, wall = [col('#ffcfa8'), col('#ffe6cc')], side = [(u, v, o) => [u, v, z + w + o], (u, v, o) => [w + o, v, z - u], (u, v, o) => [-u, v, z - w - o], (u, v, o) => [-w - o, v, z + u]];
+  side.forEach((F, q) => {
+    rect(k, WALL, F, -w, w, y0, y2 + 0.2, 0, wall[0], wall[1]);
+    if (L > 1) { rect(k, PAINT, F, -w, w, y1 - 0.1, y1 + 0.4, 0.06, BRICK); k.face(PAINT, Array.from({ length: 6 }, (_, i) => F(Math.cos((i / 6) * TAU) * 1.1, y1 + 1.9 + Math.sin((i / 6) * TAU) * 1.1, 0.06)), mix(GILT, '#2f5a58', 0.4)); return; }
+    for (const e of [-1, 1]) panel(k, WALL, F, e * (w - 0.22) - 0.26, e * (w - 0.22) + 0.26, y0, y2, 0, 0.16, BRICK, 'flr', 0);
+    panel(k, PAINT, F, -w - 0.16, w + 0.16, y1 - 0.12, y1 + 0.12, 0, 0.3, BRICK, 'fud', 0); panel(k, PAINT, F, -w - 0.1, w + 0.1, y2 - 0.42, y2, 0, 0.24, JADE, 'fd', 0);
+    if (q % 2 === 0) medallion(k, F, 0, y1 + 1.5, 1.22, 0, { plain: 1 });
+    else { rect(k, LIT, F, -0.62, 0.62, y1 + 0.7, y1 + 2.3, 0.02, '#a8602a', '#d99a50'); if (!L) for (const e of [-0.62, 0, 0.62]) panel(k, WOOD, F, e - 0.05, e + 0.05, y1 + 0.62, y1 + 2.38, 0, 0.08, CREAM, 'flr', 0); }
+    if (!L && q % 2 === 0) for (let i = 0; i < 5; i++) rect(k, PAINT, F, -1.55 + i * 0.64, -1.55 + i * 0.64 + 0.5, y2 - 0.34, y2 - 0.1, 0.25, GILT, '#ffd98a');
+    if (!L && q % 2 === 0) for (const e of [-1, 1]) k.beam(WOOD, F(e * 1.3, y0 - 0.9, -0.75), F(e * 1.3, y0 + 0.05, 0.05), 0.24, 0.26, { colors: OAK, end: null, r: 0 }); // it stands out over the bridge on struts
+  });
+  k.face(WOOD, [[-w, y0, z - w], [w, y0, z - w], [w, y0, z + w], [-w, y0, z + w]], mul(OAK[0], 0.9));
+  tent(k, z, y2 + 0.05, y2 + 1.75, w + 1.15, 1.1, 5, 0.16, { soffit: '#eb9c66' });
+  // Lantern room: lit panes between red posts, day and night.
+  const v = 1.12, y3 = y2 + 1.6, y4 = y3 + 1.35;
+  for (let q = 0; q < 4; q++) {
+    const F = (u, h, o) => [[u, h, z + v + o], [v + o, h, z - u], [-u, h, z - v - o], [-v - o, h, z + u]][q];
+    rect(k, LIT, F, -v, v, y3, y4, 0, '#b06a2c', '#e2a85c'); if (L > 1) continue;
+    for (const e of L ? [-1, 1] : [-1, -0.33, 0.33, 1]) panel(k, WOOD, F, e * (v - 0.08) - 0.08, e * (v - 0.08) + 0.08, y3, y4, 0, 0.08, BRICK, 'flr', 0);
+    panel(k, PAINT, F, -v - 0.06, v + 0.06, y3 + 0.12, y3 + 0.36, 0, 0.14, JADE, 'fu', 0);
+  }
+  tent(k, z, y4 - 0.05, y4 + 1.75, v + 0.8, 0.14, 4, 0.11, { nu: 2, nv: 1, soffit: '#eb9c66' });
+  k.at([0, y4 + 1.7, z], {}, () => k.turn(BRASS, L ? [[0.3, 0], [0.36, 0.5], [0, 1.4]] : [[0.3, 0], [0.18, 0.16], [0.4, 0.48], [0.38, 0.66], [0.15, 0.86], [0.25, 1.04], [0.2, 1.18], [0, 1.45]], k.pick(10, 5, 4), (i) => mul(GILT, L ? 1.05 : [0.85, 0.8, 1.05, 1.15, 0.9, 1.1, 1.2, 1.2][i]), { cap: false }));
 }
 
 define('town.stand', {
@@ -537,12 +575,11 @@ define('town.stand', {
         k.box(WOOD, [e, y + 0.02, z - (i + 0.5) * (d / n) + (i || L ? 0 : 0.03)], [w + 0.14, 0.12, (d / n) * (L ? 1 : 0.95)], c, { faces: L ? 'xXYZ' : 'xXYzZ', r: L || i ? 0 : 0.03 });
         if (!L) for (const s of [-1, 1]) for (const v of [-0.08, 0.08]) k.face(METAL, Array.from({ length: 5 }, (_, j) => { const a = -(j / 5) * TAU; return at(s * (w / 2 - 0.12) + Math.cos(a) * 0.022, v + Math.sin(a) * 0.022, -0.003); }), mul(CHARCOAL, 1.2));
       }
-      if (L < 2) for (let i = 0; i < k.pick(8, 5); i++) if (L || rng() < 0.62) {
+      if (L < 2) for (let i = 0; i < k.pick(8, 5); i++) if (L || rng() < 0.42) {
         const x = lerp(-w / 2 + 0.8, w / 2 - 0.8, (i + 0.5) / k.pick(8, 5)) + rng.range(-0.2, 0.2), c = cs[(i + r * 2) % 5], y1 = y + 0.08;
-        if (L) { k.box(CANVAS, [x, y1 + 0.05, z - 0.4], [0.48, 0.1, 0.46], c, { faces: 'xXYZ', top: 0.88 }); continue; }
-        // Stuffed cushion: round seams, a button that pulls the middle down.
-        const g = 4, H = (a, b) => 0.045 + 0.13 * (Math.max(0, 1 - Math.abs(a) ** 4) * Math.max(0, 1 - Math.abs(b) ** 4)) ** 0.5 - 0.04 * Math.max(0, 1 - Math.hypot(a, b) * 1.6);
-        k.at([x, y1, z - 0.42], { ry: rng.range(-0.2, 0.2) }, () => { k.sheet(CANVAS, g, g, (u, v) => { const a = u * 2 - 1, b = 1 - v * 2, q = 1 - 0.07 * a * a * b * b; return { p: [a * 0.26 * q, H(a, b), b * 0.25 * q], c: mul(c, 0.72 + H(a, b) * 2.6) }; }); k.box(CANVAS, [0, 0.025, 0], [0.49, 0.06, 0.47], mul(c, 0.72), { faces: 'xXzZ', r: 0 }); });
+        if (L) { k.at([x, y1, z - 0.42], {}, () => k.turn(CANVAS, [[0.27, 0], [0.25, 0.08], [0, 0.12]], 6, (i) => mul(c, [0.75, 1, 1.05][i]), { cap: false })); continue; }
+        // Round stuffed cushion: full sides, a piped seam, a button that pulls the middle down.
+        k.at([x, y1, z - 0.42], { ry: rng.range(-0.5, 0.5) }, () => k.turn(CANVAS, [[0.25, 0], [0.285, 0.045], [0.27, 0.1], [0.14, 0.145], [0, 0.11]], 10, (i, j) => mul(c, [0.6, 0.85, 1.06, 1.15, 0.8][i] * (j % 2 ? 0.96 : 1.03)), { cap: false }));
       }
     }
     // Back: posts with round heads, boards with gaps, a rail.
@@ -566,7 +603,7 @@ define('town.fence', {
   radius: 1.5, params: { length: 3 },
   build(k, p) {
     const w = p.length, L = k.level;
-    for (const s of [-1, 1]) { k.box(PAINT, [s * w / 2, 0.42, 0], [0.17, 1.14, 0.17], RED, { faces: 'xXYzZ', tone: [1.06, 0.84] }); if (!L) k.ball(PAINT, [s * w / 2, 0.95, 0], [0.23, 0.2, 0.23], GILT, { sides: 5, rows: 3 }); }
+    for (const s of [-1, 1]) { k.box(PAINT, [s * w / 2, 0.42, 0], [0.17, 1.14, 0.17], RED, { faces: L ? 'xXYzZ' : 'xXzZ', tone: [1.06, 0.84], r: 0 }); if (!L) k.at([s * w / 2, 0, 0], {}, () => k.turn(PAINT, [[0.125, 0.97], [0.09, 1.0], [0.125, 1.07], [0.08, 1.14], [0, 1.16]], 8, (i) => mul(GILT, [1, 0.8, 1.05, 1.2, 1.25][i]), { cap: false })); }
     if (L > 1) { for (const s of [1, -1]) { const f = [[-w / 2, 0.3, 0], [w / 2, 0.3, 0], [w / 2, 0.85, 0], [-w / 2, 0.85, 0]]; k.face(WOOD, s > 0 ? f : f.reverse(), mul('#f0d3a0', 0.95)); } return; }
     for (const y of [0.28, 0.76]) k.beam(WOOD, [-w / 2, y, 0], [w / 2, y, 0], 0.07, 0.1, { colors: ['#c98d50', '#edc182'], end: null });
     const n = 7;
@@ -616,14 +653,14 @@ define('town.gate', {
       k.face(WALL, [[s * b, -0.4, s * 0.2], [s * b, -0.4, -s * 0.2], [s * b, h, -s * 0.2], [s * b, h, s * 0.2]], mul('#ffc88c', 0.9));
       if (!L) { moonLattice(k, (u, v, o) => [s * u, v, o], m, 1.38, 0.62, '#c9683f'); k.box(WALL, [s * (b + 0.02), 1.05, 0], [0.42, 2.9, 0.56], BRICK, { faces: 'xXzZ', r: 0.05 }); k.box(STONE, [s * (b + 0.02), 2.56, 0], [0.56, 0.16, 0.7], CREAM, { faces: 'xXyYzZ', r: 0.04 }); urn(k, [s * (b + 0.02), 2.64, 0], 0.9); }
       if (L > 1) k.beam(CLAY, [s * a, h + 0.14, 0], [s * b, h + 0.14, 0], 0.6, 0.3, { colors: GOLD, back: false });
-      else { for (const z of [1, -1]) slope(k, (u, t, up = 0) => [s * lerp(a, b - 0.2, u), h + 0.42 - 0.34 * t + up, z * t * 0.46], [1, 0, 0], { colors: GOLD, rolls: 6, r: 0.08, nu: 1, nv: 1, seg: 1, thick: 0.1, drip: false, soffit: null }); ridge(k, [[s * a, h + 0.46, 0], [s * (b - 0.2), h + 0.46, 0]], 0.1, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 6 }); }
+      else { for (const z of [1, -1]) slope(k, (u, t, up = 0) => [s * lerp(a, b - 0.2, u), h + 0.42 - 0.34 * t + up, z * t * 0.46], [1, 0, 0], { colors: GOLD, rolls: 5, r: 0.09, nu: 1, nv: 1, seg: 1, thick: 0.1, drip: false, soffit: null }); ridge(k, [[s * a, h + 0.46, 0], [s * (b - 0.2), h + 0.46, 0]], 0.1, [mul(BRICK, 0.9), mul(BRICK, 1.15)], { sides: 6 }); }
       if (!L) { k.at([s * (x0 + 1.05), 0, 0.62], { s: 0.95 }, () => sheaf(k)); if (s > 0) sack(k, [s * (x0 + 1.75), 0, 0.62], { ry: s * 0.4, open: 1 }); }
     }
     // Two painted beams, the board between them, the roof.
-    for (const s of [1, -1]) { const at = (u, v, o) => [s * u, v, s * o]; paintedBeam(k, at, -x0 - 0.95, x0 + 0.95, 3.32, 3.62 + 0.06, -0.24, 0.24, 5, { faces: s > 0 ? 'fudlr' : 'f' }); paintedBeam(k, at, -x0 - 0.8, x0 + 0.8, 4.62, 4.9, -0.24, 0.24, 5, { faces: s > 0 ? 'fudlr' : 'f', field: BRICK, ground: JADE, blossom: 0 }); if (L < 2) signBoard(k, (u, v, o) => [s * u, 4.12 + v, s * o], w, 0.98, 0, 0.32); }
+    for (const s of [1, -1]) { const at = (u, v, o) => [s * u, v, s * o]; paintedBeam(k, at, -x0 - 0.95, x0 + 0.95, 3.32, 3.62 + 0.06, -0.24, 0.24, 3, { faces: s > 0 ? 'fudlr' : 'f' }); paintedBeam(k, at, -x0 - 0.8, x0 + 0.8, 4.62, 4.9, -0.24, 0.24, 5, { faces: s > 0 ? 'fudlr' : 'f', field: BRICK, ground: JADE, blossom: 0 }); if (L < 2) signBoard(k, (u, v, o) => [s * u, 4.12 + v, s * o], w, 0.98, 0, 0.32); }
     if (L > 1) k.box(GLAZE, [0, 4.12, 0], [w + 0.3, 1.2, 0.5], '#2c4a4a', { faces: 'zZ' });
     const X = x0 + 1.75, ye = 4.98, yt = 6.35;
-    for (const s of [1, -1]) slope(k, (u, t, up = 0) => { const x = lerp(-X, X, u); return [x, yt - (yt - ye) * (t * 1.32 - 0.32 * t * t) + 0.62 * Math.abs(x / X) ** 4 * (0.45 + 0.55 * t) + up, s * t * 1.75]; }, [1, 0, 0], { colors: GOLD, rolls: 15, r: 0.14, nu: 5, nv: 2, seg: 1, soffit: '#dba05e', board: BRICK, thick: 0.16 });
+    for (const s of [1, -1]) slope(k, (u, t, up = 0) => { const x = lerp(-X, X, u); return [x, yt - (yt - ye) * (t * 1.32 - 0.32 * t * t) + 0.62 * Math.abs(x / X) ** 4 * (0.45 + 0.55 * t) + up, s * t * 1.75]; }, [1, 0, 0], { colors: GOLD, rolls: 13, r: 0.15, nu: 5, nv: 2, seg: 2, soffit: '#f0a468', board: BRICK, thick: 0.16 });
     const R = (u) => yt + 0.62 * Math.abs(u) ** 4 * 0.45 + 0.1;
     ridge(k, [-1.02, -0.8, -0.5, 0, 0.5, 0.8, 1.02].map((u) => [u * X, R(u), 0]), 0.16, [mul(BRICK, 0.92), mul(BRICK, 1.15)], { sides: 8 });
     if (L < 2) for (const s of [-1, 1]) {
@@ -642,17 +679,17 @@ function sheaf(k) {
   const { rng } = k, n = 8;
   k.turn(STRAW, [[0.27, 0], [0.125, 0.5], [0.24, 0.88], [0.16, 0.97]], n, (i, j) => mul('#f3cd76', [0.78, 0.88, 1.08, 1][i] * (j % 2 ? 0.93 : 1.04)));
   k.turn(CANVAS, [[0.15, 0.46], [0.16, 0.56]], 8, (i) => mul(BRICK, [0.85, 1.1][i]), { cap: false });
-  for (let i = 0; i < 7; i++) { // ears: a stalk that bows, a plump head, a beard
-    const a = i * 2.4 + rng.range(-0.2, 0.2), q = Math.sqrt((i + 0.5) / 7), r = 0.05 + 0.17 * q, out = 0.05 + 0.24 * q, x = Math.cos(a), z = Math.sin(a), c = mul(i % 3 ? '#f0b84a' : '#f7cf6c', rng.range(0.96, 1.05)), y = 0.92 + rng.range(-0.03, 0.03) + (1 - q) * 0.1;
-    const P = [[r, 0], [r + out * 0.25, 0.13], [r + out * 0.6, 0.23], [r + out, 0.24], [r + out * 1.35, 0.17], [r + out * 1.55, 0.08]].map(([d, h]) => [x * d, y + h, z * d]);
+  for (let i = 0; i < 6; i++) { // ears: a stalk that bows, a plump head, a beard
+    const a = i * 2.4 + rng.range(-0.2, 0.2), q = Math.sqrt((i + 0.5) / 6), r = 0.05 + 0.17 * q, out = 0.05 + 0.24 * q, x = Math.cos(a), z = Math.sin(a), c = mul(i % 3 ? '#f0b84a' : '#f7cf6c', rng.range(0.96, 1.05)), y = 0.92 + rng.range(-0.03, 0.03) + (1 - q) * 0.1;
+    const P = [[r, 0], [r + out * 0.2, 0.13], [r + out * 0.5, 0.27], [r + out * 0.85, 0.36], [r + out * 1.15, 0.38], [r + out * 1.4, 0.33]].map(([d, h]) => [x * d, y + h, z * d]);
     k.rod(STRAW, P.slice(0, 2), 0.013, 0.016, { sides: 3, colors: [mul(c, 0.84), c], caps: [false, false] });
-    for (const [f, t, r0, r1] of [[1, 2, 0.018, 0.066], [2, 3, 0.066, 0.064], [3, 5, 0.064, 0.006]]) k.rod(STRAW, t > 4 ? [P[3], P[5]] : P.slice(f, t + 1), r0, r1, { sides: 4, colors: [mul(c, 0.86), mul(c, 1.12)], caps: [false, false] });
+    for (const [f, t, r0, r1] of [[1, 2, 0.02, 0.078], [2, 3, 0.078, 0.07], [3, 5, 0.07, 0.008]]) k.rod(STRAW, t > 4 ? [P[3], P[5]] : P.slice(f, t + 1), r0, r1, { sides: 4, colors: [mul(c, 0.86), mul(c, 1.12)], caps: [false, false] });
   }
 }
 
 // ------------------------------------------------------------------ the temple half-way up the mountain
 
-const TEMPLE = { w: 16, d: 9, wall: '#ffcb94', timber: '#8a4f34', door: '#c25a3c', roofTiles: TEAL };
+const TEMPLE = { w: 16, d: 9, wall: '#ffd1a2', timber: '#8a4f34', door: '#c25a3c', roofTiles: TEAL };
 
 /** Door leaf from u0 to u1 with a carved foot panel and a lattice of paper panes, each with its own tone. */
 function paperLeaf(k, at, u0, u1, v0, v1, o, color, cells = [3, 4]) {
@@ -726,7 +763,10 @@ define('town.temple', {
     for (const s of [-1, 1]) {
       const P = (q, v, o = 0) => [s * (hw + o), v + base, s > 0 ? -q : q], N = k.pick(8, 4, 2), lo = 0, paint = plaster(6.2, 3 + s);
       for (let i = 0; i < N; i++) { const a = lerp(-z + 0.25, z - 0.25, i / N), b = lerp(-z + 0.25, z - 0.25, (i + 1) / N), A = g(a) - base, B = g(b) - base; for (const [c, d, e, f] of L ? [[lo, lo, B, A]] : [[lo, lo, 2.6, 2.6], [2.6, 2.6, B, A]]) k.face(WALL, [P(a, c), P(b, d), P(b, e), P(a, f)], [paint(a, c), paint(b, d), paint(b, e), paint(a, f)]); }
-      if (L < 2) { for (const q of [-2.4, 0, 2.4]) k.beam(WOOD, [s * (hw + 0.03), H - 0.3, q], [s * (hw + 0.03), g(q) - 0.05, q], 0.22, 0.17, { colors: tim, end: null, up: [s, 0, 0], back: false, r: L ? 0 : 0.03 }); k.beam(WOOD, [s * (hw + 0.05), H + 0.35, -3.6], [s * (hw + 0.05), H + 0.35, 3.6], 0.24, 0.18, { colors: tim, end: null, up: [s, 0, 0], back: false, r: L ? 0 : 0.03 }); if (!L) { medallion(k, (u, v, o) => P(u, v, o), 0, 5.02, 0.44, 0.06, { plain: 1 }); mended(k, P, s * 1.2, 4.3, 0.9, 0.6, '#ffdcae'); } }
+      if (L < 2) { for (const q of [-2.4, 0, 2.4]) k.beam(WOOD, [s * (hw + 0.03), H - 0.3, q], [s * (hw + 0.03), g(q) - 0.05, q], 0.22, 0.17, { colors: tim, end: null, up: [s, 0, 0], back: false, r: L ? 0 : 0.03 }); k.beam(WOOD, [s * (hw + 0.05), H + 0.35, -z + 0.3], [s * (hw + 0.05), H + 0.35, z - 0.3], 0.24, 0.18, { colors: tim, end: null, up: [s, 0, 0], back: false, r: L ? 0 : 0.03 }); if (!L) { medallion(k, (u, v, o) => P(u, v, o), 0, 5.02, 0.44, 0.06, { plain: 1 });
+        { const e = (v) => -s * v, a = z - 1.72, b = z - 0.27, lo = Math.min(e(a), e(b)), hi = Math.max(e(a), e(b)), m = (lo + hi) / 2; stones(k, P, lo, hi, 0, 0.66, { rows: 2, size: 0.75 }); for (const v of [0.74, 2.6]) panel(k, WOOD, P, lo, hi, v - 0.09, v + 0.09, 0, 0.11, bright, 'fud', 0.02); sash(k, P, { u: m, w: 0.86, v0: 1.18, v1: 2.12 }, { deep: 0, bars: [2, 2], tone: bright, sill: '#e6dabd', lit: 1, glass: ['#a8662c', '#d9a058'] }); k.box(WOOD, [s * (hw - 0.03), base + H / 2, b], [0.3, H, 0.2], bright, { faces: 'xXzZ', r: 0.02 });
+          const I = (u, v, o) => [s * (hw - 0.14 - o), v + base, s * u], i0 = Math.min(s * front, s * b), i1 = Math.max(s * front, s * b); rect(k, WALL, I, i0, i1, 0, 1.1, 0, mul(BRICK, 0.8), mul(BRICK, 0.95)); rect(k, WALL, I, i0, i1, 1.1, g(b) - base, 0, '#ffc894', '#ffd9b0'); panel(k, WOOD, I, i0, i1, 1.04, 1.16, 0, 0.05, bright, 'fud', 0); } // seen from the porch // the end wall of the veranda
+        mended(k, P, s * 1.2, 4.3, 0.9, 0.6, '#ffd6ac'); } }
     }
     const Bk = (u, v, o = 0) => [-u, v + base, back - o], hi = g(back) - base, bw = [-2.6, 2.6].map((u) => ({ u, w: 1.15, v0: 1.2, v1: 2.45 }));
     pierced(k, WALL, Bk, -hw, hw, 0, hi, plaster(hi, 7), bw, { step: 1.8 });
@@ -734,9 +774,9 @@ define('town.temple', {
       bw.forEach((q, i) => sash(k, Bk, q, { bars: [2, 1], tone: bright, inside: i ? 'jars' : 'curtain', sill: '#e6dabd' }));
       for (const u of [-hw + 0.1, -0.95, 0.95, hw - 0.1]) k.beam(WOOD, Bk(u, 0, 0.02), Bk(u, hi, 0.02), 0.22, 0.16, { colors: tim, end: null, back: false, r: L ? 0 : 0.03, up: [0, 0, -1] });
       k.beam(WOOD, Bk(-hw, 2.86, 0.04), Bk(hw, 2.86, 0.04), 0.22, 0.2, { colors: tim, end: null, back: false }); stones(k, Bk, -hw, hw, 0, 0.62, { rows: 1, size: 0.95 });
-      if (!L) { bare(k, Bk, 3.55, 1.0, 0.9, 0.65, '#f4d3a0'); }
+      if (!L) { bare(k, Bk, 3.55, 1.0, 0.9, 0.65, '#fbd3a8'); }
     }
-    for (const s of [1, -1]) slope(k, RP(s), [1, 0, 0], { colors: p.roofTiles, rolls: s > 0 ? 22 : 14, r: s > 0 ? 0.125 : 0.14, nu: s > 0 ? 8 : 5, nv: s > 0 ? 3 : 2, seg: s > 0 ? 2 : 1, soffit: '#d9975a', board: BRICK, thick: 0.16, moss: 0.5, drip: s > 0 });
+    for (const s of [1, -1]) slope(k, RP(s), [1, 0, 0], { colors: p.roofTiles, rolls: s > 0 ? 22 : 14, r: s > 0 ? 0.125 : 0.14, nu: s > 0 ? 8 : 5, nv: s > 0 ? 3 : 2, seg: s > 0 ? 2 : 1, soffit: '#eb9c66', board: BRICK, thick: 0.16, moss: 0.5, drip: s > 0 });
     const ry = (u) => RP(1)(u, 0)[1] + 0.13;
     ridge(k, [0, 0.12, 0.3, 0.5, 0.7, 0.88, 1].map((u) => [lerp(-hx, hx, u), ry(u), 0]), 0.17, p.roofTiles, { sides: 9 });
     if (L < 2) for (const s of [-1, 1]) {
@@ -771,7 +811,7 @@ define('town.temple', {
       pierced(k, WALL, Bw, -wx, wx, 0, h + 0.1, paint, [hole], { step: 1.4 });
       pierced(k, WALL, out, -half, half, 0, h, paint, s > 0 ? [{ u: -1.2, w: 1.1, v0: 1.2, v1: 2.3 }] : [{ u: 1.2, w: 1.1, v0: 1.2, v1: 2.3 }], { step: 1.6 });
       k.face(WALL, [out(-half, h), out(half, h), out(half, gy(half)), out(0, gy(0)), out(-half, gy(half))], [paint(-2, h), paint(2, h), paint(2, 2), mul(p.wall, 1), paint(-2, 2)]);
-      for (const q of [1, -1]) slope(k, WR(q), [1, 0, 0], { colors: p.roofTiles, rolls: q > 0 ? 9 : 6, r: 0.12, nu: 4, nv: 2, seg: 1, soffit: '#d9975a', board: BRICK, thick: 0.14, moss: 0.5, drip: q > 0 });
+      for (const q of [1, -1]) slope(k, WR(q), [1, 0, 0], { colors: p.roofTiles, rolls: q > 0 ? 9 : 6, r: 0.12, nu: 4, nv: 2, seg: q > 0 ? 2 : 1, soffit: '#eb9c66', board: BRICK, thick: 0.14, moss: 0.5, drip: q > 0 });
       if (L > 1) continue;
       const R = [0, 0.5, 0.85, 1].map((e) => WR(1)(s > 0 ? e : 1 - e, 0)); ridge(k, R.map((q) => [q[0], q[1] + 0.12, zc]), 0.14, p.roofTiles, { sides: 8 });
       const tip = R[3]; if (!L) carve(k, CLAY, (u, v, o) => [tip[0] + s * u, tip[1] + 0.1 + v, zc + o], [[-0.45, 0], [0.06, -0.08], [0.24, 0.1], [0.34, 0.36], [0.24, 0.6], [0.12, 0.4], [-0.08, 0.28], [-0.4, 0.18]], -0.1, 0.1, mix(p.roofTiles[0], p.roofTiles[1], 0.4), { r: 0, both: true, top: 1.2 });
@@ -782,7 +822,7 @@ define('town.temple', {
       const post = (at, u, a = 0, b = h) => k.beam(WOOD, at(u, a, 0.02), at(u, b, 0.02), 0.2, 0.15, { colors: tim, end: null, back: false, r: 0, up: facing(at)(0, 0, 1) }), rail = (at, a, b, v) => k.beam(WOOD, at(a, v, 0.03), at(b, v, 0.03), 0.19, 0.17, { colors: tim, end: null, back: false, r: 0 });
       for (const at of [Fw, Bw]) { for (const u of [-wx + 0.08, wx - 0.08]) post(at, u); if (!L) rail(at, -wx, wx, 0.74); rail(at, -wx, wx, h - 0.12); }
       for (const u of [-half + 0.08, 0, half - 0.08]) post(out, u, 0, u ? h : gy(0) - 0.1); rail(out, -half, half, h - 0.1); if (!L) rail(out, -half, half, 0.74);
-      if (!L) { bare(k, out, s * 1.7, 1.25, 1.1, 0.72, '#f4d3a0'); mended(k, Bw, -1.15, 1.35, 0.8, 0.6, '#ffdcae'); if (s > 0) firewood(k, (u, v, o) => out(u, v, o), 0.5, 2.3, 0, 1.05); if (s < 0) vine(k, Bw, -1.5, 0.1, 2.5, 0.9, { avoid: [[-0.75, 0.75, 1.0, 2.6]] }); }
+      if (!L) { bare(k, out, s * 1.7, 1.25, 1.1, 0.72, '#fbd3a8'); mended(k, Bw, -1.15, 1.35, 0.8, 0.6, '#ffd6ac'); if (s > 0) firewood(k, (u, v, o) => out(u, v, o), 0.5, 2.3, 0, 1.05); if (s < 0) vine(k, Bw, -1.5, 0.1, 2.5, 0.9, { avoid: [[-0.75, 0.75, 1.0, 2.6]] }); }
     }
     if (L > 1) return;
     // Life: a robe on the line, tea, a vat with lotus, pots, an aerial.

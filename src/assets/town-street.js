@@ -253,14 +253,17 @@ define('town.planter', {
       for (const s of [-1, 1]) k.box(GLAZE, [s * (w / 2 + 0.005), 0.225, 0], [0.05, 0.2, 0.34], '#4fa394', { faces: s > 0 ? 'XyYzZ' : 'xyYzZ', r: 0.02 });
     }
     if (L < 2) k.box(WALL, [0, 0.43, 0], [w + 0.08, 0.09, 0.64], CREAM, { faces: L ? 'xXYzZ' : 'xXyYzZ', r: 0.035 });
-    if (L) { const n = k.pick(5, 3, 1); for (let i = 0; i < n; i++) k.ball(BUSH, [lerp(-w / 2 + 0.3, w / 2 - 0.3, n > 1 ? i / (n - 1) : 0.5), 0.42, 0], [n > 1 ? 0.75 : w * 0.92, 0.46, 0.54], LEAVES[i % 2], { sides: 7 }); return; }
+    if (L > 1) { k.ball(BUSH, [0, 0.42, 0], [w * 0.92, 0.46, 0.54], LEAVES[1], { sides: 7 }); return; }
     // One hedge of rolling mounds, leaves in its outline, flowers in clumps of a colour.
     const ph = rng() * 6, B = (u) => 0.86 + 0.14 * Math.sin(u * 7 + ph) + 0.07 * Math.sin(u * 13 + ph), E = (a) => Math.sqrt(Math.max(0, 1 - Math.abs(a * 2 - 1) ** 5)), top = (u, a, t) => [u, 0.42 + Math.sin(t) * 0.42 * B(u) * E(a), Math.cos(t) * 0.27 * (0.75 + 0.25 * E(a))], base = mix(LEAVES[0], '#3f7a3c', 0.25);
-    k.sheet(BUSH, 11, 6, (a, b) => { const u = (a - 0.5) * (w - 0.08), t = b * Math.PI; return { p: top(u, a, t), c: mul(base, lerp(0.6, 1.14, Math.sin(t) ** 0.8 * E(a)) * (0.9 + 0.12 * B(u))) }; });
-    for (let i = 0; i < 84; i++) { // leaves lying like scales on it
-      const a = 0.03 + 0.94 * ((i * 0.618) % 1), u = (a - 0.5) * (w - 0.08), t = lerp(0.1, 3.0, (i + rng()) / 84), q = top(u, a, t), S = Math.sin(t), C = Math.cos(t), l = rng.range(0.11, 0.15), lean = rng.range(-0.7, 0.7), c = mul(LEAVES[i % 3], lerp(0.85, 1.2, S) * rng.range(0.94, 1.06)), P = (x, d, o) => [q[0] + (x + lean * d) * l, q[1] + (S * o - Math.abs(C) * d) * l, q[2] + (C * o + Math.sign(C) * S * d) * l];
-      leaf(k, [P(0, -0.5, 0.0), P(0.42, 0.05, 0.08), P(0, 0.7, 0.2), P(-0.42, 0.05, 0.08)], [mul(c, 0.82), c, mul(c, 1.16), c], [0, S + 0.3, C]);
+    k.sheet(BUSH, k.pick(11, 7), k.pick(6, 4), (a, b) => { const u = (a - 0.5) * (w - 0.08), t = b * Math.PI; return { p: top(u, a, t), c: mul(base, lerp(0.6, 1.14, Math.sin(t) ** 0.8 * E(a)) * (0.9 + 0.12 * B(u))) }; });
+    const many = k.pick(84, 26);
+    for (let i = 0; i < many; i++) { // round leaves lying like scales on it, their tips lifted
+      const a = 0.03 + 0.94 * ((i * 0.618) % 1), u = (a - 0.5) * (w - 0.08), t = lerp(0.1, 3.0, (i + rng()) / many), q = top(u, a, t), S = Math.sin(t), C = Math.cos(t), l = rng.range(0.11, 0.15) * (L ? 1.6 : 1), lean = rng.range(-0.7, 0.7), c = mul(LEAVES[i % 3], lerp(0.85, 1.2, S) * rng.range(0.94, 1.06)), P = (x, d, o) => [q[0] + (x + lean * d) * l, q[1] + (S * o - Math.abs(C) * d) * l, q[2] + (C * o + Math.sign(C) * S * d) * l];
+      if (L) k.face(BUSH, C > 0 ? [P(0, -0.5, 0.05), P(-0.42, 0.05, 0.1), P(0, 0.7, 0.2), P(0.42, 0.05, 0.1)].reverse() : [P(0, -0.5, 0.05), P(-0.42, 0.05, 0.1), P(0, 0.7, 0.2), P(0.42, 0.05, 0.1)], mul(c, 1.05));
+      else leaf(k, [P(0, -0.5, 0.0), P(0.34, -0.22, 0.05), P(0.42, 0.14, 0.09), P(0.24, 0.5, 0.15), P(0, 0.66, 0.2), P(-0.24, 0.5, 0.15), P(-0.42, 0.14, 0.09), P(-0.34, -0.22, 0.05)], [0.8, 0.88, 1, 1.1, 1.18, 1.1, 1, 0.88].map((e) => mul(c, e)), [0, S + 0.3, C]);
     }
+    if (L) { for (let i = 0; i < 10; i++) { const a = (i + 0.5) / 10, u = (a - 0.5) * (w - 0.2), t = [0.8, 1.5, 2.2][i % 3], q = top(u, a, t); k.ball(BUSH, [q[0], q[1] - 0.02, q[2]], [0.13, 0.09, 0.13], p.flowers[Math.floor(a * 5) % p.flowers.length], { sides: 5, rows: 1 }); } return; }
     for (let i = 0; i < 17; i++) { const a = (i + rng.range(0.1, 0.9)) / 17, u = (a - 0.5) * (w - 0.2), t = rng.range(0.55, 2.1), q = top(u, a, t); flower(k, [q[0], q[1] + 0.02, q[2] + Math.cos(t) * 0.02], [rng.range(-0.3, 0.3), Math.sin(t) + 0.2, Math.cos(t) + 0.1], rng.range(0.055, 0.075), p.flowers[Math.floor(a * 5) % p.flowers.length]); }
   },
 });
