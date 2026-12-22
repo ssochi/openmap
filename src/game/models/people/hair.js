@@ -261,7 +261,7 @@ function topknot(ctx, o, { pin, ribbon, r = 0.096, bow = true, tails = [0.5, 0.6
   const Z = (t, l) => face.at(Math.PI, Math.max(t, 0.3), l * hu).z;
   for (const [i, x] of [-1, 1].entries()) {
     const len = tails[i], T = (f) => 1.0 - f * len, path = flow([[x * 0.004, k[1] / hu, k[2] / hu], [x * 0.034, (m.chin + T(0.2) * m.hh) / hu, Z(0.86, 0.085) / hu], [x * 0.052, (m.chin + T(0.5) * m.hh) / hu, Z(0.68, 0.076) / hu], [x * 0.05, (m.chin + T(0.78) * m.hh) / hu, Z(0.5, 0.09) / hu], [x * 0.074, (m.chin + T(1) * m.hh) / hu, Z(0.4, 0.108) / hu]].map((p) => p.map((v) => v * hu)), [8, 4, 3][level]);
-    B(made(CLOTH, tape(path, (t) => hu * lerp(0.0085, 0.032, smoothstep(0, 0.75, t)), (p, t) => new Vector3(0.55 * x * Math.cos(t * 5), 0.15, -1), (t, q) => wash(ribbon, 0.26 * Math.sin(t * 6.5 + x) + 0.08 - 0.5 * q), { thick: (0.003 + level * 0.004) * hu, slant: 0.55 * x })), sway === 'head' ? 'head' : (p) => ['sway', smoothstep(k[1] - 0.02, k[1] - 0.5 * m.hh, p.y)]);
+    B(made(CLOTH, tape(path, (t) => hu * lerp(0.0085, 0.032, smoothstep(0, 0.75, t)), (p, t) => new Vector3(0.55 * x * Math.cos(t * 5), 0.15, -1), (t, q) => wash(ribbon, 0.26 * Math.sin(t * 6.5 + x) + 0.08 - 0.5 * q), { thick: (0.003 + level * 0.004) * hu, slant: 0.3 * x })), sway === 'head' ? 'head' : (p) => ['sway', smoothstep(k[1] - 0.02, k[1] - 0.5 * m.hh, p.y)]);
   }
 }
 
