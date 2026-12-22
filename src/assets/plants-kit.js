@@ -1,9 +1,9 @@
-// Shared building blocks for the small-vegetation assets (plants.js, plants-extra.js):
-// ribbons / arcs / stems for thin parts, single-triangle cut-out petals, and the clumped
-// leaf mass used by every bush. Everything here is pure geometry + vertex attributes.
-import { Color, Matrix4, Quaternion, SRGBColorSpace, Vector3 } from 'three';
-import { PolyMesh, Vert, icoSphere, merge, sweep } from '../modeler/index.js';
-import { Noise, TAU, clamp, color as toColor, colorRamp, lerp, smoothstep } from '../modeler/math.js';
+// Shared building blocks for the small-vegetation assets (plants*.js): material descriptors, ribbons,
+// arcs, stems, broad leaves and single-triangle petals. Pure geometry + vertex attributes.
+// (Leaf masses of bushes: plants-bush.js; flower heads and stems: plants-flowers.js.)
+import { Matrix4, Quaternion, SRGBColorSpace, Vector3 } from 'three';
+import { PolyMesh, Vert, merge, sweep } from '../modeler/index.js';
+import { TAU, clamp, color as toColor, colorRamp, lerp } from '../modeler/math.js';
 
 export const UP = new Vector3(0, 1, 0);
 export const v3 = (x, y, z) => new Vector3(x, y, z);
@@ -25,11 +25,9 @@ export const GLOSSY = { foliage: true, side: 'double', wind: 1, translucency: 0.
 export const PETAL = { foliage: true, side: 'double', alpha: 'petal', alphaTest: 0.4, wind: 1, translucency: 1, rim: 0.3 };
 /** Petals modelled as real geometry (cups, bells). */
 export const SILK = { foliage: true, side: 'double', wind: 1, translucency: 1, rim: 0.4 };
-/** Leaf-rosette cut-out cards (bush foliage, star blossoms). */
+/** Cut-out cards of clustered leaves (bush foliage). */
 // (alphaTest below 0.5 keeps more of the leaves when the texture is minified far away)
 export const LEAFCARD = { foliage: true, side: 'double', alpha: 'leaf', alphaTest: 0.36, wind: 1, translucency: 0.7 };
-/** Star blossoms: the leaf rosette read as a many-petalled flower. */
-export const BLOOMCARD = { foliage: true, side: 'double', alpha: 'leaf', alphaTest: 0.36, wind: 1, translucency: 1, rim: 0.3, castShadow: false };
 /** Tufts of thin blades on one card (dense hearts of grass clumps). */
 export const BLADECARD = { foliage: true, side: 'double', alpha: 'blade', alphaTest: 0.3, wind: 1, translucency: 0.6, rim: 0.2, castShadow: false };
 /** Opaque, hard-shaded bits (seed heads, pods, twigs). */
@@ -209,45 +207,6 @@ export function petalTri(base, tip, side, width, colBase, colTip) {
   return m;
 }
 
-/** A square cut-out card as a 4-triangle fan (centre colour / corner colour), facing +Y, UV 0..1. */
-export function rosette(size, center, corner, lift = 0.08) {
-  const m = new PolyMesh();
-  const c = new Vert(v3(0, size * lift, 0));
-  c.col = toColor(center).clone();
-  const s = size / 2;
-  const corners = [[-s, -s, 0, 0], [-s, s, 0, 1], [s, s, 1, 1], [s, -s, 1, 0]].map(([x, z, u, v]) => {
-    const vv = new Vert(v3(x, 0, z));
-    vv.col = toColor(corner).clone();
-    return { v: vv, uv: [u, v] };
-  });
-  for (let i = 0; i < 4; i++) {
-    const a = corners[i], b = corners[(i + 1) % 4];
-    m.addFace([c, a.v, b.v], { smooth: true, uv: [[0.5, 0.5], a.uv, b.uv] });
-  }
-  return m;
-}
-
-/**
- * A many-petalled star blossom facing +Y: a cupped rosette cut-out (4 triangles) over a small
- * solid heart (2 triangles). Cut-outs thin out and vanish when minified; the heart keeps the
- * colour readable from far away. Returns { petals, heart } (give them an alpha / a solid material).
- */
-export function starBloom(size, eye, petal, cup = 0.14) {
-  const pc = toColor(petal);
-  const centre = pc.clone().lerp(toColor(eye), 0.55);
-  // corners lie beyond the petal tips, so they carry a deeper tone than the one that shows
-  const petals = rosette(size, centre, tone(pc.clone(), -0.01, 0.08, -0.08), -cup);
-  const r = size * 0.27;
-  const heart = new PolyMesh();
-  const vs = [[r, 0], [0, r], [-r, 0], [0, -r]].map(([x, z]) => {
-    const v = new Vert(v3(x, -size * cup * 0.45 - size * 0.012, z));
-    v.col = pc.clone().lerp(centre, 0.35);
-    return v;
-  });
-  heart.addFace([vs[0], vs[3], vs[2], vs[1]], { smooth: true });
-  return { petals, heart };
-}
-
 /** A single quad card centred on `pos` facing `normal`, UV 0..1, with per-corner colours from color(corner Vector3). */
 export function card(pos, normal, size, spin = 0, color = null) {
   const N = normal.clone().normalize();
@@ -366,133 +325,3 @@ export function broadBlade(pts, { width, ramp, vein, margin = null, fold = 0.14,
     },
   });
 }
-
-// ---------------------------------------------------------------- clumped leaf mass (bushes)
-
-/**
- * Foliage built from overlapping leaf clumps: each clump is a small dark core wrapped in leaf-rosette
- * cards. Every clump is shaded as its own little sphere (bright crown, cool dark underside) and the
- * creases between clumps are darkened, so the bush reads as layered leaf masses instead of one ball.
- *
- *   clumps: [{ c: Vector3, r, squash = 0.85, big = false }]
- *   opts:   { H (total height), leaves: [shade, mid, sunlit], cards (density multiplier),
- *             cardSize (x clump radius), sway (wind weight at the top), centre (Vector3 for global normals) }
- * Returns { mesh, clumps, H }.
- */
-export function leafMass(rng, clumps, { H, leaves, cards = 1, cardSize = 1.15, sway = 0.08, centre = null, perClump = 16, coreShade = 0.6 } = {}) {
-  const ramp = colorRamp([[0, leaves[0]], [0.5, leaves[1]], [1, leaves[2]]]);
-  // Shadow side drifts towards blue-green (sky light), independent of the palette.
-  const cool = tone(toColor(leaves[0]).clone(), 0.07, -0.05, -0.03);
-  const nz = new Noise(rng.int(1, 99999));
-  const C = centre || v3(0, H * 0.35, 0);
-  const rAvg = Math.sqrt(clumps.reduce((s, k) => s + k.r * k.r, 0) / clumps.length);
-  for (const k of clumps) k.squash = k.squash ?? 0.85;
-  const local = (p, k) => v3((p.x - k.c.x) / k.r, (p.y - k.c.y) / (k.r * k.squash), (p.z - k.c.z) / k.r);
-
-  const paint = (v, k, shade, flutter) => {
-    const nd = local(v.p, k).normalize();
-    const ng = v.p.clone().sub(C).normalize();
-    v.n = nd.clone().multiplyScalar(0.62).addScaledVector(ng, 0.38).addScaledVector(UP, 0.12).normalize();
-    const up = nd.y * 0.5 + 0.5;
-    const tg = clamp(v.p.y / H);
-    // Crease darkening: how deep this point sits inside the neighbouring clumps.
-    let occ = 0;
-    for (const o of clumps) {
-      if (o === k) continue;
-      const d = local(v.p, o).length();
-      if (d < 1.2) occ = Math.max(occ, (1.2 - d) / 0.6);
-    }
-    occ = clamp(occ);
-    const n = nz.noise3(v.p.x * 2.6, v.p.y * 2.6, v.p.z * 2.6);
-    const t = clamp(0.56 * up + 0.6 * tg + n * 0.14 - occ * 0.4);
-    const col = ramp(t);
-    col.lerp(cool, (1 - up) * 0.4 * (1 - tg * 0.5));
-    col.multiplyScalar(shade * (1 - 0.34 * occ));
-    v.col = col;
-    v.wind = sway * tg ** 1.2 * flutter;
-  };
-
-  const parts = [];
-  const cores = [], leafCards = [];
-  for (const k of clumps) {
-    // Core: hidden backstop so the clump is never see-through.
-    const core = icoSphere({ radius: 1, subdivisions: k.big ? 1 : 0 });
-    core.rotateY(rng() * TAU).rotate([1, 0, 0], rng() * TAU);
-    core.scale(k.r * 0.76, k.r * 0.76 * k.squash, k.r * 0.76).translate(k.c.x, k.c.y, k.c.z);
-    core.faces = core.faces.filter((f) => {
-      const fc = f.center(new Vector3());
-      if (fc.y < 0.03) return false;
-      for (const o of clumps) if (o !== k && local(fc, o).length() < 0.66) return false;
-      return true;
-    });
-    for (const v of core.verts()) { if (v.p.y < 0) v.p.y = 0; paint(v, k, coreShade, 1); }
-    cores.push(core);
-
-    const n = Math.max(4, Math.round(perClump * cards * (k.r / rAvg) ** 1.6));
-    let made = 0;
-    for (let guard = 0; made < n && guard < n * 12; guard++) {
-      const dir = randomUnit(rng);
-      if (dir.y < -0.6) continue;
-      const pos = v3(k.c.x + dir.x * k.r * 0.8, k.c.y + dir.y * k.r * k.squash * 0.8, k.c.z + dir.z * k.r * 0.8);
-      const s = cardSize * k.r * rng.range(0.8, 1.25);
-      if (pos.y < s * 0.12) continue;
-      let buried = false;
-      for (const o of clumps) if (o !== k && local(pos, o).length() < 0.7) { buried = true; break; }
-      if (buried) continue;
-      // Tilt well away from the surface so cards show their cut-out shape on the silhouette too.
-      const nrm = dir.clone().addScaledVector(randomUnit(rng), 0.6).addScaledVector(UP, 0.2);
-      const q = card(pos, nrm, s, rng() * TAU);
-      // Keep part of the card's own facing in the shading normal: the renderer offsets shadow
-      // lookups along the shading normal, and a normal lying in the card's plane gives acne.
-      const G = nrm.clone().normalize();
-      if (G.dot(dir) < 0) G.negate();
-      for (const v of q.verts()) {
-        if (v.p.y < 0.01) v.p.y = 0.01;
-        paint(v, k, 1, 1.25);
-        v.n.addScaledVector(G, 0.55).normalize();
-      }
-      leafCards.push(q);
-      made++;
-    }
-  }
-  parts.push(merge(cores).shadeSmooth().material({ foliage: true, wind: 1 }));
-  // Cards do not cast shadows: the cores shade the far side and the ground, and the cards keep
-  // their clean painted gradient (card-on-card shadows only add noise at this scale).
-  if (leafCards.length) parts.push(merge(leafCards).material({ ...LEAFCARD, castShadow: false }));
-  return { mesh: merge(parts), clumps, H, centre: C };
-}
-
-/**
- * Points on the outside of a leaf mass where decorations (berries, blossoms) can sit:
- * [{ p, n, clump }] with n pointing out of the bush.
- */
-export function massSpots(rng, mass, n, { minUp = -0.15, lift = 0.02, minDistance = 0.08, upBias = 0.3 } = {}) {
-  const { clumps } = mass;
-  const total = clumps.reduce((s, k) => s + k.r * k.r, 0);
-  const spots = [];
-  for (let guard = 0; spots.length < n && guard < n * 60; guard++) {
-    let pick = rng() * total, k = clumps[0];
-    for (const o of clumps) { pick -= o.r * o.r; if (pick <= 0) { k = o; break; } }
-    const dir = randomUnit(rng);
-    dir.y = dir.y * (1 - upBias) + upBias;
-    dir.normalize();
-    if (dir.y < minUp) continue;
-    // Prefer the outward-facing side of the clump.
-    const out = v3(k.c.x - mass.centre.x, 0, k.c.z - mass.centre.z);
-    if (out.lengthSq() > 1e-4 && out.normalize().dot(dir) < -0.2 && dir.y < 0.7) continue;
-    const p = v3(k.c.x + dir.x * k.r * (1 + lift), k.c.y + dir.y * k.r * k.squash * (1 + lift), k.c.z + dir.z * k.r * (1 + lift));
-    if (p.y < 0.08) continue;
-    let buried = false;
-    for (const o of clumps) {
-      if (o === k) continue;
-      const d = v3((p.x - o.c.x) / o.r, (p.y - o.c.y) / (o.r * o.squash), (p.z - o.c.z) / o.r).length();
-      if (d < 1.02) { buried = true; break; }
-    }
-    if (buried) continue;
-    if (spots.some((o) => o.p.distanceTo(p) < minDistance)) continue;
-    spots.push({ p, n: dir, clump: k });
-  }
-  return spots;
-}
-
-export { Color, smoothstep };

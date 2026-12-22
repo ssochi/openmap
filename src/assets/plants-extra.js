@@ -1,12 +1,12 @@
-// More small vegetation: plume grass, foxglove spires, clover ground cover, a dry thorn bush
+// More small vegetation: plume grass, clover ground cover, a dry thorn bush
 // and a big-leaved jungle shrub. Same rules as plants.js (y = 0, origin-centred, low budgets).
 import { Vector3 } from 'three';
 import { PolyMesh, Vert, lathe, merge } from '../modeler/index.js';
 import { TAU, clamp, color as toColor, colorRamp, lerp } from '../modeler/math.js';
 import { defineAsset } from './registry.js';
 import {
-  BLADECARD, GLOSSY, GREEN, LEAFCARD, SILK, SOLID, UP, arc, basalLeaves, blade, bowedStem, broadBlade, card, count, grounded,
-  place, pointAlong, polar, randomUnit, ribbon, stem, tone, v3, vary, windOut, windUp,
+  BLADECARD, GLOSSY, GREEN, LEAFCARD, SOLID, UP, arc, blade, broadBlade, card, count, grounded,
+  polar, randomUnit, ribbon, stem, tone, v3, vary, windOut, windUp,
 } from './plants-kit.js';
 
 // =================================================================== plume grass
@@ -65,64 +65,6 @@ defineAsset('grass.pampas', {
     }
     const fm = merge(feathers).setNormals([0, 1, 0], { blend: 0.8 }).material({ ...BLADECARD, translucency: 1, rim: 0.3 });
     return windOut(merge(merge(green).material(GREEN), fm), H, 0.2, 1.7);
-  },
-});
-
-// =================================================================== foxglove
-
-defineAsset('flower.foxglove', {
-  description: 'Tall foxglove spire (~1.15 m): a one-sided column of hanging magenta bells with pale lips, over a leaf rosette.',
-  radius: 0.22,
-  params: {
-    height: 1.15,
-    spires: [1, 2],
-    bells: 7, // shared between the spires
-    bell: ['#a3187a', '#ee62b8'], // crown -> flare
-    lip: '#ffc4e6',
-    stem: ['#3d6f30', '#8cab62'],
-    leaf: ['#2d652b', '#6ea445'],
-  },
-  build(p, rng) {
-    const H = p.height;
-    const n = Math.min(count(rng, p.spires), p.bells);
-    const green = [], bells = [];
-    const a0 = rng() * TAU;
-    const ramp = colorRamp([[0, p.bell[0]], [0.5, p.bell[1]], [1, p.lip]]);
-    let left = p.bells;
-    for (let i = 0; i < n; i++) {
-      const a = a0 + i * 2.6 + rng.range(-0.4, 0.4);
-      const out = v3(Math.cos(a), 0, Math.sin(a));
-      const h = H * (i === 0 ? 1 : rng.range(0.6, 0.8));
-      const lean = i === 0 ? rng.range(0.02, 0.07) : rng.range(0.12, 0.22);
-      const top = out.clone().multiplyScalar(h * lean).setY(h);
-      const path = bowedStem(out.clone().multiplyScalar(0.012), top, rng, 0.05);
-      green.push(stem(path, 0.008, 0.003, p.stem));
-      const nb = i === n - 1 ? left : Math.ceil(left * 0.65);
-      left -= nb;
-      // The bells hang to one side of the spire, largest at the bottom, shrinking to buds at the tip.
-      const faceA = i === 0 ? rng() * TAU : a + rng.range(-0.6, 0.6);
-      const tint = rng.range(-0.015, 0.015);
-      for (let k = 0; k < nb; k++) {
-        const f = nb === 1 ? 0.5 : k / (nb - 1);
-        const at = pointAlong(path, lerp(nb > 3 ? 0.46 : 0.62, 0.93, f));
-        const sz = lerp(1.25, 0.6, f) * rng.range(0.92, 1.08) * (h / 1.15) ** 0.5 * (H / 1.15);
-        const L = 0.125 * sz, R = 0.034 * sz;
-        const bell = lathe([[R * 1.45, -L], [R * 1.0, -L * 0.45], [0, 0]], { segments: 5 }).shadeSmooth()
-          .colorBy((q) => tone(ramp(clamp(-q.y / L)), tint, 0, 0));
-        bell.spherizeNormals({ center: [0, -L * 0.6, 0], blend: 0.5 });
-        const ba = faceA + (k % 2 ? 1 : -1) * rng.range(0.25, 0.95);
-        const hang = polar(ba, -rng.range(0.45, 0.8));
-        bells.push(place(bell, at.clone().addScaledVector(polar(ba), 0.008), hang.negate(), rng() * TAU));
-      }
-      // Tight buds at the very tip.
-      for (let k = 0; k < 2; k++) {
-        const at = pointAlong(path, 0.95 + k * 0.05);
-        const d = polar(faceA + rng.range(-0.8, 0.8), 0.9 - k * 0.3);
-        green.push(ribbon([at, at.clone().addScaledVector(d, 0.035)], { width: (t) => (t >= 0.999 ? 0 : 0.016), color: (t) => toColor(p.stem[1]).clone().lerp(toColor(p.bell[1]), t) }));
-      }
-    }
-    green.push(basalLeaves(rng, 4, { length: H * 0.3, width: 0.11, rise: [0.25, 0.7], droop: 0.6, colors: p.leaf, steps: 2 }));
-    return windUp(merge(merge(green).material(GREEN), merge(bells).material(SILK)), H, 0.14, 1.6);
   },
 });
 
