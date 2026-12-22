@@ -7,7 +7,7 @@
 // cascade, filled by the callbacks of shadows.js.
 //
 //   vertex   position f32x3 | normal snorm8x3 + stalk coordinate | colour unorm16x3 + wind | fx u8x4  = 28 bytes
-//   fx       detail mode (lighting.js), glow (128 = lamp, lit at night; 255 = always, in its own colour), mover, strands
+//   fx       detail mode (lighting.js) x 32 + surface (render/surfaces.js), glow (128 = lamp, lit at night; 255 = always, in its own colour), mover, strands
 //
 // Moving parts (desc.move) are turned in the vertex shader: their pivot and axis sit in two uniform arrays. Cloth
 // (detail 'fabric' with wind weights) ripples on top of the shared wind. One lit program, one existing caster program.
@@ -21,6 +21,7 @@ import { DETAIL_MODES, applyLighting } from '../render/lighting.js';
 import { WIND_PARS, windUniforms } from '../render/materials.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { sceneUniforms } from '../render/scene.js';
+import { surfaceId, surfaceVertex } from '../render/surfaces.js';
 import { createSmoke } from './smoke.js';
 
 export const LEVELS = 3;
@@ -83,7 +84,7 @@ export function bakeSettlement(instances, { maxMovers = MAX_MOVERS } = {}) {
         const { geometry: g, desc, material } = part, A = g.attributes, n = A.position.count, base = v;
         const cs = g.userData.colorScale ?? 1, ws = material.userData.windScale ?? 0, tint = new Color(desc.color ?? '#ffffff');
         const glow = desc.glow === 'night' ? 128 : desc.emissive ? 255 : 0, boost = glow === 255 ? 1.6 : 1;
-        const mode = DETAIL_MODES[desc.detail ?? 'painterly'] ?? 1, strands = desc.strands ?? 0;
+        const mode = DETAIL_MODES[desc.detail ?? 'painterly'] ?? 1, strands = desc.strands ?? 0, surface = surfaceId(desc.surface);
         let mover = 0;
         if (desc.move) {
           if (!o.moverId && movers.length < maxMovers) {
@@ -107,7 +108,7 @@ export function bakeSettlement(instances, { maxMovers = MAX_MOVERS } = {}) {
             color[v * 4 + 1] = unorm((A.color ? A.color.getY(i) : 1) * k * tint.g);
             color[v * 4 + 2] = unorm((A.color ? A.color.getZ(i) : 1) * k * tint.b);
             color[v * 4 + 3] = unorm((A.wind && ws ? A.wind.getX(i) * ws : 0) * s);
-            fx[v * 4] = mode * 32; fx[v * 4 + 1] = glow; fx[v * 4 + 2] = mover; fx[v * 4 + 3] = strands ? 255 : 0;
+            fx[v * 4] = mode * 32 + surface; fx[v * 4 + 1] = glow; fx[v * 4 + 2] = mover; fx[v * 4 + 3] = strands ? 255 : 0;
           }
           const count = g.index ? g.index.count : n, at = base + side * n;
           for (let i = 0; i < count; i += 3) {
@@ -161,7 +162,7 @@ if (omMover >= 0) {
   omAng = omMoveAngle(omP, omA);
   objectNormal = omTurn(objectNormal, omA.xyz, omAng);
 }
-vOmFx = vec4(floor(aFx.x * 255.0 / 32.0 + 0.5), aFx.y, aStalk * 8.0, aFx.w);
+vOmFx = vec4(floor((aFx.x * 255.0 + 0.5) / 32.0), aFx.y, aStalk * 8.0, aFx.w);
 `;
 const BEGIN_VERTEX = /* glsl */ `
 #include <begin_vertex>
@@ -205,15 +206,16 @@ export function settleMaterial() {
   };
   const mat = new MeshToonMaterial({ vertexColors: true });
   applyLighting(mat, {
-    key: 'om-settle', uniforms,
-    lit: { bands: 2, softness: 0.09, mid: 0.7, noise: 0.06, shadowTint: 0.25, rim: 0.8, detail: 'painterly' },
+    key: 'om-settle', uniforms, surface: 'vertex',
+    lit: { bands: 2, softness: 0.09, mid: 0.7, noise: 0.012, shadowTint: 0.25, rim: 0.8, detail: 'painterly' },
     vertex: [['#include <common>', VERTEX_PARS], ['#include <beginnormal_vertex>', NORMAL_VERTEX], ['#include <begin_vertex>', BEGIN_VERTEX]],
     fragment: [['#include <common>', '#include <common>\nvarying vec4 vOmFx;\nuniform float uOmNight;'], ['#include <color_fragment>', COLOR_FRAGMENT], ['#include <emissivemap_fragment>', GLOW_FRAGMENT]],
   });
   const patch = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     patch(shader, renderer);
-    // The detail mode comes with the vertex instead of the material.
+    // Detail mode and surface come with the vertex instead of the material; occlusion is in the vertex colours.
+    shader.vertexShader = shader.vertexShader.replace(surfaceVertex(true), 'vOmSurface = int(mod(aFx.x * 255.0 + 0.5, 32.0)); vOmAo = 1.0;');
     shader.fragmentShader = shader.fragmentShader.replace('uOmSurf.x, uOmSurf.y)', 'floor(vOmFx.x + 0.5), uOmSurf.y)');
   };
   mat.name = 'settlement';
