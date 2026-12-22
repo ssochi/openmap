@@ -1,0 +1,152 @@
+// Where a fight on the spot takes place and how the camera sees it. Pure: no three.js, no DOM (tests/game-stage.test.js).
+//
+// findPlace() looks for the best circle near the contact: dry, free of trees and houses, at most 15 degrees steep.
+// The duel runs along the contour, so that nobody stands above the other. frame() places a camera so that given
+// points fill a given part of the picture; pickView() takes the first direction from which nothing is in the way.
+const { PI, sin, cos, tan, abs, hypot, min, max, atan2, ceil } = Math;
+
+export const PLACE = {
+  radius: 5, small: 3.5, // m: the circle, and the one for tight spots
+  slope: tan((15 * PI) / 180), rough: [0.32, 0.45], // steepest plane, and how far the ground may leave it (m)
+  gap: 5.6, tight: 4.8, level: 0.6, // m between the two, and the largest difference in height
+  reach: 13, cell: 0.7, // m: how far from the contact, and the grid of the search
+  hero: [2, 1.5], // the hero stands this far behind the companion and beside it (2.5 m away)
+};
+
+const boxHit = (b, x, z, r) => {
+  const dx = x - b.x, dz = z - b.z, c = cos(b.rotation ?? 0), s = sin(b.rotation ?? 0);
+  return abs(dx * c - dz * s) < b.hw + r && abs(dx * s + dz * c) < b.hd + r;
+};
+
+/**
+ * The best circle around (x, z) -> { x, y, z, radius, axis: [dx, dz], gap, forced }. axis points from the companion to
+ * the foe; `toward` ([dx, dz]) is the direction the player already faces them. boxes: solid boxes
+ * { x, z, hw, hd, rotation }; soft(x, z): true where a bush would be in the way (avoided, not forbidden).
+ * forced: nothing fits, this is the least bad spot.
+ */
+export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = null, reach = PLACE.reach }) {
+  const S = PLACE.cell, half = ceil((reach + PLACE.radius) / S) + 1, n = half * 2 + 1;
+  const height = new Float32Array(n * n), state = new Uint8Array(n * n); // 0 unknown, 1 free, 2 bush, 3 blocked
+  const near = boxes.filter((b) => hypot(b.x - x, b.z - z) < reach + PLACE.radius + hypot(b.hw, b.hd));
+  const out = { x: 0, z: 0 }, home = ground.heightAt(x, z);
+  const look = (k, px, pz) => {
+    const h = height[k] = ground.heightAt(px, pz);
+    if (!ground.inBounds(px, pz, 4) || ground.waterAt(px, pz) > h - 0.04 || ground.props?.resolve(px, pz, out) || near.some((b) => boxHit(b, px, pz, 0.4))) return 3;
+    return soft?.(px, pz) ? 2 : 1;
+  };
+  const cells = (radius) => {
+    const list = [], r = ceil(radius / S);
+    for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (hypot(i, j) * S <= radius) list.push(i, j);
+    return list;
+  };
+  // Cost in metres of walking, Infinity when the circle does not fit; `loose` counts faults instead.
+  const judge = (ci, cj, disc, rough, loose) => {
+    let sh = 0, sx = 0, sz = 0, sq = 0, bad = 0;
+    for (let a = 0; a < disc.length; a += 2) {
+      const i = ci + disc[a], j = cj + disc[a + 1], k = (j + half) * n + i + half;
+      const s = state[k] || (state[k] = look(k, x + i * S, z + j * S));
+      if (s === 3) { if (!loose) return Infinity; bad += 1; } else if (s === 2) bad += 0.12;
+      const h = height[k];
+      sh += h; sx += h * disc[a]; sz += h * disc[a + 1]; sq += disc[a] * disc[a];
+    }
+    const mean = sh / (disc.length / 2), gx = sx / sq, gz = sz / sq, slope = hypot(gx, gz) / S;
+    if (slope > PLACE.slope && !loose) return Infinity;
+    let off = 0;
+    for (let a = 0; a < disc.length; a += 2) off = max(off, abs(height[(cj + disc[a + 1] + half) * n + ci + disc[a] + half] - mean - gx * disc[a] - gz * disc[a + 1]));
+    if (off > rough && !loose) return Infinity;
+    return hypot(ci, cj) * S + slope * 9 + off * 4 + bad * 2 + max(0, abs(mean - home) - 1) * 3 + (loose ? off * 4 + slope * 12 : 0);
+  };
+  const spots = [], m = ceil(reach / S);
+  for (let j = -m; j <= m; j++) for (let i = -m; i <= m; i++) if (hypot(i, j) * S <= reach) spots.push([hypot(i, j) * S, i, j]);
+  spots.sort((a, b) => a[0] - b[0]);
+  let best = null, radius = PLACE.radius, forced = false;
+  const search = (r, rough, loose = false) => {
+    const disc = cells(r);
+    let least = Infinity;
+    for (const [d, i, j] of spots) {
+      if (d >= least) break;
+      const cost = judge(i, j, disc, rough, loose);
+      if (cost < least) { least = cost; best = [i, j]; }
+    }
+    radius = r;
+    return best;
+  };
+  if (!search(PLACE.radius, PLACE.rough[0]) && !search(PLACE.small, PLACE.rough[1])) { forced = true; search(PLACE.small, 9, true); }
+  const cx = x + best[0] * S, cz = z + best[1] * S;
+  return finishPlace(ground, { x: cx, z: cz, radius, forced }, toward);
+}
+
+/** Adds height, gap and the duel axis to { x, z, radius, axis? }: level ends first, then the direction they already face. */
+export function finishPlace(ground, place, toward = [0, 1]) {
+  const gap = place.radius >= PLACE.radius ? PLACE.gap : PLACE.tight, r = gap / 2, y = ground.heightAt(place.x, place.z);
+  let axis = place.axis;
+  if (!axis) {
+    let least = Infinity;
+    const face = atan2(toward[0], toward[1]);
+    for (let i = 0; i < 36; i++) {
+      const a = face + (i / 36) * PI * 2, dx = sin(a) * r, dz = cos(a) * r;
+      const me = ground.heightAt(place.x - dx, place.z - dz), foe = ground.heightAt(place.x + dx, place.z + dz), drop = abs(me - foe);
+      const turn = min(i, 36 - i) / 36; // 0 .. 0.5
+      // Room for the camera behind the companion: a tree or a wall there costs more than turning around.
+      const seen = ground.sight ? ground.sight(place.x, y + 1.2, place.z, place.x - dx * 2.6, y + 2.4, place.z - dz * 2.6) : 1;
+      const cost = drop * 1.4 + (drop > PLACE.level ? 20 + drop * 10 : 0) + turn * 1.6 + (1 - seen) * 3;
+      if (cost < least - 1e-9) { least = cost; axis = [sin(a), cos(a)]; }
+    }
+  }
+  const l = hypot(axis[0], axis[1]) || 1;
+  return { ...place, y, gap, axis: [axis[0] / l, axis[1] / l], forced: !!place.forced };
+}
+
+/** Where everybody stands: { me, foe, hero, npc, side } as { x, z, yaw }. side: +1 when the hero is on the left of the axis. */
+export function stations(ground, place) {
+  const [ax, az] = place.axis, r = place.gap / 2, [back, beside] = PLACE.hero, yaw = atan2(ax, az), out = { x: 0, z: 0 };
+  const at = (along, across, turn) => ({ x: place.x + ax * along + az * across, z: place.z + az * along - ax * across, yaw: turn });
+  const free = (p) => !ground.props?.resolve(p.x, p.z, out) && ground.waterAt(p.x, p.z) < ground.heightAt(p.x, p.z) && abs(ground.heightAt(p.x, p.z) - place.y) < 1.6;
+  const left = at(-r - back, beside, yaw), right = at(-r - back, -beside, yaw), side = free(left) || !free(right) ? 1 : -1;
+  const hero = side > 0 ? left : right, npc = at(r + back, -beside * side, yaw + PI);
+  for (const p of [hero, npc]) if (ground.props?.resolve(p.x, p.z, out)) { p.x = out.x; p.z = out.z; }
+  return { me: at(-r, 0, yaw), foe: at(r, 0, yaw + PI), hero, npc, side };
+}
+
+/**
+ * Camera that looks along yaw (0 = +Z, growing towards +X) and pitch (down is positive) and is as close as it can be with
+ * all points [x, y, z] inside `rect` = [left, right, bottom, top] of the picture (-1..1).
+ * tanV: tangent of half the vertical field of view. -> { from, at, distance }
+ */
+export function frame(points, { yaw, pitch, tanV, aspect, rect = [-0.7, 0.7, -0.6, 0.6], near = 1.6 }) {
+  const f = [sin(yaw) * cos(pitch), -sin(pitch), cos(yaw) * cos(pitch)], r = [-cos(yaw), 0, sin(yaw)];
+  const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const lim = [rect[0] * tanV * aspect, rect[1] * tanV * aspect, rect[2] * tanV, rect[3] * tanV];
+  // Every edge of the rectangle is a plane; all points lie inside when the camera is far enough back.
+  const e = [Infinity, -Infinity, Infinity, -Infinity];
+  let front = Infinity, mid = 0;
+  for (const p of points) {
+    const d = dot(p, f), a = dot(p, r), b = dot(p, u);
+    front = min(front, d); mid += d / points.length;
+    e[0] = min(e[0], a - lim[0] * d); e[1] = max(e[1], a - lim[1] * d);
+    e[2] = min(e[2], b - lim[2] * d); e[3] = max(e[3], b - lim[3] * d);
+  }
+  const cf = min((e[0] - e[1]) / (lim[1] - lim[0]), (e[2] - e[3]) / (lim[3] - lim[2]), front - near);
+  const cr = (e[0] + lim[0] * cf + e[1] + lim[1] * cf) / 2, cu = (e[2] + lim[2] * cf + e[3] + lim[3] * cf) / 2;
+  const from = [0, 1, 2].map((i) => r[i] * cr + u[i] * cu + f[i] * cf), distance = max(0.5, mid - cf);
+  return { from, at: from.map((v, i) => v + f[i] * distance), distance };
+}
+
+/**
+ * Tries views in order: { from, at } with nothing between the camera and any of `see` ([x, y, z]), half a metre above the
+ * ground. Returns the first good one, else the best of them; `clear` is 0..1.
+ */
+export function pickView(ground, views, see) {
+  let best = null;
+  for (const v of views) {
+    const [x, y, z] = v.from, floor = ground.heightAt(x, z), water = ground.waterAt(x, z);
+    let clear = 1;
+    if (ground.sight) for (const p of see) clear = min(clear, ground.sight(p[0], p[1], p[2], x, y, z));
+    if (y < max(floor, water) + 0.45) clear = min(clear, 0.5);
+    if (!best || clear > best.clear + 0.02) best = { ...v, clear };
+    if (clear > 0.985) break;
+  }
+  if (best) best.from = [best.from[0], max(best.from[1], ground.heightAt(best.from[0], best.from[2]) + 0.5), best.from[2]];
+  return best;
+}
