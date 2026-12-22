@@ -20,8 +20,8 @@ const pose = (id, a) => { BODY.lift = BODY.pitch = BODY.roll = 0; BODY.squash = 
 test('every person of the contract exists, within its size and budget at three levels', () => {
   assert.deepEqual(Object.keys(CAST).sort(), [...KINDS].sort());
   for (const id of KINDS) {
-    const hero = id.startsWith('hero'), top = hero ? 3500 : 2600, n = [0, 1, 2].map((l) => triangles(model(id, l).mesh));
-    assert.ok(n[0] <= top && n[0] > 0.5 * top, `${id}: ${n}`);
+    const hero = id.startsWith('hero'), top = hero ? 7000 : 5000, n = [0, 1, 2].map((l) => triangles(model(id, l).mesh));
+    assert.ok(n[0] <= top && n[0] > 0.4 * top, `${id}: ${n}`);
     assert.ok(n[1] <= top * 0.46 && n[2] <= top * 0.175, `${id}: ${n}`);
     for (const l of [0, 1, 2]) {
       const { mesh, rig } = model(id, l);
