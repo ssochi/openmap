@@ -76,7 +76,7 @@ export const GRASS_DEFAULTS = {
 export const MOBILE_GRASS = Object.freeze({
   density: 11,
   maxDensity: 14, // a map's own density is honoured up to here
-  width: 0.07,
+  width: 0.085,
   distance: 60,
   colorFar: 57,
   widen: 1.9,
@@ -84,7 +84,7 @@ export const MOBILE_GRASS = Object.freeze({
   segmentsFar: 2,
   segmentsFarFrom: 8,
   segmentsEndFrom: 32,
-  detail: Object.freeze({ density: 30, width: 0.042, height: 1.05, distance: 13, tile: 11, segments: 3 }),
+  detail: Object.freeze({ density: 46, width: 0.05, height: 1.05, distance: 10.5, tile: 11, segments: 3 }),
   rootDarken: 0.55, // the lawn shows between the blades: a softer step
   cache: 24,
 });

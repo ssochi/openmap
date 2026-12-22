@@ -262,7 +262,7 @@ export function growSward(facts, options = {}, seed = 1) {
     const knoll = smoothstep(0.7, 2.4, -hollow - moist[k]) * 0.9;
     const poor = clamp(Math.max(knoll, crag * smoothstep(9, 24, slope), smoothstep(19, 32, slope) * 0.8, 1 - smoothstep(3, 12, sea)));
     // Trodden: next to paths and around buildings; ragged, not a ribbon.
-    const tread = 1 - smoothstep(0.6, 4.2 + mid[k] * 3 + fine[k] * 3, Math.min(facts.path[k], facts.props[k]));
+    const tread = 1 - smoothstep(0.3, 2.3 + mid[k] * 2.4 + fine[k] * 2.4, Math.min(facts.path[k], facts.props[k]));
     let T = smoothstep(tT - 0.02, tT + 0.07, a[k]) * (1 - shade) * (1 - tread) * (1 - poor * 0.85) * (1 - smoothstep(18, 30, slope));
     T *= 1 - 0.75 * damp;
     const S = (1 - smoothstep(tS - 0.05, tS + 0.02, b[k])) * (1 - T) * (1 - damp * 0.6);
@@ -273,7 +273,7 @@ export function growSward(facts, options = {}, seed = 1) {
     h = lerp(h, 0.62, shade);
     // Taller where nothing grazes: along the foot of rocks and walls.
     h *= 1 + 0.6 * (1 - smoothstep(0.4, 1.7, facts.rock[k])) * (1 - smoothstep(12, 24, slope));
-    h = lerp(h, 0.36, tread);
+    h = lerp(h, 0.48, tread);
     h *= 1 + fine[k] * 0.22 + tiny[k] * 0.12;
     const warm = clamp(o.dry + moist[k] * 0.9);
     let g = 0.5 + moist[k] * -0.35 + mid[k] * 0.22 + fine[k] * 0.12;
@@ -283,7 +283,7 @@ export function growSward(facts, options = {}, seed = 1) {
     g = lerp(g, 0.97, damp * 0.9);
     g = lerp(g, 0.8, shade * 0.8);
     g = lerp(g, 0.36, tread * 0.6 * (1 - shade));
-    const worn = tread * 0.62 + poor * 0.24 + S * 0.16 + fine[k] * 0.6 + tiny[k] * 0.4;
+    const worn = tread * 0.5 + poor * 0.24 + S * 0.16 + fine[k] * 0.6 + tiny[k] * 0.4;
     bare[k] = clamp(smoothstep(0.42, 0.72, worn) * o.bare * 1.7) * (1 - damp) * (1 - T) * (1 - 0.8 * shade);
     litter[k] = shade * smoothstep(-0.25, 0.2, fine[k] + tiny[k] * 0.4);
     // Moss: cushions at the foot of rocks and in the shade of trees, never on trodden or dry ground. Stored as

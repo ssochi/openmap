@@ -289,8 +289,8 @@ const TERRAIN_COLOR = /* glsl */ `
   if (bare > 0.0) {
     vec3 earth = mix(uDirtDark, uDirt, smoothstep(0.25, 0.65, mid)) * (0.93 + 0.14 * fine);
     if (eye < 26.0) {
-      vec2 cr = omCells(wp.xz * 2.6 + (fine - 0.5) * 0.7);
-      earth *= 1.0 + (cr.y - 0.5) * 0.14 - 0.42 * (1.0 - smoothstep(0.015, 0.075, cr.x)) * smoothstep(26.0, 12.0, eye) * smoothstep(0.55, 0.95, bare) * (1.0 - omSward.w);
+      vec2 cr = omCells(wp.xz * 5.2 + (fine - 0.5) * 1.1);
+      earth *= 1.0 + (cr.y - 0.5) * 0.08 - 0.08 * (1.0 - smoothstep(0.0, 0.1, cr.x)) * smoothstep(26.0, 12.0, eye) * smoothstep(0.75, 1.0, bare) * (1.0 - omSward.w);
     }
     col = mix(col, earth, bare * mix(0.92, 0.5, smoothstep(40.0, 150.0, eye)));
   }

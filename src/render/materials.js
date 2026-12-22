@@ -26,8 +26,8 @@
 //   castShadow: true
 // makeMaterial(desc, features) turns it into a cached THREE material.
 import {
-  Color, DataTexture, DoubleSide, FrontSide, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial,
-  MeshToonMaterial, RGBAFormat, RedFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType,
+  Color, CustomBlending, DataTexture, DoubleSide, FrontSide, LinearFilter, LinearMipmapLinearFilter, MeshDepthMaterial,
+  MeshToonMaterial, OneFactor, RGBAFormat, RedFormat, RepeatWrapping, SRGBColorSpace, UnsignedByteType, ZeroFactor,
 } from 'three';
 import { TAU, clamp, rng, smoothstep } from '../modeler/math.js';
 import { sceneUniforms } from './scene.js';
@@ -225,6 +225,9 @@ const windPatch = (scale) => ({
 const CARD_PATCH = [['#include <alphatest_fragment>', `{
   vec3 omFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
   diffuseColor.a *= smoothstep(0.06, 0.3, abs(dot(omFace, normalize(vViewPosition))));
+#ifdef ALPHA_TO_COVERAGE
+  diffuseColor.a += 0.5 * fwidth(diffuseColor.a); // three's soft edge lies inside the cut-out: centre it, or far crowns thin out
+#endif
 }
 #include <alphatest_fragment>`]];
 const FOLIAGE_PATCH = [['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);']];
@@ -313,7 +316,11 @@ export function makeMaterial(desc = {}, features = {}) {
     mat.alphaTest = desc.alphaTest ?? 0.5;
     // Multisampling smooths triangle edges only; the cut-out edges of leaves need their coverage from alpha. Phones draw
     // to a multisampled canvas; on computers the pipeline's FXAA does it.
-    mat.alphaToCoverage = isMobileTier();
+    if (isMobileTier()) {
+      mat.alphaToCoverage = true;
+      // The page shows through a canvas whose alpha is below 1: keep the alpha that is there, write colour only.
+      Object.assign(mat, { blending: CustomBlending, blendSrc: OneFactor, blendDst: ZeroFactor, blendSrcAlpha: ZeroFactor, blendDstAlpha: OneFactor });
+    }
   }
   const windScale = features.wind ? (desc.wind ?? 1) : 0;
   const wind = windScale ? windPatch(windScale) : null;

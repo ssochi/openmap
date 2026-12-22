@@ -563,7 +563,7 @@ async function desktopPass() {
 async function mobilePass() {
   const id = opt['mobile-map'];
   const W = 390, H = 844;
-  const ctx = await openContext({ viewport: { width: W, height: H }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
+  const ctx = await openContext({ viewport: { width: W, height: H }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
   const { page } = ctx;
   await page.goto(`${PARENT}?map=${encodeURIComponent(id)}`, { waitUntil: 'domcontentloaded' });
   const r = await waitReady(page, id);

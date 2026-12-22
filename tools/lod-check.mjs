@@ -28,8 +28,9 @@ window.measure = (name, px, seeds = 3) => { const out = [];
       const g = new THREE.Group(); const ps = assetParts(name, { seed }, level); parts = ps.length;
       for (const p of ps) { const m = new THREE.InstancedMesh(p.geometry, p.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; g.add(m); if (!yaw) tris += (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count) / 3; }
       const s = new THREE.Scene(); s.add(g); const h = 128 * px; const c = new THREE.OrthographicCamera(-h, h, h, -h, 0.1, 200); c.position.set(Math.sin(yaw) * 60, 20 + 8, Math.cos(yaw) * 60); c.lookAt(0, 8, 0); c.updateMatrixWorld();
-      r.setRenderTarget(rt); r.clear(); r.render(s, c); const b = new Uint8Array(256 * 256 * 4); r.readRenderTargetPixels(rt, 0, 0, 256, 256, b);
-      for (let i = 0; i < b.length; i += 4) { const a = b[i + 3] / 255; if (a > 0) { area += a * px * px; lum += (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2]) / 255; n += a; } } }
+      // On black and on white: the difference is what shows through (cut-outs on phones do not write alpha).
+      const [b, w] = [0x000000, 0xffffff].map((back) => { r.setClearColor(back, 1); r.setRenderTarget(rt); r.clear(); r.render(s, c); const px = new Uint8Array(256 * 256 * 4); r.readRenderTargetPixels(rt, 0, 0, 256, 256, px); return px; });
+      for (let i = 0; i < b.length; i += 4) { const a = 1 - (w[i] - b[i] + w[i + 1] - b[i + 1] + w[i + 2] - b[i + 2]) / 765; if (a > 0) { area += a * px * px; lum += (0.2126 * b[i] + 0.7152 * b[i + 1] + 0.0722 * b[i + 2]) / 255; n += a; } } }
     out.push([+(area / seeds / 2).toFixed(1), +(lum / n).toFixed(3), Math.round(tris / seeds), parts]); }
   return out; };
 window.ready = true;<\/script></body>`);
