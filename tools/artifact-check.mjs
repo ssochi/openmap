@@ -27,6 +27,7 @@ import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { MOBILE } from '../src/explore/perf.js';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
@@ -576,7 +577,7 @@ async function mobilePass() {
       return v && { ...v, canvas: [document.querySelector('#app > canvas').width, document.querySelector('#app > canvas').height], w: innerWidth, h: innerHeight };
     });
     const sized = p && [p.w, p.h].every((v, i) => Math.abs(p.canvas[i] - v * p.scale) <= 1);
-    row(`mobile ${id}: level`, p && p.level === 'mobile' && sized && p.scale >= 0.7 && p.scale <= 1.25 ? 'PASS' : 'FAIL',
+    row(`mobile ${id}: level`, p && p.level === 'mobile' && sized && p.scale >= MOBILE.scaleMin && p.scale <= MOBILE.scaleMax ? 'PASS' : 'FAIL',
       p ? `level ${p.level}, drawing buffer ${p.canvas.join('x')} at scale ${p.scale}, detail ${p.detail}` : 'no __explore.perf');
     const s = await startExplore(page, frame, { tap: true });
     row(`mobile ${id}: start`, s.ok ? (s.how.startsWith('__explore') ? 'WARN' : 'PASS') : 'FAIL', s.how);
