@@ -18,6 +18,7 @@ import './props.js';
 import { newState } from './save.js';
 import { PLAY } from './steps.js';
 
+const CUT = 16; // m
 const REACH = 2.5; // m to talk to somebody
 const HINT = 90, HINT_NEXT = 150; // s without progress until the master writes, and until he writes again
 const AUTOSAVE = 20; // s
@@ -320,7 +321,7 @@ export class Story {
     }
     this.framed = actor;
     this.lawn ??= { x: p.x + dx * 0.6, z: p.z + dz * 0.6, r: min(3.4, 1.3 + d * 0.5) }; // or the grass hides the small ones
-    if (from) rig.shot({ from, at, fov: rig.portrait ? 46 : 40, seconds });
+    if (from) this.shoot(from, at, rig.portrait ? 46 : 40, seconds);
   }
 
   /** at: a point; from: [x, metres above the ground, z], or side and up: beside the line from the hero to the point. */
@@ -334,7 +335,13 @@ export class Story {
       x = at.x - (dz / d) * s * k; z = at.z + (dx / d) * s * k; h = up;
     }
     const y = ground.heightAt(x, z) + h, k = this.open(at.x, at.y, at.z, x, y, z), f = k < 1 ? max(0.3, k - 0.06) : 1;
-    rig.shot({ from: [at.x + (x - at.x) * f, at.y + (y - at.y) * f, at.z + (z - at.z) * f], at: [at.x, at.y, at.z], fov: fov ?? (rig.portrait ? 54 : 46), seconds });
+    this.shoot([at.x + (x - at.x) * f, at.y + (y - at.y) * f, at.z + (z - at.z) * f], [at.x, at.y, at.z], fov ?? (rig.portrait ? 54 : 46), seconds);
+  }
+
+  /** The lens glides to a picture nearby; from far away it would fly through walls, so there it cuts. */
+  shoot(from, at, fov, seconds) {
+    const { rig, camera } = this.game, c = camera?.position;
+    rig.shot({ from, at, fov, seconds: c && hypot(c.x - from[0], c.y - from[1], c.z - from[2]) > CUT ? 0 : seconds });
   }
 
   /** Marks where to go: a place, a person, or nothing. */

@@ -190,6 +190,17 @@ test('jump() starts every step with a party, an objective and something to do', 
   }
 });
 
+test('the lens glides to what is near and cuts to what is far', async () => {
+  const game = await start({ query: 'step=explore' }), { story } = game, shots = [];
+  game.rig.shot = (o) => { shots.push(o.seconds); return Promise.resolve(); };
+  const at = { x: 0, y: 11, z: 0 };
+  game.camera = { position: { x: 5, y: 12, z: 0 } };
+  story.look(at, { from: [3, 1.5, 0], seconds: 0.9 });
+  game.camera.position.x = 60;
+  story.look(at, { from: [3, 1.5, 0], seconds: 0.9 });
+  assert.deepEqual(shots, [0.9, 0]);
+});
+
 test('starting over from the menu puts the menu away before the title comes up', async () => {
   const game = await start({ query: 'step=explore' }), seen = [];
   game.setMode('menu');
