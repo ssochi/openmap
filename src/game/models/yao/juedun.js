@@ -47,11 +47,11 @@ function build(level) {
   const lean = (p) => { const k = smoothstep(0.35, 0.9, p.y); p.z += 0.06 * k * smoothstep(-0.1, 0.2, p.z); p.y += 0.045 * k * smoothstep(-0.1, 0.25, p.z); p.y -= 0.1 * smoothstep(0, -0.4, p.z) * k; };
   // Warm light on brow and shoulders, a pale belly, red-brown shade below.
   const coat = (p) => mix(mix(mix(LOW, HIDE, smoothstep(0.2, 0.48, p.y)), '#e2a868', 0.7 * smoothstep(0.42, 0.62, p.y) * smoothstep(-0.05, 0.35, p.z)), '#efc592', 0.55 * smoothstep(0.2, 0.06, Math.abs(p.x)) * smoothstep(0.42, 0.28, p.y) * smoothstep(0.02, 0.26, p.z));
-  const body = turned([[0, 0.2], [0.2, 0.205], [0.35, 0.29], [0.425, 0.45], [0.425, 0.6], [0.36, 0.76], [0.21, 0.87], [0, 0.905]], { sides: [34, 18, 8][level], rings: [14, 9, 4][level], sx: 0.95, sz: 1.08, shape: lean, paint: (p) => coat(p) });
+  const body = turned([[0, 0.2], [0.2, 0.205], [0.35, 0.29], [0.425, 0.45], [0.425, 0.6], [0.36, 0.76], [0.21, 0.87], [0, 0.905]], { sides: [34, 18, 8][level], rings: [13, 9, 4][level], sx: 0.95, sz: 1.08, shape: lean, paint: (p) => coat(p) });
   plump(level, body);
   const hit = skin(body);
   // The mane is one combed mass: locks that run from the crown to an uneven hem, parted over the nose. Row 0 lies under the hem.
-  const LOCKS = level === 2 ? 9 : 23, per = [5, 2, 1][level], rows = [[-0.02, 0, 0.09, 0.2, 0.34, 0.5, 0.66, 0.8, 0.91, 1], [-0.02, 0, 0.2, 0.5, 0.8, 1], [0, 0.5, 1]][level], strandOf = (i, k) => 0.5 + 0.5 * Math.sin(i * k + 1.3);
+  const LOCKS = level === 2 ? 9 : 23, per = [5, 2, 1][level], rows = [[-0.02, 0, 0.09, 0.21, 0.37, 0.56, 0.76, 0.91, 1], [-0.02, 0, 0.2, 0.5, 0.8, 1], [0, 0.5, 1]][level], strandOf = (i, k) => 0.5 + 0.5 * Math.sin(i * k + 1.3);
   const comb = { ridge: 0, tone: 0, t: 0 };
   const cap = turned(rows.map((t) => [1, t]), {
     sides: LOCKS * per, rings: 0,
@@ -92,8 +92,8 @@ function build(level) {
   }
   for (const [n, s] of PAIR) {
     // Thick horns, out and up: dark, blunt, polished tips, faint growth rings near the root.
-    const horn = [[s * 0.22, 0.71, 0.225, 0.074], [s * 0.39, 0.765, 0.275, 0.074], [s * 0.465, 0.86, 0.3, 0.052], [s * 0.45, 0.957, 0.325, 0.017]];
-    add('horn', limb(horn, { sides: [12, 8, 5][level], rings: [11, 5, 3][level], caps: [3, 1, 1][level], paint: (t) => mix(mix(mix('#a87855', HORN, smoothstep(0.12, 0.46, t)), '#e2bb8c', 0.35 * (level ? 0 : 0.5 + 0.5 * Math.cos(t * 41)) * smoothstep(0.66, 0.4, t)), '#6b4442', smoothstep(0.68, 0.97, t)) }), 'body');
+    const horn = [[s * 0.2, 0.7, 0.22, 0.07], [s * 0.34, 0.728, 0.268, 0.072], [s * 0.445, 0.79, 0.3, 0.06], [s * 0.488, 0.88, 0.32, 0.041], [s * 0.47, 0.962, 0.336, 0.018]];
+    add('horn', limb(horn, { sides: [14, 8, 5][level], rings: [11, 5, 3][level], caps: [2, 1, 1][level], paint: (t) => mix(mix(mix('#a87855', HORN, smoothstep(0.12, 0.46, t)), '#e2bb8c', 0.4 * smoothstep(0.2, 0.05, t)), '#6b4442', smoothstep(0.68, 0.97, t)) }), 'body');
     // Ears: a cupped leaf with a thick rim, hanging a little.
     const cup = 0.03;
     add('velvet', graft(limb([[s * 0.35, 0.63, 0.135, 0.03], [s * 0.41, 0.622, 0.145, 0.052], [s * 0.475, 0.59, 0.158, 0.064], [s * 0.532, 0.545, 0.168, 0.05], [s * 0.567, 0.505, 0.174, 0.022]], {
@@ -110,18 +110,23 @@ function build(level) {
       add('velvet', cuff(level, { at, lobes: [8, 5, 5][level], hang: 0.045, seed: s * 2 + z * 9, rows: [[0.076, 0.215, 0], [0.098, 0.18, 0.05], [0.12, 0.125, 0.55], [0.127, 0.09, 1], [0.105, 0.088, 0.9]], paint: (p, { t, ridge }) => (t === 1 ? ROOT : mix(mix(HIDE, LOW, smoothstep(0.36, 0.15, p.y)), mix('#7a4934', '#c98f58', ridge), smoothstep(0.25, 0.8, t) * 0.75)) }), `${bone}${n}`);
     }
     if (level < 2) {
-      add('wet', nostril(spot(snout, { yaw: s * 24, y: 0.412, axis: [0, 0.36] }), { rx: 0.021, ry: 0.029, tilt: s * -28, skin: pad(0.1), hole: '#3d1a20', level, lift: 0.0115 }), 'muzzle');
-      add('velvet', blush(level, spot(hit, { yaw: s * 49, y: 0.462 }), 0.075, '#f07a58', coat, 0.62), 'body');
+      add('wet', nostril(spot(snout, { yaw: s * 19, y: 0.42, axis: [0, 0.36] }), { rx: 0.018, ry: 0.024, tilt: s * -28, skin: pad(0.1), hole: '#3d1a20', level, lift: 0.0115 }), 'muzzle');
+      add('velvet', blush(level, spot(hit, { yaw: s * 49, y: 0.462 }), 0.075, '#f07a58', coat, 0.46), 'body');
     }
   }
   // The tail: a cord that swings out and ends in a full brush.
   add('velvet', graft(limb([[0, 0.61, -0.4, 0.05], [0, 0.585, -0.475, 0.031], [0, 0.5, -0.555, 0.024], [0, 0.41, -0.578, 0.022], [0, 0.35, -0.575, 0.03]], { sides: [9, 5, 3][level], rings: [8, 4, 2][level], caps: 1, paint: (t) => mix(HIDE, LOW, smoothstep(0.5, 1, t)) }), body, 0.05), 'tail');
-  const brush = (level ? [0] : [0, 72, 144, 216, 288]).map((d, i) => { const x = Math.sin(d * DEG), z = Math.cos(d * DEG); return { p: [x * 0.008, 0.375, -0.576 + z * 0.008], n: [x, 0.1, z], dir: [x * 0.25, -1, z * 0.25], len: level ? 0.17 : 0.17 * r.range(0.82, 1.12), w: level ? 0.052 : 0.036, thick: 0.8, sink: level ? 1 : 0.42, lift: 0, side: 0.35, curl: 0.9, fall: 0.5, tone: r() }; });
-  for (const m of clumps(level, null, brush, strand, { soft: 0.2, sides: [5, 4, 3] })) add('fur', m, 'tail');
+  // The brush at its end: one drop of hair, its locks wound a little round each other.
+  const twist = { ridge: 0, t: 0 }, brush = level === 2 ? 3 : 5;
+  add('fur', turned((level ? [[0.02, 0.4], [0.05, 0.315], [0.0, 0.175]] : [[0.016, 0.415], [0.03, 0.39], [0.047, 0.35], [0.052, 0.305], [0.044, 0.258], [0.027, 0.212], [0.012, 0.18], [0, 0.166]]).map(([w, y]) => [w, y]), {
+    sides: brush * [4, 2, 1][level], rings: 0, at: [0, 0, -0.576],
+    shape: (p, { a, t }) => { twist.t = t; twist.ridge = level === 2 ? 0.6 : 0.5 + 0.5 * Math.cos(a * brush); const w = 1 + 0.17 * (twist.ridge - 0.5) * Math.min(1, (1 - t) * 4), c = Math.cos(1.2 * (1 - t)), q = Math.sin(1.2 * (1 - t)), { x, z } = p; p.x = (x * c - z * q) * w; p.z = (x * q + z * c) * w + 0.02 * (1 - t) ** 2; },
+    paint: () => strand(1 - twist.t, 0.7, null, twist.ridge * 1.3 - 0.3),
+  }), 'tail');
   // Loose locks over it, long ones, of every size.
   const top = skin(cap), over = (o, d) => { const a = top(o, d), b = hit(o, d); return a && b ? (a.p.distanceToSquared(o) < b.p.distanceToSquared(o) ? a : b) : a ?? b; }, crown = new Vector3(0, 0.62, 0), mane = [];
   // [yaw, degrees above the middle, half width, ends so far above the hem, side, curl]
-  const loose = [[[8, 66, 0.052, -0.035, 0.75, 1.1], [-10, 62, 0.06, 0.0, -0.5, -0.9], [-70, 52, 0.05, -0.01, -0.3, -0.6], [104, 50, 0.056, 0.03, 0.3, 0.9], [-128, 46, 0.056, 0.02, 0.3, 0.8], [166, 46, 0.056, 0.0, 0.3, 0.9]], [[8, 66, 0.06, -0.03, 0.75, 1.1], [-10, 62, 0.07, 0.0, -0.5, -0.9], [-128, 46, 0.07, 0.02, 0.3, 0.8]], []][level];
+  const loose = [[[8, 66, 0.052, -0.035, 0.75, 1.1], [-10, 62, 0.06, 0.0, -0.5, -0.9], [-70, 52, 0.05, -0.01, -0.3, -0.6], [-128, 46, 0.056, 0.02, 0.3, 0.8], [166, 62, 0.056, 0.0, 0.3, 0.9]], [[8, 66, 0.06, -0.03, 0.75, 1.1], [-10, 62, 0.07, 0.0, -0.5, -0.9], [-128, 46, 0.07, 0.02, 0.3, 0.8]], []][level];
   for (const [yaw, up, w, above, side, curl] of loose) {
     const a = yaw * DEG, q = Math.cos(up * DEG), out = new Vector3(Math.sin(a) * q, Math.sin(up * DEG), Math.cos(a) * q), at = top(crown.clone().addScaledVector(out, 2), out.negate());
     mane.push({ p: at.p.toArray(), n: at.n.toArray(), dir: [Math.sin(a), -1, Math.cos(a)], len: 0.6, to: hem(a) + above, w, thick: 0.6, sink: 0.12, lift: 0.02, side, curl, fall: 0.3, tone: r() });
@@ -130,7 +135,7 @@ function build(level) {
   for (const m of moss(level, top)) add('velvet', m, 'body');
   // A full beard on the chest.
   if (level < 2) {
-    const chest = (level ? [[0, 0.33, 0.17]] : [[-0.115, 0.36, 0.14], [0.115, 0.36, 0.14], [-0.06, 0.345, 0.18], [0.065, 0.35, 0.175], [0.0, 0.335, 0.2]]).map(([x, y, len]) => { const at = hit(new Vector3(x, y, 1), new Vector3(0, 0, -1)); return at && { p: at.p.toArray(), n: at.n.toArray(), dir: [x * 0.8, -1, 0], len, w: level ? 0.09 : 0.05, thick: 0.6, sink: 0.4, lift: 0.12, side: x < 0 ? 0.4 : -0.4, curl: x < 0 ? 0.5 : -0.5, tone: r() }; }).filter(Boolean);
+    const chest = (level ? [[0, 0.33, 0.17]] : [[-0.115, 0.36, 0.14], [0.115, 0.36, 0.14], [-0.045, 0.345, 0.19], [0.045, 0.345, 0.2]]).map(([x, y, len]) => { const at = hit(new Vector3(x, y, 1), new Vector3(0, 0, -1)); return at && { p: at.p.toArray(), n: at.n.toArray(), dir: [x * 0.8, -1, 0], len, w: level ? 0.09 : 0.05, thick: 0.6, sink: 0.4, lift: 0.12, side: x < 0 ? 0.4 : -0.4, curl: x < 0 ? 0.5 : -0.5, tone: r() }; }).filter(Boolean);
     for (const m of clumps(level, hit, chest, (t, tone, p, c) => mix(mix(coat(p), LOW, 0.4 * smoothstep(0.5, -0.5, c)), '#f4d09a', smoothstep(0.1, 0.8, t) * smoothstep(-0.4, 0.8, c)))) add('velvet', m, 'body');
   }
   parts.push(...visage(level, { eyes, mouth, rx: 0.066, ry: 0.079, iris: '#a8622a', home: 'muzzle', smile: [0.05, -0.017], open: [0.055, 0.04], tilt: 10, brow: 1.1 }));

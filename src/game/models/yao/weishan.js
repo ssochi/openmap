@@ -4,7 +4,7 @@ import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { DEG, PAIR, blob, blush, clumps, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, stroke, turned, twice, visage } from './kit.js';
+import { DEG, PAIR, blob, blush, clumps, cuff, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, stroke, turned, twice, visage } from './kit.js';
 import { bump, clamp, habit, hold, key, lerp, max, wave } from './motion.js';
 
 const FUR = '#f2c085', BACK = '#c98848', CREAM = '#ffe9c2', DOWN = '#fff0d2', LEAF = '#8fcb52', RIB = '#4b8f40', HEM = '#ecd083', PINK = '#f3a08c';
@@ -37,7 +37,7 @@ function build(level) {
   const coat = (p) => {
     const belly = smoothstep(1.1, 0.6, Math.hypot(p.x / 0.115, (p.y - 0.13) / 0.12)) * smoothstep(0, 0.07, p.z), muzzle = smoothstep(1.15, 0.6, Math.hypot(p.x / 0.09, (p.y - 0.23) / 0.058)) * smoothstep(0, 0.07, p.z);
     const c = mix(mix(FUR, BACK, smoothstep(0.05, -0.13, p.z) * 0.85 + 0.35 * smoothstep(0.31, 0.4, p.y)), '#a9683c', 0.45 * smoothstep(0.11, 0.03, p.y));
-    return mix(mix(c, '#f8cf98', belly * 0.85), CREAM, muzzle);
+    return mix(mix(c, '#fbdcaa', belly * 0.9), CREAM, muzzle);
   };
   // Head and body in one: a wide-cheeked pear standing on its thin end, with the split lip of a hare.
   const body = turned([[0, 0.033], [0.075, 0.037], [0.118, 0.085], [0.126, 0.14], [0.15, 0.2], [0.17, 0.26], [0.158, 0.325], [0.112, 0.378], [0.05, 0.4], [0, 0.405]], {
@@ -72,7 +72,7 @@ function build(level) {
   add('velvet', graft(limb([[0, 0.085, -0.07, 0.042], [0, 0.092, -0.125, 0.029], [0, 0.125, -0.18, 0.022], [0, 0.22, -0.208, 0.019], [0, 0.35, -0.212, 0.014]], { sides: [10, 6, 3][level], rings: [10, 4, 2][level], caps: 1, paint: (t) => mix(BACK, '#7fae4e', smoothstep(0.35, 0.75, t)) }), body, 0.03), 'fan');
   for (const [n, s] of PAIR) {
     // Long ears, thick rims round a soft hollow; the right one breaks over at the tip.
-    const bent = s < 0, rows = bent ? [[s * 0.05, 0.355, -0.01, 0.026], [s * 0.078, 0.43, -0.02, 0.041], [s * 0.108, 0.508, -0.014, 0.042], [s * 0.15, 0.545, 0.018, 0.037], [s * 0.186, 0.515, 0.056, 0.03], [s * 0.196, 0.468, 0.074, 0.01]]
+    const bent = s < 0, rows = bent ? [[s * 0.05, 0.355, -0.01, 0.026], [s * 0.076, 0.43, -0.02, 0.041], [s * 0.106, 0.505, -0.008, 0.043], [s * 0.153, 0.55, 0.024, 0.039], [s * 0.2, 0.53, 0.062, 0.031], [s * 0.222, 0.474, 0.082, 0.01]]
       : [[s * 0.05, 0.355, -0.01, 0.026], [s * 0.074, 0.43, -0.02, 0.041], [s * 0.1, 0.51, -0.028, 0.045], [s * 0.123, 0.575, -0.033, 0.032], [s * 0.136, 0.617, -0.036, 0.009]];
     const face = new Vector3(s * 0.25, 0.1, 1).normalize();
     add('velvet', graft(limb(rows, {
@@ -89,14 +89,16 @@ function build(level) {
     if (level === 0) for (const x of [-0.017, 0.0, 0.017]) add('velvet', blob([s * 0.0945 + x, 0.029, 0.124 - Math.abs(x) * 0.4], [0.0125, 0.0165, 0.015], { sides: 8, rings: 5, paint: (p) => mix('#e8c79c', DOWN, smoothstep(-0.012, 0.004, p.y)) }), 'legs');
     if (level < 2) add('velvet', blush(level, spot(hit, { yaw: s * 50, y: 0.23 }), 0.042, '#ff8468', coat, 0.7), 'body');
   }
+  // A deep ruff of down under the chin and round the neck, cream in front.
+  add('velvet', cuff(level, {
+    lobes: [13, 9, 6][level], hang: 0.026, puff: 0.17, sz: 0.92, seed: 5, twist: 0.2, rows: [[0.13, 0.21, 0], [0.153, 0.202, 0.2], [0.166, 0.188, 0.5], [0.167, 0.171, 0.85], [0.15, 0.155, 1], [0.128, 0.16, 0.9]],
+    paint: (p, { t, ridge }) => { const f = smoothstep(-0.02, 0.08, p.z); return t === 1 ? mix(BACK, '#d9a066', f) : mix(mix(FUR, BACK, 0.6 * (1 - ridge) * smoothstep(0.3, 1, t) + 0.3 * (1 - f)), DOWN, f * (0.6 + 0.4 * ridge)); },
+  }), 'body');
   if (level < 2) {
-    // The down: a deep ruff on the chest, round tufts at the cheeks, a cowlick between the ears.
+    // A cowlick between the ears.
     const down = [], tuft = (yaw, y, dir, len, w, more = {}) => { const at = onSkin(hit, yaw, y); if (at) down.push({ ...at, dir, len: len * r.range(0.92, 1.1), w: w * (level ? 1.4 : 1), thick: 0.6, sink: 0.3, lift: 0.1, fall: 0.2, tone: r(), ...more }); };
-    const ruff = level ? [[0.18, [-24, 24], 0.075]] : [[0.158, [-34, -12, 12, 34], 0.062], [0.186, [-23, 0, 23], 0.07]];
-    ruff.forEach(([y, at, len]) => at.forEach((yaw, i) => tuft(yaw, y, [yaw * 0.006, -1, 0], len, 0.026, { side: -yaw * 0.012, curl: i % 2 ? 0.5 : -0.5, lift: 0.14 })));
-    for (const s of [1, -1]) for (const [yaw, y, len] of level ? [[72, 0.236, 0.085]] : [[72, 0.252, 0.075], [78, 0.225, 0.082]]) tuft(s * yaw, y, [s * 0.35, -0.55, -1], len, 0.024, { lift: 0.32, fall: 0, side: s * 0.2, curl: s * 0.7, sink: 0.4 });
     for (const [yaw, len, lean] of level ? [[0, 0.09, 0.4]] : [[-9, 0.07, 0.1], [9, 0.075, 1.0], [0, 0.098, 0.5]]) tuft(yaw, 0.375, [lean * 0.7, 1, 0], len, 0.021, { lift: 0.35, fall: 0, side: -0.3, curl: -1.2, sink: 0.5 });
-    for (const m of clumps(level, hit, down, (t, tone, p, c) => mix(mix(coat(p), BACK, 0.25 * smoothstep(0.4, -0.4, c)), p.z > 0.05 && p.y < 0.2 ? DOWN : '#ffe0b0', smoothstep(0, 0.6, t) * smoothstep(-0.7, 0.7, c) * (0.8 + 0.2 * tone)))) add('velvet', m, 'body');
+    for (const m of clumps(level, hit, down, (t, tone, p, c) => mix(coat(p), '#ffe4b8', smoothstep(0.1, 0.8, t) * smoothstep(-1, 0.5, c)))) add('velvet', m, 'body');
   }
   add('wet', blob([0, 0.246, 0.157], [0.0175, 0.0125, 0.011], { sides: [14, 7, 4][level], rings: [8, 4, 2][level], paint: (p) => mix('#c9564c', '#f08a78', smoothstep(-0.006, 0.01, p.y)) }), 'body');
   if (level < 2) {

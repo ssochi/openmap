@@ -26,8 +26,8 @@ function shade(level) {
 
 function build(level) {
   const parts = [], add = (surface, mesh, bone) => { parts.push([made(surface, mesh), bone]); return mesh; }, r = rng(17);
-  // Light from within: palest at the crown, amber down at the cheeks, a dark nape.
-  const bulb = (p) => mix(mix(mix('#b8692c', '#eaae5e', smoothstep(0.32, 0.415, p.y)), '#ffd98a', smoothstep(0.42, 0.51, p.y)), '#174a66', smoothstep(0.05, -0.055, p.z));
+  // Light from within: palest at the crown, amber down at the cheeks and the nape.
+  const bulb = (p) => mix(mix(mix('#c8641f', '#f09a3e', smoothstep(0.32, 0.4, p.y)), '#ffcb62', smoothstep(0.39, 0.5, p.y)), '#d9782c', 0.7 * smoothstep(0.03, -0.1, p.z));
   // Bulb (the head) and the round body under it.
   const head = blob([0, 0, 0], [0.122, 0.112, 0.115], { sides: [26, 14, 8][level], rings: [13, 8, 4][level], paint: GLOW }).translate(0, 0.41, 0.005);
   for (const v of head.verts()) v.col = bulb(v.p).clone();
@@ -62,7 +62,7 @@ function build(level) {
   }
   add(level === 2 ? 'velvet' : 'brass', blob([0, 0.703, 0], [0.022, 0.021, 0.022], { sides: [14, 8, 4][level], rings: [8, 4, 2][level], paint: BRASS }), 'shade');
   if (level < 2) {
-    add('silk', limb([[0.125, 0.49, 0.08, 0.0055], [0.125, 0.36, 0.08, 0.0055]], { sides: level ? 4 : 6, rings: level ? 1 : 3, caps: 1, paint: '#b9762f' }), 'cord');
+    add('silk', limb([[0.122, 0.522, 0.078, 0.0055], [0.125, 0.36, 0.08, 0.0055]], { sides: level ? 4 : 6, rings: level ? 1 : 3, caps: 1, paint: '#b9762f' }), 'cord');
     add('enamel', blob([0.125, 0.35, 0.08], [0.0185, 0.0195, 0.0185], { sides: level ? 7 : 12, rings: level ? 4 : 7, paint: (p) => mix(WINE, '#f2694a', smoothstep(-0.014, 0.014, p.y)) }), 'cord');
     if (!level) add('velvet', turned([[0.006, 0.334], [0.0105, 0.325], [0.0115, 0.308], [0.017, 0.286], [0, 0.29]], { sides: 12, rings: 0, at: [0.125, 0, 0.08], shape: (p, { a, t }) => { if (t > 0.6 && t < 1) p.multiplyScalar(1).setY(p.y + 0.003 * Math.cos(a * 4)); }, paint: (p) => mix(RED, WINE, smoothstep(0.325, 0.29, p.y)) }), 'cord');
   }
@@ -87,7 +87,7 @@ function build(level) {
     const arm = limb([[s * 0.1, 0.338, 0.005, 0.034], [s * 0.138, 0.31, -0.008, 0.046], [s * 0.15, 0.262, -0.03, 0.038], [s * 0.148, 0.225, -0.055, 0.014]], { sides: [12, 7, 4][level], rings: [9, 4, 3][level], caps: 1, flat: 0.42, face: [s, 0.2, 0], paint: (t) => (level === 2 ? mix(TEAL, RED, smoothstep(0.75, 1, t)) : mix(TEAL, NIGHT, 0.4 * t)) });
     add('velvet', graft(arm, body, 0.02), `wing${n}`);
     if (level < 2) {
-      const quills = [], put = (y, z, d, len, w, layer) => quills.push({ p: [s * (0.143 + 0.007 * layer + 0.09 * (0.3 - y)), y, z], n: [s, 0.12, 0], dir: [s * 0.1, -1, d], len, w: w * (level ? 1.25 : 1), lift: -0.1, fall: 0, rise: 0.12, side: 0, tone: layer });
+      const quills = [], put = (y, z, d, len, w, layer) => quills.push({ p: [s * (0.143 + [0, 0.022, 0.027][layer] + 0.09 * (0.3 - y)), y, z], n: [s, 0.12, 0], dir: [s * 0.1, -1, d], len, w: w * (level ? 1.25 : 1), lift: -0.1, fall: 0, rise: 0.12, side: 0, tone: layer });
       // From the longest to the shortest: each covers the quills of the one before.
       if (level) { put(0.275, -0.03, -0.55, 0.125, 0.032, 0); put(0.31, -0.01, -0.4, 0.08, 0.04, 1); }
       else {

@@ -424,7 +424,7 @@ export function visage(level, o) {
     const s = i ? -1 : 1, bone = i ? 'eyeR' : 'eyeL', at = { tilt: tilt * s };
     const ball = (r) => lift + rx * 0.4 * Math.sqrt(Math.max(0, 1 - r * r));
     const rows = [[0, 0.38, 0.54, 0.72, 0.88, 0.97, 1.03], [0, 0.5, 0.85, 1], [0, 1]][level].map((r) => [Math.min(r, 1.03), r > 1 ? -0.004 : ball(r)]);
-    out.push([made(level === 2 ? 'plain' : 'wet', relief(put, {
+    out.push([made(level === 2 ? 'plain' : surfaceOr('eye', 'wet'), relief(put, {
       rx, ry, ...at, rows, sides: [32, 12, 7][level],
       paint: (r, x, y) => {
         if (level === 2) return r ? ink : deep;
@@ -538,16 +538,16 @@ export function clumps(level, hit, list, paint, { soft = 0.45, sides = [7, 4, 3]
 /**
  * A cuff of fur round an upright limb (or a neck): one soft skin whose hem hangs in uneven tongues.
  *   rows   [[radius, y, tongue: how much of the hang it takes, out], ...] from the top to the hem and back under it
- *   lobes  number of tongues;  hang  their length;  paint(p, { t, ridge 0..1 })
+ *   lobes  number of tongues;  hang  their length;  puff  how far they swell;  paint(p, { t, ridge 0..1 })
  */
-export function cuff(level, { at = [0, 0, 0], rows, lobes, hang, twist = 0.25, sx = 1, sz = 1, seed = 1, paint }) {
+export function cuff(level, { at = [0, 0, 0], rows, lobes, hang, puff = 0.1, twist = 0.25, sx = 1, sz = 1, seed = 1, paint }) {
   const per = [4, 3, 2][level], n = lobes * per, own = Array.from({ length: lobes }, (_, i) => 0.8 + 0.4 * (0.5 + 0.5 * Math.sin(i * 2.4 + seed * 1.7)));
   const list = level ? rows.filter((_, i) => i === 0 || i >= rows.length - 2) : rows, info = {};
   return turned(list.map((_, i) => [1, i]), {
     sides: n, rings: 0, at,
     shape: (p, { a, t }) => {
       const [r, y, k] = list[Math.round(t * (list.length - 1))], u = ((a < 0 ? a + TAU : a) / TAU) * lobes, i = Math.floor(u + 1e-6) % lobes, f = u + 1e-6 - Math.floor(u + 1e-6), ridge = 1 - Math.abs(2 * f - 1) ** 1.9;
-      const b = a + (0.3 / lobes) * TAU * Math.sin(a * 2 + seed) * 0.5 + (k * twist * TAU) / lobes, w = r * (1 + 0.1 * k * (ridge - 0.4)) * (level === 1 ? 0.96 : 1);
+      const b = a + (0.3 / lobes) * TAU * Math.sin(a * 2 + seed) * 0.5 + (k * twist * TAU) / lobes, w = r * (1 + puff * k * (ridge - 0.4)) * (level === 1 ? 0.96 : 1);
       p.set(Math.sin(b) * w * sx, y - hang * k * ridge * own[i], Math.cos(b) * w * sz);
       info.ridge = ridge * k; info.t = t;
     },

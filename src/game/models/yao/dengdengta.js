@@ -83,7 +83,7 @@ function build(level) {
   // The snout: two soft puffs, a chin, a broad wet nose, a few whiskers.
   const lip = (p) => mix('#efc999', CREAM, smoothstep(-0.03, 0.012, p.y));
   if (level === 2) add('velvet', blob([0, 0.49, 0.152], [0.068, 0.042, 0.042], { sides: 6, rings: 3, paint: lip }), 'head');
-  else for (const s of [1, -1]) add('velvet', graft(blob([s * 0.03, 0.488, 0.158], [0.043, 0.035, 0.037], { sides: level ? 8 : 15, rings: level ? 5 : 8, paint: lip }), body, 0.014), 'head');
+  else for (const s of [1, -1]) add('velvet', graft(blob([s * 0.03, 0.488, 0.158], level ? [0.039, 0.031, 0.032] : [0.043, 0.035, 0.037], { sides: level ? 8 : 15, rings: level ? 5 : 8, paint: lip }), body, 0.014), 'head');
   add('wet', blob([0, 0.519, 0.19], [0.029, 0.019, 0.017], { sides: [16, 7, 4][level], rings: [9, 4, 2][level], paint: (p) => mix('#33222c', '#7d5a64', smoothstep(-0.004, 0.018, p.y)), shape: (p) => { p.x *= 1 + 0.25 * smoothstep(-0.01, 0.012, p.y); } }), 'head');
   for (const [n, s] of PAIR) {
     if (level === 0) for (const k of [0, 1, 2]) add('hair', limb([[s * 0.052, 0.496 - k * 0.012, 0.178, 0.002], [s * 0.105, 0.502 - k * 0.022, 0.178, 0.0017], [s * 0.15, 0.49 - k * 0.032, 0.155, 0.0006]], { sides: 3, rings: 3, caps: 1, paint: '#f3e6cc' }), 'head');
@@ -103,10 +103,9 @@ function build(level) {
   add(SLEEK, graft(limb([[0, 0.15, -0.07, 0.1], [0, 0.105, -0.15, 0.082], [0, 0.066, -0.24, 0.064], [0.004, 0.053, -0.33, 0.049], [0.01, 0.07, -0.41, 0.03], [0.014, 0.092, -0.45, 0.013]], { sides: [14, 8, 4][level], rings: [8, 6, 2][level], caps: level ? 1 : 2, flat: 0.72, face: [0, 1, 0], paint: (t, p, c) => mix(mix(DARK, DEEP, smoothstep(0.2, 1, t)), '#5c93a0', 0.3 * smoothstep(0.2, 1, c)) }), body, 0.05), 'tail');
 
   if (level < 2) {
-    // Fur that the rain has gathered into points: a cowlick on the crown, the cheeks.
+    // Fur that the rain has gathered into points: a cowlick on the crown.
     const wetFur = [], tuft = (yaw, y, dir, len, w, more = {}) => { const at = onSkin(hit, yaw, y); if (at) wetFur.push({ ...at, dir, len: len * r.range(0.92, 1.08), w: w * (level ? 1.3 : 1), thick: 0.65, sink: 0.35, lift: 0.2, fall: 0, tone: r(), ...more }); };
     for (const [yaw, y, len, lean, w] of level ? [[0, 0.65, 0.13, 0.5, 0.03]] : [[-16, 0.645, 0.1, 0.1, 0.026], [16, 0.64, 0.12, 1.1, 0.028], [1, 0.65, 0.15, 0.55, 0.032]]) tuft(yaw, y, [lean * 0.7, 1, 0], len, w, { lift: 0.3, side: -0.35, curl: -1.3, sink: 0.45 });
-    for (const s of [1, -1]) for (const [yaw, y, len] of level ? [[74, 0.47, 0.095]] : [[72, 0.49, 0.085], [78, 0.455, 0.09]]) tuft(s * yaw, y, [s * 0.3, -0.7, -0.8], len, 0.029, { lift: 0.24, side: s * 0.2, curl: s * 0.6 });
     for (const m of clumps(level, hit, wetFur, (t, tone, p, c) => mix(coat(p), p.y > 0.58 ? mix(DEEP, DARK, 0.5 + 0.5 * c) : FUR, smoothstep(0.05, 0.8, t) * (0.6 + 0.3 * tone)), { sides: [6, 4, 3] })) add(SLEEK, m, 'head');
   }
   if (level < 2) {
