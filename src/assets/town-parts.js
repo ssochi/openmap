@@ -108,8 +108,9 @@ export function window_(k, at, u, v, w, h, { frame: tone = STEEL, sill = '#fbf6e
   const X0 = u - w / 2, X1 = u + w / 2, Y0 = v - h / 2, Y1 = v + h / 2, f = set ? 0.075 : 0.09, x0 = set ? X0 + f : X0, x1 = set ? X1 - f : X1, y0 = set && !door ? Y0 + f : Y0, y1 = set ? Y1 - f : Y1;
   if (L) {
     rect(k, PAINT, P, x0 - f, x1 + f, y0 - f, y1 + f, 0.02, mul(tone, set ? 0.84 : 0.95));
-    rect(k, GLASS, P, x0, x1, y0, y1, 0.035, mix(lo, curtain ?? lo, 0.12), mul(mix(hi, curtain ?? hi, 0.18), set ? 0.86 : 1));
+    rect(k, GLASS, P, x0, x1, y0, y1, 0.035, mix(lo, curtain ?? lo, 0.05), mul(mix(hi, curtain ?? hi, 0.1), set ? 0.74 : 0.95));
     if (L > 1) return;
+    if (set && w > 1.1 && !k.high(P(u, v, 0))) rect(k, PAINT, P, u - 0.045, u + 0.045, y0, y1, 0.05, mul(tone, 0.9));
     if (!door && sill) rect(k, PAINT, P, X0 - 0.1, X1 + 0.1, Y0 - 0.16, Y0 - 0.02, 0.09, sill);
     if (shutters) for (const s of [-1, 1]) shutter(k, P, s < 0 ? X0 - 0.42 : X1 + 0.06, s < 0 ? X0 - 0.06 : X1 + 0.42, Y0, Y1, shutters);
     if (flowers) panel(k, BUSH, P, X0, X1, Y0 - 0.12, Y0 + 0.2, 0.04, 0.32, mix(LEAVES[0], '#3f7a3c', 0.2), 'fulr');
@@ -205,25 +206,26 @@ export function blades(k, c, s, n, color, { size = 0.13 } = {}) {
   }
 }
 
-/** Tuft of leaves at p that lies on a mass whose outside is n: three folded leaves that fan out, the longest one hangs. */
-export function sprig(k, p, n, size, color, turn = 0) {
+/** Tuft of leaves at p that lies on a mass whose outside is n: three folded leaves that fan out, the longest one hangs. round: broad leaves with a soft outline, for plants one stands next to. */
+export function sprig(k, p, n, size, color, turn = 0, round = false) {
   const N = V3(n).normalize(), down = new Vector3(0, -1, 0).addScaledVector(N, N.y); if (down.lengthSq() < 0.02) down.set(1, 0, 0); down.normalize();
   const side = N.clone().cross(down), q = V3(p), dress = N.clone(); dress.y += 0.35;
   for (let i = 0; i < 3; i++) {
     const a = turn + [0, 2.0, -2.0][i], l = size * [1.15, 0.9, 0.95][i], w = l * 0.36, d = down.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)), s = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(down, -Math.sin(a));
     const at = (x, y, o) => q.clone().addScaledVector(d, x * l).addScaledVector(s, y * w).addScaledVector(N, o * l), tone = [1.04, 0.99, 0.95][i];
+    if (round) { const dark = mul(color, tone * 0.88), tip = mul(mix(color, '#eaf2a8', 0.08), tone * 1.05), c = mul(color, tone); k.out(BUSH, [[-0.12, 0, 0, dark], [0.12, 0.95, 0.1, c], [0.6, 1.0, 0.16, c], [0.98, 0, 0.1, tip], [0.6, -1.0, 0.16, c], [0.12, -0.95, 0.1, c]].map(([x, y, o, t]) => k.vn(at(x, y * 1.15, o), t, dress))); continue; }
     k.out(BUSH, [k.vn(at(-0.1, 0, 0.02), mul(color, tone * 0.82), dress), k.vn(at(0.36, 1, 0.2), mul(color, tone), dress), k.vn(at(1, 0, 0.14), mul(mix(color, '#eaf2a8', 0.1), tone * 1.07), dress), k.vn(at(0.36, -1, 0.2), mul(color, tone * 0.97), dress)]);
   }
 }
 
 /** Round shrub: a soft body under a coat of leaves, flowers. Sides follow the size, so that the outline stays round. */
-export function shrub(k, c, s, color = LEAVES[0], { leaves = 10, flowers = 0, tones = ['#e8604f'], sides = Math.round(clamp(7 + Math.max(...s) * 8, 8, 13)), size = 0.15 } = {}) {
+export function shrub(k, c, s, color = LEAVES[0], { leaves = 10, flowers = 0, tones = ['#e8604f'], round = false, sides = Math.round(clamp(7 + Math.max(...s) * 8, 8, 13)), size = 0.15 } = {}) {
   k.ball(BUSH, c, s, color, { sides: k.level ? sides : Math.min(sides, 9), rows: Math.max(...s) > 0.7 ? 3 : 2, lump: 0.04, dark: 0.42, light: k.level ? 1.1 : 0.98 });
   if (k.level) return;
   if (leaves && k.high(c)) blades(k, c, s, leaves, color, { size });
   else for (let i = 0; i < leaves; i++) { // tufts from the foot up, lighter towards the top
     const y = lerp(-0.42, 0.95, (i + 0.5) / leaves), a = i * 2.4 + k.rng.range(-0.2, 0.2), r = Math.sqrt(1 - y * y), n = [Math.cos(a) * r, y, Math.sin(a) * r];
-    sprig(k, [c[0] + n[0] * s[0] * 0.49, c[1] + s[1] * (0.5 + y * 0.49), c[2] + n[2] * s[2] * 0.49], n, size * k.rng.range(1.0, 1.25), mul(color, lerp(0.8, 1.18, clamp((y + 0.4) / 1.3)) * k.rng.range(0.95, 1.05)), k.rng.range(-0.6, 0.6));
+    sprig(k, [c[0] + n[0] * s[0] * 0.49, c[1] + s[1] * (0.5 + y * 0.49), c[2] + n[2] * s[2] * 0.49], n, size * k.rng.range(1.0, 1.25), mul(color, lerp(0.8, 1.18, clamp((y + 0.4) / 1.3)) * k.rng.range(0.97, 1.03)), k.rng.range(-0.6, 0.6), round);
   }
   for (let i = 0; i < flowers; i++) { const a = i * 2.4 + k.rng() * 1.2, y = k.rng.range(0.25, 0.9), r = Math.sqrt(1 - y * y), n = [Math.cos(a) * r, y, Math.sin(a) * r]; flower(k, [c[0] + n[0] * s[0] * 0.55, c[1] + s[1] * (0.5 + y * 0.53), c[2] + n[2] * s[2] * 0.55], n, size * 0.62, k.rng.pick(tones)); }
 }
@@ -268,7 +270,7 @@ export function potted(k, p, kind = 'pot', s = 1) {
     if (kind === 'tree') { // three clipped balls on a stem
       if (!L) k.rod(WOOD, [[0, 0.3, 0], [0.025, 0.7, 0.01], [0, 1.3, 0]], 0.035, 0.024, { sides: 6, colors: ['#6d5540', '#8d6f52'], caps: [false, false] });
       const t = rng.int(0, 2), balls = k.pick([[0.46, 0.62], [0.86, 0.5], [1.18, 0.36]], [[0.48, 0.64], [1.0, 0.56]], [[0.5, 0.9]]);
-      balls.forEach(([y, q], i) => shrub(k, [rng.range(-0.02, 0.02), y - q * 0.28, 0], [q, L > 1 ? 1.05 : q * 0.82, q], LEAVES[(t + (i >> 1)) % 3], { leaves: 14 - i * 4, sides: (L ? 9 : 11) - i, size: 0.155 }));
+      balls.forEach(([y, q], i) => shrub(k, [rng.range(-0.02, 0.02), y - q * 0.28, 0], [q, L > 1 ? 1.05 : q * 0.82, q], LEAVES[(t + (i >> 1)) % 3], { leaves: 11 - i * 3, sides: (L ? 9 : 11) - i, size: 0.14, round: true }));
       return;
     }
     shrub(k, [0, 0.28, 0], [0.46, 0.4, 0.44], LEAVES[rng.int(0, 2)], { leaves: 13, sides: 10, flowers: rng() < 0.65 ? 5 : 0, tones: [rng.pick(['#e8604f', '#f4b63f', '#f3b6c6', '#fff4e2'])], size: 0.12 });

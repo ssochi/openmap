@@ -168,7 +168,8 @@ function tileHouse(k, params) {
   // Mouldings that run round the whole house: plinth, chair rail, the nose of the floors that stand out, string courses.
   if (L < 2) {
     const ring = plan(e, z, r), ringU = plan(eu, zu, r), o = { closed: true };
-    belt(k, WALL, ring, DADO, L ? [[0, -0.07], [0.05, 0.05]] : [[0, -0.07], [0.045, -0.06], [0.06, -0.035], [0.055, 0.03], [0, 0.06]], p.trim);
+    const flank = [{ p: [e, z - 0.43], n: [1, 0] }, ...(L ? ring.slice(1, 3) : ring.slice(3, 9)), { p: [-e, z - 0.43], n: [-1, 0] }]; // from pilaster to pilaster
+    belt(k, WALL, flank, DADO, L ? [[0, -0.07], [0.05, 0.05]] : [[0, -0.07], [0.045, -0.06], [0.06, -0.035], [0.055, 0.03], [0, 0.06]], p.trim, { caps: !L });
     belt(k, WALL, ringU, G, L ? [[-OVER, -0.2], [0.07, -0.05], [0, 0.09]] : [[-OVER - 0.02, -0.26], [-0.04, -0.2], [0.04, -0.17], [0.075, -0.13], [0.075, 0.03], [0.045, 0.07], [0, 0.085]], p.trim, o);
     for (const v of floors) belt(k, WALL, ringU, v, L ? [[0, -0.1], [0.06, 0.05]] : [[0, -0.12], [0.05, -0.1], [0.07, -0.06], [0.065, 0.02], [0, 0.06]], p.trim, o);
     belt(k, WALL, ringU, crown, L ? [[0, -0.34], [0.16, 0]] : [[0, -0.36], [0.055, -0.3], [0.06, -0.2], [0.15, -0.1], [0.16, 0]], pale, o);
@@ -543,7 +544,7 @@ function roofTerrace(k, S) {
     if (p.garden > 1) { // pergola with a gourd vine
       const x0 = -e + 0.6, x1 = e * 0.05, z0 = z - 3, z1 = z - 0.5, y = top + 2.15;
       if (L < 2) for (const x of [x0, x1]) for (const q of [z0, z1]) k.beam(WOOD, [x, top, q], [x, y, q], 0.1, 0.1, { colors: ['#a9764a', '#c99a63'], end: null });
-      for (let i = 0; i < k.pick(4, 2, 1); i++) { const s = L > 1 ? [x1 - x0, 0.5, z1 - z0] : [rng.range(1.1, 1.6), rng.range(0.4, 0.55), rng.range(0.9, 1.3)]; shrub(k, L > 1 ? [(x0 + x1) / 2, y - 0.1, (z0 + z1) / 2] : [lerp(x0, x1, rng()), y - 0.14, lerp(z0, z1, rng())], s, LEAVES[i % 3], { leaves: 8, size: 0.24, sides: 8 }); }
+      for (let i = 0; i < k.pick(4, 1, 1); i++) { const s = L > 1 ? [x1 - x0, 0.5, z1 - z0] : [rng.range(1.1, 1.6), rng.range(0.4, 0.55), rng.range(0.9, 1.3)]; shrub(k, L > 1 ? [(x0 + x1) / 2, y - 0.1, (z0 + z1) / 2] : [lerp(x0, x1, rng()), y - 0.14, lerp(z0, z1, rng())], s, LEAVES[i % 3], { leaves: 8, size: 0.24, sides: 8 }); }
     }
   }
   k.level = L;
@@ -643,7 +644,7 @@ function oldHouse(k, params) {
   }
   if (!stepped && L < 2) for (const at of [W.left, W.right]) window_(k, at, z * 0.225 * (at === W.left ? 1 : -1), gw.v, gw.w, gw.h, { frame: p.accent, sill: '#c9a878', set: 0.12, wall: p.wall, inside: p.floors > 1 ? 'half' : 'curtain' });
   if (stepped && L < 2) for (const at of [W.left, W.right]) for (const q of sw) window_(k, at, q.u, q.v, q.w, q.h, { frame: '#7d4a36', bars: [1, 1], inside: '', sill: '#8f9c9c', hood: '#8f9c9c', set: 0.14, wall: p.wall });
-  if (stepped) vine(k, W.left, z - 1.5, 0.2, top * 0.72, 1.4, { avoid: [[z * 0.45 - 0.55, z * 0.45 + 0.55, top - 1.5, top - 0.2]] });
+  if (stepped) vine(k, W.left, z - 1.5, 0.2, top * 0.72, 1.55, { size: 0.36, avoid: [[z * 0.45 - 0.55, z * 0.45 + 0.55, top - 1.5, top - 0.2]] });
   // Front: posts, doors, windows.
   if (L < 2) for (let i = 0; i <= n; i++) k.beam(WOOD, F(lerp(-e + 0.12, e - 0.12, i / n), 0.02, 0.07), F(lerp(-e + 0.12, e - 0.12, i / n), top, 0.07), 0.22, 0.18, { colors: c, end: null, up: [0, 0, 1], back: false });
   if (L < 2) for (let f = 1; f <= p.floors; f++) k.beam(WOOD, F(-e, G + (f - 1) * U - 0.12, 0.09), F(e, G + (f - 1) * U - 0.12, 0.09), 0.26, 0.18, { colors: c, end: null, up: [0, 0, 1], back: false });
@@ -822,7 +823,7 @@ const house = (k, p) => (p.style === 'old' ? oldHouse(k, p) : tileHouse(k, p));
 
 define('town.house', {
   close: 4.4,
-  description: 'House of the modern mountain town, front towards +Z (w along the front, d deep, foot 0.7 m below y = 0). style "tile": tall and narrow with a flat roof (solar water heater, tank, stair house, washing, vegetables), bands of coloured tiles, balconies, framed sign board under swan-neck lamps; style "old": grey tiled roof, white plaster, dark timber (gable "timber" or "stepped", gallery: 1), firewood and creepers at the back. shop picks the ground floor: parcel, breakfast, milktea, inn, repair, store, barber, tea, granny, none. Ready parameter sets: src/game/town/buildings.js. Texts and goods are painted by the sign layer.',
+  description: 'House of the modern mountain town, front towards +Z (w along the front, d deep, foot 0.7 m below y = 0). style "tile": tall and narrow, leaning in a little, with round corners, windows set deep in the wall, mouldings, a shaped parapet and life on the flat roof (solar water heater, tank, stair house, washing, vegetables), glazed tiles at the foot, balconies, framed sign board under swan-neck lamps; style "old": grey tiled roof, white plaster, dark timber (gable "timber" or "stepped", gallery: 1), firewood and creepers at the back. shop picks the ground floor: parcel, breakfast, milktea, inn, repair, store, barber, tea, granny, none. Ready parameter sets: src/game/town/buildings.js. Texts and goods are painted by the sign layer.',
   radius: 5.5, params: HOUSE, build: house, signs: houseSigns, anchors: houseAnchors, steam: houseSteam,
 });
 
