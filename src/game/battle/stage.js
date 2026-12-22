@@ -185,7 +185,7 @@ export class BattleStage {
         views.push(v);
       }
       const past = (list) => views.filter((v) => !inTheWay(v, stars, list, spread).length), both = past([...people, ...self]), free = both.length ? both : past(self);
-      return pickView(this.game.ground, free.length ? free : views, see, this.soft);
+      return pickView(this.game.ground, free.length ? free : views, see, this.soft, spread);
     };
     const both = kind === 'fight' || kind === 'wide';
     let v = best(turns, !tall && both);
