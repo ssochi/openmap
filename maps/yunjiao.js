@@ -440,7 +440,8 @@ function keepFree(map) {
 
 function plant(map) {
   // Phones draw one model of a kind and a thinner stand of them (draw calls and triangles).
-  const lean = isMobileTier(), sow = (what, o) => map.scatter(what, lean ? { ...o, density: o.density * (o.thin ?? 0.62), variants: Math.min(o.variants ?? 3, o.kinds ?? 1) } : o);
+  const lean = isMobileTier(), kin = (a) => (lean && a.name === 'rock.boulder' && a.params === STONE ? { name: 'rock.mossy', weight: a.weight ?? 1, params: {} } : a); // one grey rock will do
+  const sow = (what, o) => map.scatter(Array.isArray(what) ? what.map(kin) : kin(what), lean ? { ...o, density: o.density * (o.thin ?? 0.62), variants: Math.min(o.variants ?? 3, o.kinds ?? 1) } : o);
   const t = map.terrain, nz = new Noise(8);
   const ways = [...GRADED.map(([line, w]) => [line, w]), ...SHORTCUTS.map((line) => [line, 1])];
   /** 1 where something of radius r may stand: off the ways, lots and out of the first look when it is `high` metres tall. */
@@ -448,6 +449,7 @@ function plant(map) {
     if (high && (t.heightAt(x, z) + high > sightTop(x, z) || (high > 3 && outlook(x, z)))) return 0;
     for (const [line, w] of ways) if (near(line, x, z).d < w * 0.8 + r) return 0;
     for (const l of LOTS) if (outside(l, x, z) < r + 0.6) return 0;
+    if (high > 3 && HOMES.some((p) => Math.hypot(p[0] - x, p[1] - z) < 8.5)) return 0; // no crowns between the camera and a chase
     return 1;
   };
   const within = (ids, r, high) => { const ok = open(r, high); return (x, z) => { const g = regionAt(x, z); return g && ids.includes(g.id) ? ok(x, z) : 0; }; };
