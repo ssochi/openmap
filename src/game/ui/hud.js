@@ -89,7 +89,9 @@ export class Banner {
   }
 }
 
-/** Marks that stick to places in the world. Call add() every frame with a moving place, or once and change it in place. */
+const FAR = 80; // m: marks of things that are only of interest nearby
+/** Marks that stick to places in the world. Call add() every frame with a moving place, or once and change it in place.
+ * Where the story wants to go (tone quest) is never lost: out of the picture it waits at the edge, with an arrow. */
 export class Marks {
   constructor(ctx) { this.ctx = ctx; this.el = h('div.marks'); this.map = new Map(); ctx.root.append(this.el); }
 
@@ -97,7 +99,7 @@ export class Marks {
     let m = this.map.get(key);
     if (!m) {
       const body = h('div');
-      m = { el: h('div.mark', {}, body), body, x: 0, y: 0, z: 0, sign: null, text: null, tone: null, px: NaN, py: 0, k: 0, seen: null };
+      m = { el: h('div.mark', {}, body), body, x: 0, y: 0, z: 0, sign: null, text: null, tone: null, px: NaN, py: 0, k: 0, seen: null, way: null, far: null };
       m.el.style.visibility = 'hidden';
       this.el.append(m.el);
       this.map.set(key, m);
@@ -121,22 +123,47 @@ export class Marks {
     const w = this.ctx.width, hgt = this.ctx.height;
     for (const m of this.map.values()) {
       const seen = project(camera, m.at.x, m.at.y, m.at.z, w, hgt), k = clamp(9 / P.depth, 0.55, 1);
-      const inside = seen && battle === m.battle && P.depth < 80 && P.x > -40 && P.x < w + 40 && P.y > -20 && P.y < hgt + 60;
+      const quest = m.tone === 'quest' && !battle && !m.battle, near = seen && P.depth < FAR && P.x > -40 && P.x < w + 40 && P.y > -20 && P.y < hgt + 60;
+      if (quest && (!near || P.x < 20 || P.x > w - 20)) { this.edge(m, seen, w, hgt); continue; }
+      if (m.way !== null) this.point(m, null);
+      const inside = near && battle === m.battle;
       if (inside !== m.seen) { m.seen = inside; m.el.style.visibility = inside ? 'visible' : 'hidden'; }
       if (!inside || (Math.abs(P.x - m.px) < 0.3 && Math.abs(P.y - m.py) < 0.3 && Math.abs(k - m.k) < 0.02)) continue;
       m.px = P.x; m.py = P.y; m.k = k;
       m.el.style.transform = `translate(${P.x.toFixed(1)}px,${P.y.toFixed(1)}px) scale(${k.toFixed(2)})`;
     }
   }
+
+  /** At the edge of the picture on the side one has to turn to; far off but in view it stays where it is. */
+  edge(m, seen, w, hgt) {
+    const pad = 34, top = hgt * 0.2, low = hgt * 0.6, in01 = seen && P.x > pad && P.x < w - pad;
+    // Behind the camera left is still left; how high it stands says nothing then.
+    const x = in01 ? P.x : P.side < 0 ? pad : w - pad, y = in01 ? clamp(P.y, top, low) : clamp(seen ? P.y : hgt * 0.46, hgt * 0.3, low);
+    if (m.seen !== true) { m.seen = true; m.el.style.visibility = 'visible'; }
+    const p = this.ctx.game.player, far = Math.max(5, Math.round((p ? Math.hypot(m.at.x - p.x, m.at.z - p.z) : P.range) / 5) * 5);
+    this.point(m, in01 ? '' : P.side < 0 ? 'left' : 'right', far);
+    if (Math.abs(x - m.px) < 0.3 && Math.abs(y - m.py) < 0.3 && m.k === 0.8) return;
+    m.px = x; m.py = y; m.k = 0.8;
+    m.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) scale(0.8)`;
+  }
+
+  /** way: 'left' | 'right' | '' (ahead) with the metres, or null: a mark like the others. */
+  point(m, way, far = 0) {
+    if (m.way === way && m.far === far) return;
+    m.way = way; m.far = far;
+    if (way) m.el.dataset.way = way; else delete m.el.dataset.way;
+    m.dist ??= h('span.dist');
+    if (way === null) m.dist.remove(); else { m.dist.textContent = `${far} 米`; m.body.append(m.dist); }
+  }
 }
 
 /** The last result of project(): pixels and metres in front of the camera. */
-export const P = { x: 0, y: 0, depth: 0 };
+export const P = { x: 0, y: 0, depth: 0, side: 0, range: 0 }; // side: < 0 left of the middle, also behind the camera
 /** Where a point of the world is on the screen, into P; false when it is behind the camera. Allocates nothing. */
 export function project(camera, x, y, z, w, hgt) {
   const v = camera.matrixWorldInverse.elements, p = camera.projectionMatrix.elements;
   const ex = v[0] * x + v[4] * y + v[8] * z + v[12], ey = v[1] * x + v[5] * y + v[9] * z + v[13], ez = v[2] * x + v[6] * y + v[10] * z + v[14];
-  P.depth = -ez;
+  P.depth = -ez; P.side = ex; P.range = Math.sqrt(ex * ex + ey * ey + ez * ez);
   if (P.depth < 0.2) return false;
   P.x = ((p[0] * ex + p[8] * ez) / P.depth * 0.5 + 0.5) * w;
   P.y = (0.5 - (p[5] * ey + p[9] * ez) / P.depth * 0.5) * hgt;

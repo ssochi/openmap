@@ -393,7 +393,7 @@ test('HUD: shown while walking only; marks are hidden behind the camera', async 
   s.game.mode = 'cut';
   await s.run(0.1);
   assert.ok(s.one('.hud').classList.contains('off'));
-  s.ui.anchor('a', at, { icon: '!', text: '犟墩牛' });
+  s.ui.anchor('a', at, { icon: '!', text: '犟墩牛', tone: 'alert' });
   s.ui.update(0.05, camera());
   const m = s.one('.mark');
   assert.equal(m.style.visibility, 'visible');
@@ -409,6 +409,43 @@ test('HUD: shown while walking only; marks are hidden behind the camera', async 
   assert.deepEqual(s.all('.mark').map((x) => x.style.visibility), ['hidden', 'visible'], 'in a fight only its own marks');
   s.ui.unanchor('a'); s.ui.unanchor('stage'); s.ui.unanchor('nobody');
   assert.equal(s.one('.mark'), null);
+});
+
+test('the goal is never lost: out of the picture it waits at the edge, on the side one has to turn to', async () => {
+  const s = setup(), at = { x: 30, y: 0, z: 0 };
+  s.ui.anchor('goal', at, { icon: '!', tone: 'quest' });
+  s.ui.update(0.05, camera());
+  const m = s.one('.mark'), x = () => Number(/translate\(([\d.]+)px/.exec(m.style.transform)[1]);
+  assert.equal(m.style.visibility, 'visible');
+  assert.ok(x() > 340 && x() < 390 && m.textContent.includes('米'), `${m.style.transform} ${m.textContent}`);
+  at.x = -30; at.z = 40; // behind, to the left
+  s.ui.update(0.05, camera());
+  assert.ok(x() < 50);
+  at.x = 0; at.z = 0;
+  s.ui.update(0.05, camera());
+  assert.ok(Math.abs(x() - 195) < 1 && !m.textContent.includes('米'), 'in view it is a mark like the others');
+  s.game.mode = 'battle';
+  s.ui.update(0.05, camera());
+  assert.equal(m.style.visibility, 'hidden');
+});
+
+test('reset: speech, questions and windows that nobody waits for are gone, the next line comes at once', async () => {
+  const s = setup();
+  s.ui.say({ name: '师父', text: '喂，是我。' });
+  s.ui.say({ text: '还有一句。' });
+  await s.run(0.1);
+  assert.ok(s.one('.say'));
+  s.ui.reset();
+  await s.run(0.2);
+  assert.ok(!s.one('.say') && !s.one('.talk').classList.contains('on'));
+  s.ui.choose({ prompt: '走吗？', options: [{ label: '走' }] });
+  await s.run(0.1);
+  s.ui.reset();
+  const w = s.watch(s.ui.say({ text: '新的一天。' }));
+  await s.run(2);
+  assert.equal(s.all('.opts').length, 0);
+  await s.press('Enter');
+  assert.ok(w.done);
 });
 
 test('picking three: order of the taps, the button fills up', async () => {

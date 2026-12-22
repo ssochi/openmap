@@ -15,6 +15,7 @@ import { Guide } from './guide.js';
 import { Yards } from './hall.js';
 import { SiloLights } from './lights.js';
 import './props.js';
+import { findThings } from '../town/finding.js';
 import { newState } from './save.js';
 import { PLAY } from './steps.js';
 
@@ -67,6 +68,7 @@ export class Story {
       { ...inn, r: 1.8, prompt: WORDS.look, on: () => !!this.flags.deal, act: () => this.scene(() => this.say([`|${WORDS.deals[this.flags.deal]}`])) },
       { x: box.x, z: box.z, r: 2.4, prompt: WORDS.look, on: () => this.step !== 'bamboo', act: () => this.scene(() => this.say([`|${WORDS.repeller[this.flags.deal ? 'off' : 'on']}`])) },
       ...this.yards.things,
+      ...findThings(this, WORDS.look),
     ];
     for (const id of Object.keys(YAO)) actors.prepare(id);
     game.wild.onContact = (w, opening) => this.contact(w, opening);

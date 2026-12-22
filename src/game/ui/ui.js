@@ -100,6 +100,8 @@ export function createUI({ root: host, isTouch = false, game }) {
     unanchor: (key) => marks.remove(key),
     pick: (o) => pick(ctx, o),
     stamp: (o) => battle.stamp(o),
+    /** The story went elsewhere (a new game, a jump): what was being said or asked is of no interest any more. */
+    reset() { talk.reset(); front.close?.(); battle.close(); for (const layer of ctx.layers.stack.splice(0)) layer.el.remove(); },
     menu, battle,
     update(dt, camera) {
       ctx.clock.update(dt);

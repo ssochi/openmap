@@ -60,6 +60,9 @@ const css = `
 .mark[data-tone="calm"] .ico { color: #2f7a46; } .mark:is([data-tone="alert"], [data-tone="danger"]) .ico { color: #c22d1c; } .mark[data-tone="quiet"] .ico { color: #5b6470; }
 .mark span { font-size: 13t; font-weight: 700; line-height: 1.35; padding: 1u 8u; white-space: nowrap; background: rgba(251,243,223,.93); border-radius: 8u 7u 9u 6u; }
 .mark:is([data-tone="alert"], [data-tone="danger"]) span { background: #c8402f; color: #fff; } .mark[data-tone="calm"] span { background: #2f6b45; color: #fff; }
+.mark span.dist { font-size: 12t; padding: 0 7u; color: var(--rust); }
+.mark[data-way]::before { content: ''; position: absolute; top: -37u; width: 0; height: 0; border: 9u solid transparent; }
+.mark[data-way="left"]::before { left: -34u; border-right-color: var(--rust); } .mark[data-way="right"]::before { left: 16u; border-left-color: var(--rust); }
 
 /* ---------------------------------------------------------------- HUD */
 .hud { position: absolute; z-index: 2; inset: calc(var(--st) + 10u) calc(var(--sr) + 10u) auto calc(var(--sl) + 10u); display: flex; justify-content: space-between; align-items: flex-start; gap: 10u; transition: opacity .2s, transform .2s; }
@@ -175,6 +178,7 @@ const css = `
 .tile.on { background: #ffe0b4; outline: 2.500u solid var(--fire); }
 .shadow .face, .face.shadow { filter: brightness(0); opacity: .2; }
 .quote { margin: 10u 0 0; padding: 9u 12u; background: var(--deep); border-radius: 10u 8u 11u 7u; font-size: 13.500t; line-height: 1.65; }
+.knack { font-size: 14t; line-height: 1.5; margin: 0 0 9u; padding: 5u 10u; border-radius: 9u 7u 10u 6u; background: #ffe9c6; color: #55290c; } .knack b { margin-right: 7u; }
 .three { display: grid; gap: 7u; margin: 8u 0; font-size: 16t; line-height: 1.55; } .three li { margin-left: 18u; } ul.three { padding: 0; }
 .talis .slip { width: 44u; height: 61u; } .talis { min-height: 82u; width: 100%; text-align: left; justify-content: flex-start; gap: 13u; background: #fffaec; font-weight: 500; } .talis b { font-size: 17t; } .talis p { font-size: 14t; line-height: 1.45; color: var(--soft); } .talis.on { background: #ffe0b4; outline: 2.500u solid var(--fire); } .talis .tick { width: 30u; height: 30u; border-radius: 50%; border: 2u solid var(--edge); display: grid; place-items: center; flex: none; } .talis.on .tick { background: var(--fire); border-color: var(--fire); }
 .pane { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 11u; }

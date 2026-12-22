@@ -3,9 +3,9 @@
 import { WorldMap } from '../world/WorldMap.js';
 import { openPack } from '../assets/pack.js';
 import * as script from '../../maps/yunjiao.js';
-import { ActorLayer } from './actors.js';
+import { ActorLayer, actorIds } from './actors.js';
 import './models/index.js';
-import { Engine, nextPaint } from './engine.js';
+import { Engine, breather, nextPaint, warmAssets } from './engine.js';
 import { createUI } from './ui/ui.js';
 import { createAudio } from './audio/audio.js';
 import { Input } from './field/input.js';
@@ -96,20 +96,26 @@ async function boot() {
   Object.assign(game, { scene: engine.scene, camera: engine.camera, mobile: engine.mobile });
   engine.onLost = () => game.ui.fatal(new Error('画面中断了（显存不足或显卡重置）。进度已经保存，请重新打开页面。'));
 
-  await step('铺开山谷与小镇…', 0.15);
+  await step('铺开山谷与小镇…', 0.1);
   const map = game.map = new WorldMap(script.config);
   await script.default(map);
   Engine.mapSettings(map, engine.mobile);
   map.layer((ctx) => (game.actors = new ActorLayer(ctx)));
-  await step('种下松林、竹林和茶树…', 0.4);
-  await openPack(globalThis.__OPENMAP_ASSETS).load(map.scatterer.instances.map((i) => i.name));
+  await step('种下松林、竹林和茶树…', 0.28);
+  const pack = globalThis.__OPENMAP_ASSETS;
   delete globalThis.__OPENMAP_ASSETS;
+  await openPack(pack).load(map.scatterer.instances.map((i) => i.name));
+  await warmAssets(pack?.plan, (k) => game.ui.loading('', 0.28 + 0.12 * k));
+  await step('盖房子，拉电线…', 0.4);
   game.world = map.build(engine.scene);
   game.env = game.world.env;
+  await step('把路扫一扫…', 0.5);
   game.ground = game.actors.ground = createGround(map);
   engine.attach(map, game.world);
 
-  await step('叫醒妖怪们…', 0.7);
+  await step('叫醒妖怪们…', 0.54);
+  const ids = actorIds(), breath = breather();
+  for (let i = 0; i < ids.length; i++) { game.actors.prepare(ids[i]); game.ui.loading('', 0.54 + (0.1 * i) / ids.length); await breath(); }
   game.input = new Input(game);
   game.player = new Player(game);
   game.rig = new CameraRig(game);
@@ -118,11 +124,12 @@ async function boot() {
   game.stage = new BattleStage(game);
   game.story = new Story(game);
   engine.onFrame = frame;
-  await step('磨墨…', 0.85);
+  await step('磨墨…', 0.65);
   game.story.prepare?.(); // models and places that must be there on the first picture
   frame(0);
   game.world.settle(engine.camera);
   await engine.compile();
+  await nextPaint();
   engine.frame(0);
   game.ready = true;
   engine.run();

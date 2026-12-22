@@ -128,6 +128,7 @@ export class Menu {
         party.length > 1 && (home.length > 0 || party.length === PARTY_MAX) && h('button.b', { type: 'button', onclick: send }, h('span', { html: icon('home') }), '回观里歇着')]),
       y.status && h('p', { text: `${status(y.status.kind).name}：${status(y.status.kind).text}` }),
       h('div.stats', {}, [['攻', s.atk], ['御', s.def], ['身法', s.agi]].map(([n, v]) => h('div', {}, n, h('b', { text: v ?? '' })))),
+      h('p.knack', {}, h('b', { text: s.habit.name }), s.habit.text),
       y.moves.map((id) => skill(id)),
       learn && h('p.sub', { text: `${learn[0]} 级学会：${move(learn[1]).name}` }));
   }
@@ -149,6 +150,7 @@ export class Menu {
     const known = seen[id] || caught[id], where = haunts(id), count = (o) => ids.filter((k) => o[k]).length;
     const page = known
       ? [h('div.head', {}, h('span', { html: face(id) }), h('div.grow', {}, h('h3', {}, h('span', { html: badge(s.element) }), s.name), h('p.dim', { text: caught[id] ? '已立约' : '见过，还没立约' }), h('p.dim', { text: where ? `常在：${where}` : '野外遇不到它' }))),
+        h('p.knack', {}, h('b', { text: s.habit.name }), s.habit.text),
         h('ul.three', {}, (caught[id] ? s.book : s.book.slice(0, 1)).map((t) => h('li', { text: t }))),
         caught[id] ? h('p.quote', { text: s.source }) : h('p.quote.dim', { text: '和它立了约，才看得到后面两句和古书上怎么写它。' })]
       : [h('div.head.shadow', {}, h('span', { html: face(id) }), h('div.grow', {}, h('h3', { text: '？？？' }), h('p.dim', { text: '还没见过' }))), h('p.quote.dim', { text: where ? `听说在${where}一带出没。` : '还没有人说起过它。' })];

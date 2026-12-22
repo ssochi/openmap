@@ -85,20 +85,22 @@ export function makeBrush(area, size) {
   return brush;
 }
 
+const _lengths = new WeakMap(); // polyline -> length of its segments up to each point, for `t`
 export function distToPolyline(px, pz, pts) {
-  let best = Infinity, bestT = 0, acc = 0, total = 0;
-  for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+  let best = Infinity, at = 0, along = 0;
   for (let i = 0; i < pts.length - 1; i++) {
-    const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
-    const dx = bx - ax, dz = bz - az;
-    const len2 = dx * dx + dz * dz || 1e-9;
-    const t = clamp(((px - ax) * dx + (pz - az) * dz) / len2);
-    const d = Math.hypot(px - (ax + dx * t), pz - (az + dz * t));
-    const len = Math.sqrt(len2);
-    if (d < best) { best = d; bestT = (acc + t * len) / (total || 1); }
-    acc += len;
+    const ax = pts[i][0], az = pts[i][1], dx = pts[i + 1][0] - ax, dz = pts[i + 1][1] - az;
+    const u = ((px - ax) * dx + (pz - az) * dz) / (dx * dx + dz * dz || 1e-9), t = u < 0 ? 0 : u > 1 ? 1 : u;
+    const ex = px - (ax + dx * t), ez = pz - (az + dz * t), q = ex * ex + ez * ez;
+    if (q < best) { best = q; at = i; along = t; }
   }
-  return { d: best, t: bestT };
+  let sums = _lengths.get(pts);
+  if (sums?.length !== pts.length) {
+    sums = [0];
+    for (let i = 1; i < pts.length; i++) sums.push(sums[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    _lengths.set(pts, sums);
+  }
+  return { d: Math.sqrt(best), t: (sums[at] + (sums[at + 1] - sums[at]) * along) / (sums[sums.length - 1] || 1) };
 }
 
 export function pointInPolygon(px, pz, poly) {

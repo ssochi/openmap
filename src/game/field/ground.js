@@ -23,6 +23,7 @@ const RAMP = 1.2; // a deck meets the ground around its ends over this length (m
 const LENS = 0.28; // room a tree must leave around the lens (m)
 const LIMBS = 1.3; // the lens is this far above a walker's body: limbs from 1.65 to 3.25 m (m)
 const LOW = { 'tree.blossom': 3.4 }; // crowns that hang down to the lens: radius at that height (m)
+const THIN = { 'town.fence': 1.5, 'village.washing': 2.6 }; // too thin for the cells of a route (route.js): half length along x (m)
 const RAIL = 0.12; // half thickness of the railings along a deck
 
 const solid = (i) => !(i.name.startsWith('town.') && PASS.has(i.name.slice(5)));
@@ -109,7 +110,7 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   };
 
   const line = (x, z, along, rotation, u = 0) => { const c = Math.cos(rotation), s = Math.sin(rotation); return [x + u * c - along * s, z - u * s - along * c, x + u * c + along * s, z - u * s + along * c]; };
-  const rails = instances.filter((i) => i.name === 'town.fence').map((i) => line(i.x, i.z, 1.5, (i.rotation ?? 0) + Math.PI / 2))
+  const rails = instances.filter((i) => THIN[i.name]).map((i) => line(i.x, i.z, THIN[i.name] * (i.scale ?? 1), (i.rotation ?? 0) + Math.PI / 2))
     .concat(spans.flatMap((d) => [-1, 1].map((side) => line(d.x, d.z, d.half, d.rotation, side * (d.w / 2 - RAIL)))));
 
   const rocks = viewBlockers(seen, instances, land), { roofs, posts } = shelters(map.scatterer?.instances ?? [], land);
@@ -209,7 +210,7 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   };
 
   return {
-rails, // thin things one cannot cross, easily overlooked: [ax, az, bx, bz]
+    rails, // thin things one cannot cross, easily overlooked: [ax, az, bx, bz]
     ...base, heightAt, waterAt, depthAt, normalAt, push, sight, trunk, isOpen, surfaceAt, land,
     margin: Math.max(2, base.size / 2 - reach),
     props: { count: props.count, resolve: (x, z, out) => push(x, z, out, WADE) },

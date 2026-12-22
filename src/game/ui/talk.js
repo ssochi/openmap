@@ -92,6 +92,19 @@ export class Talk {
     });
   }
 
+  /** Drops everything: nobody waits for an answer any more. */
+  reset() {
+    this.cancelClose?.();
+    this.cancelClose = this.next = this.live = this.box = null;
+    this.picking = false;
+    this.queue = Promise.resolve();
+    for (const layer of [...this.ctx.layers.stack]) if (layer.el === this.el) this.ctx.layers.remove(layer);
+    this.layer = null;
+    this.el.classList.remove('on', 'ask');
+    this.el.replaceChildren();
+    this.closeMessage?.();
+  }
+
   tap() {
     if (!this.next) return;
     if (this.live) this.finish(); else { this.ctx.sfx('ui-move'); this.next(); }

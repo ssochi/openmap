@@ -18,7 +18,7 @@ export const ORDER = ['mu', 'huo', 'tu', 'jin', 'shui'];
 export const element = (id) => ELEMENT[id] ?? ELEMENT.none;
 /** The element that `id` feeds. */
 
-const NAMELESS = { name: '？？？', element: null, moves: [], book: [], source: '' };
+const NAMELESS = { name: '？？？', element: null, moves: [], book: [], habit: { name: '', text: '' }, source: '' };
 export const species = (id) => YAO[id] ?? NAMELESS;
 export const move = (id) => MOVES[id] ?? { id, name: '出招', element: null, kind: 'hit', qi: 0, power: 0, text: '' };
 export const talisman = (id) => TALISMANS[id] ?? { id, name: '符', qi: 0, text: '' };
