@@ -157,7 +157,7 @@ export class BattleStage {
     let turns = tall ? [10, -10, 18, 4, -24] : [26, 34, 16, -20, 42, -34], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.08, 0.72] : [-0.62, 0.62, -0.2, 0.7], face = 0; // above the panels
     const see = [];
     if (kind === 'fight') { add(me, 0, 1, 0.12); add(foe, 0, 1, 0.12); } else if (kind === 'wide') { add(me, 0, 1, 0.1); add(foe, 0, 1, 0.1); add(hero, 0.45, 1, 0.05); rect = tall ? [-0.86, 0.86, -0.05, 0.66] : [-0.72, 0.5, -0.24, 0.62]; } else if (kind === 'win') {
-      add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6]; // the card lies beside them, on phones below
+      add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); if (foe?.joined) add(foe, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6]; // the card lies beside them, on phones below
     } else if (kind === 'lost') {
       add(me, 0, 1, 0.1); add(hero, 0, 1, 0.1); face = PI; turns = [-24, 24, -44, 44, 0]; pitches = [9, 17, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6];
     } else {
@@ -492,6 +492,7 @@ export class BattleStage {
       case 'faint': return this.faint(e);
       case 'stunned': this.show(e); this.fx.stars(b, 5, ['#ffe27a', '#ffffff'], b.h); return this.wait(0.35);
       case 'tick': this.show(e); b.actor.flash = 0.6; this.fx.burst('puff', { x: b.x, y: b.y + b.h * 0.6, z: b.z }, 3, { colors: [TINT[b.status]?.[1] ?? '#ffffff'], size: [0.08, 0.14], life: [0.3, 0.6] }); return this.wait(0.22);
+      case 'habit': this.apply(e); return this.wait(0.5);
       case 'catchTry': case 'caught': case 'over': return undefined; // pact() and finish()
       case 'flee': this.show(e); return e.ok && !this.duel ? this.runAway() : undefined;
       default: this.apply(e); return undefined;
@@ -742,17 +743,21 @@ export class BattleStage {
     foe.status = null;
     await this.wait(0.22);
     this.sfx('caught', foe);
+    // Its place is on the free side of the hero, where it hides nobody.
+    const [ax, az] = this.axis, beside = hero.r + foe.r + 0.45;
+    foe.home = { x: hero.home.x + az * beside * this.side + ax * 0.35, z: hero.home.z - ax * beside * this.side + az * 0.35, yaw: hero.home.yaw };
+    foe.joined = true;
     this.cheer(false);
     const h = { x: hero.x, y: hero.y + hero.h * 0.72, z: hero.z }, hearts = (n) => fx.emit(0.5, n, () => fx.speck('heart', foe.x + (fx.r() - 0.5) * 0.4, foe.y + foe.h + 0.1, foe.z + (fx.r() - 0.5) * 0.4, 0, 0.8, 0, { life: 0.9, size: 0.12, end: 0.16, color: '#ff8f9c', glow: 0.25, drag: 1 }));
     this.aside(this.tween(0.6, (k) => { hold(b.x + (h.x - b.x) * k, b.y + (h.y - b.y) * k + 0.6 * sin(k * PI), b.z + (h.z - b.z) * k, sin(k * 9) * 0.4); }, inOut).then(() => { slip.drop(0.2); fx.stars(h, 5); }));
     // Hops over and once around the hero.
-    const start = atan2(foe.x - hero.x, foe.z - hero.z), far = hypot(foe.x - hero.x, foe.z - hero.z), R = 0.75 + foe.r;
+    const start = atan2(foe.x - hero.x, foe.z - hero.z), end = atan2(foe.home.x - hero.x, foe.home.z - hero.z), turn = atan2(sin(end - start), cos(end - start)), lap = turn + (turn < 0 ? -1 : 1) * PI * 2, far = hypot(foe.x - hero.x, foe.z - hero.z), R = hypot(foe.home.x - hero.x, foe.home.z - hero.z);
     foe.actor.speed = 4;
     hearts(3);
     await this.tween(0.4, (k) => { const d = far + (R - far) * k; foe.x = hero.x + sin(start) * d; foe.z = hero.z + cos(start) * d; foe.actor.faceTo(hero.x, hero.z); foe.lift = 0.3 * Math.abs(sin(k * PI * 2)); }, linear);
     this.anim(hero, 'cheer', 1.1);
     hero.actor.mood = 'happy';
-    await this.tween(0.95, (k) => { const w = start + k * PI * 2 * this.side; foe.x = hero.x + sin(w) * R; foe.z = hero.z + cos(w) * R; foe.actor.heading = w + (PI / 2) * this.side; foe.lift = 0.32 * Math.abs(sin(k * PI * 4)); }, linear);
+    await this.tween(1.1, (k) => { const w = start + k * lap; foe.x = hero.x + sin(w) * R; foe.z = hero.z + cos(w) * R; foe.actor.heading = w + (PI / 2) * (turn < 0 ? -1 : 1); foe.lift = 0.32 * Math.abs(sin(k * PI * 4)); }, linear);
     foe.actor.speed = 0; foe.lift = 0;
     foe.actor.faceTo(this.cam.from[0], this.cam.from[2]);
     hearts(4);
