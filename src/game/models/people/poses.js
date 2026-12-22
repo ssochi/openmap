@@ -333,8 +333,9 @@ export function personPose(s) {
     out[CH.elbowL] = 0.2 + (pos.elbow ?? 0) + (pos.elbowL ?? 0); out[CH.elbowR] = 0.2 + (pos.elbow ?? 0) + (pos.elbowR ?? 0);
     out[CH.armL] += pos.armL ?? 0;
     out[CH.outR] = -0.02 + 0.012 * breath;
-    BODY.roll += 0.02 * shift * still; P.lift -= 0.003 * still * P.k; // knees bend a lot for little
-    out[CH.twist] = 0.04 * shift * still;
+    const hero = s.fine ? 1 : 0; // seen all day: they stand with their weight on one leg, never like a post
+    BODY.roll += (0.02 + 0.012 * hero) * shift * still; P.lift -= 0.003 * still * P.k; // knees bend a lot for little
+    out[CH.twist] = (0.04 + 0.06 * hero) * shift * still;
     if (idle && still > 0) {
       const glance = smoothstep(0.35, 0.8, abs(wave(T, 0.31, seed * 20))) * Math.sign(wave(T, 0.31, seed * 20));
       out[CH.yaw] += 0.34 * glance * still; out[CH.nod] -= 0.05 * abs(glance) * still; out[CH.twist] += 0.06 * glance * still;
@@ -345,7 +346,7 @@ export function personPose(s) {
     P.own = w > 0.01 || g.turn > 0.05;
     anim?.(out, a, t, r, w, face);
     if (look) { out[CH.yaw] += clamp(look.yaw, -1.1, 1.1); out[CH.nod] += clamp(look.pitch, -0.5, 0.5); }
-    if (!P.own) stand((0.03 + 0.03 * shift) * P.k, (-0.03 + 0.03 * shift) * P.k);
+    if (!P.own) stand((0.03 + (0.03 + 0.035 * hero) * shift) * P.k, (-0.03 + 0.03 * shift - 0.035 * hero) * P.k);
     BODY.lift = P.lift;
     const shut = a.mood === 'closed' || face.mouth >= 0.97 ? 0 : blink(T, seed);
     out[CH.lid] = max(clamp(face.lid), shut) + held(a, face.prop, g.past);

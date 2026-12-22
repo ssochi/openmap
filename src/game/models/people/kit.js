@@ -155,6 +155,25 @@ export function strand(points, width, thick, out, paint, { sides = 6, caps = [tr
 }
 
 /**
+ * A ribbon of cloth along points: flat on both sides, with an edge that catches the light. width(t) = half of it;
+ * out: (point, t) => side it shows;  paint(t, q): q = 0 in front, 1 behind;  slant: how far its end is cut at an angle, in widths.
+ */
+export function tape(points, width, out, paint, { thick = 0.003, slant = 0 } = {}) {
+  const P = points.map((p) => (p.isVector3 ? p : new Vector3(...p))), n = P.length, dir = new Vector3();
+  return skin(P.map((p, i) => {
+    const t = i / (n - 1), o = Array.isArray(out) ? new Vector3(...out) : new Vector3().copy(out(p, t)), w = width(t);
+    dir.subVectors(P[Math.min(i + 1, n - 1)], P[Math.max(i - 1, 0)]).normalize();
+    o.addScaledVector(dir, -o.dot(dir)).normalize();
+    const side = new Vector3().crossVectors(dir, o);
+    return [[1, -1], [1, 1], [-1, 1], [-1, -1]].map(([f, k]) => {
+      const v = vert(p.clone().addScaledVector(o, f * thick).addScaledVector(side, k * w).addScaledVector(dir, i === n - 1 ? k * slant * w : 0), paint(t, f > 0 ? 0 : 1));
+      v.n = o.clone().multiplyScalar(f).addScaledVector(side, 0.3 * k).normalize();
+      return v;
+    });
+  }));
+}
+
+/**
  * A lock of hair, as a shape: a tapering shell, high in its middle, that lies on the head and ends in a point.
  *   width(t), thick(t) in metres;  out(p) = away from the head;  paint(t, k): k = 0 on its ridge .. 1 at its edges
  *   soft: share of the head's own round normal, so that many locks read as one soft mass;  across: 2, 3, 4

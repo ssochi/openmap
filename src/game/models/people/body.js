@@ -218,6 +218,14 @@ function shoe(s, m, B, level, x, side, bone) {
   }
 }
 
+/** Hems that turn inside out have as much surface within as without: the first ring of faces, which is outside, decides. */
+function facing(mesh, [x, , z]) {
+  const n = new Vector3(), c = new Vector3();
+  let sum = 0;
+  for (const f of mesh.faces.slice(0, 5)) { f.areaNormal(n); f.center(c); sum += n.x * (c.x - x) + n.z * (c.z - z); }
+  return sum < 0 ? mesh.flip(true) : mesh;
+}
+
 /** Sleeves, bare arms and hands. kinds: long | short | rolled | wide. */
 function arms(s, m, B, level) {
   const { shoulder, elbow, k, g, wristY, armX } = m, top = s.top, w = k ** 0.7 * g ** 0.5 * (s.arms ?? 1), what = top.surface ?? CLOTH;
@@ -236,7 +244,7 @@ function arms(s, m, B, level) {
     };
     const sleeve = ({ p, a, s: si }) => wash(col, 0.42 * smoothstep(S - 0.07, S + 0.01, p.y) + 0.12 * si * x - 0.4 * smoothstep(0.1, -1, si * x) - 0.12 * smoothstep(E, W, p.y) + (level ? 0 : clamp((crease(p.y, a) + sag * drop(p.y) * Math.cos(4 * a + 0.7)) * 40, -0.3, 0.14)));
     const cap = [at(S + 0.03 * k, 0.014, 0.03, -0.006, -0.056), at(S + 0.016 * k, 0.041, 0.048, -0.006, -0.034), at(S - 0.012 * k, 0.0555, 0.061, -0.006, -0.0145), at(S - 0.05 * k, 0.0585, 0.065, -0.005, -0.004), at(S - 0.1 * k, 0.056, 0.061)];
-    const start = level === 2 ? [cap[1], cap[3]] : level ? [cap[0], cap[2], cap[4]] : m.fine ? cap : cap.slice(0, 4), bend = m.fine ? [0.0314, 0.0105, -0.0105, -0.0314] : [0.0314, 0.0105, -0.0105], tubeOf = (rows, paint, o = {}) => B(made(what, tube(rows, paint, { sides, turn, ...o })), bone);
+    const start = level === 2 ? [cap[1], cap[3]] : level ? [cap[0], cap[2], cap[4]] : m.fine ? cap : cap.slice(0, 4), bend = m.fine ? [0.0314, 0.0105, -0.0105, -0.0314] : [0.0314, 0.0105, -0.0105], tubeOf = (rows, paint, o = {}) => B(made(what, facing(tube(rows, paint, { sides, turn, ...o }), rows[0])), bone);
     let cut; // where the sleeve ends
     if (level === 2) { // one plain tube for every kind
       cut = kind === 'short' ? lerp(S, E, 0.72) : kind === 'rolled' ? E : W;

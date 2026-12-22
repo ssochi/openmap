@@ -2,7 +2,7 @@
 // (fringe) or wound (ropes, bun). One closed surface per layer keeps its light calm; volume, tips and grooves are geometry,
 // the soft ring of light is painted (dye).
 import { Vector3 } from 'three';
-import { CLOTH, HAIR, TAU, ball, clamp, flow, hoop, lerp, made, mix, outwards, skin, smoothTable, smoothstep, strand, tress, tube, vert, wash } from './kit.js';
+import { CLOTH, HAIR, TAU, ball, clamp, flow, hoop, lerp, made, mix, outwards, skin, smoothTable, smoothstep, strand, tress, tape, tube, vert, wash } from './kit.js';
 
 /**
  * Colour of hair: deep at the roots and between the locks (k = 1), warmer towards the tips, and a broad, faint band of
@@ -191,23 +191,24 @@ const MASS = { top: [BOTH, [[0, 0.1, 0.3], [0.5, 1, 1], [1, 0.1, 0.3]], [[0.5, 0
  *   list: locks from right to left, { a: [angles of its edges at the root], e: [... at its end], t0, t1: height of root and tip,
  *         over: 'top' | 'up' (tucked at its first edge) | 'down', cut: how far its corners stay behind the tip, tone };  bend: they all swing out sideways and back
  *   at(a, t, lift) -> point (lift in metres);  lift(f, a) and thick: head units;  closed: the last lock meets the first
+ *   hollow: its under side can be seen;  part(f): how far the locks have parted, 0..1: hair is one calm surface on the crown and falls into locks towards its ends
  */
-function mass(ctx, o, { list, at, lift, depth = 0.013, narrow = 0.3, thick = 0.024, steps, closed = false, bend = 0, bone = 'head', soft = 0.45 }) {
+function mass(ctx, o, { list, at, lift, depth = 0.013, narrow = 0.3, thick = 0.024, steps, closed = false, bend = 0, bone = 'head', soft = 0.45, hollow = true, part = (f) => smoothstep(0, 0.45, f) }) {
   const { B, level, m, face, s } = ctx, hu = m.hu, paint = dye(o.color, o.light, ...(o.ring ?? GLOW)), inside = new Set();
   const cols = list.flatMap((L, i) => MASS[L.over ?? 'top'][level].map(([u, h, r]) => ({ L, u, h, r, i })));
   const rows = (steps ?? [[0, 0.14, 0.3, 0.46, 0.62, 0.8, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level]);
   const place = (c, f, inner = 0) => {
     const { L } = c, tip = smoothstep(0.55, 1, f), u = 0.5 + (c.u - 0.5) * (1 - narrow * tip * (L.narrow ?? 1)), g = f * f * (1.5 - 0.5 * f);
     const a = lerp(lerp(L.a[0], L.a[1], c.u), lerp(L.e[0], L.e[1], u), g) + bend * Math.sin(Math.PI * f ** 0.8), t = lerp(L.t0, L.t1 + (1 - c.r) * (L.cut ?? 0.1), f);
-    let l = lift(f, a) + (L.lift ?? 0) * Math.sin(Math.PI * Math.min(1, f * 0.8)) + depth * c.h * lerp(0.35, 1, smoothstep(0, 0.45, f));
+    let l = lift(f, a) + (L.lift ?? 0) * Math.sin(Math.PI * Math.min(1, f * 0.8)) + depth * c.h * lerp(0.3, 1, part(f));
     if (s.hat) l = lerp(l, Math.min(l, 0.007), smoothstep(0.52, 0.64, t));
     if (!closed && (c === cols[0] || c === cols[cols.length - 1])) l = Math.min(l, lerp(0.01, 0.018, f)); // the outer edges lie on the head
-    const v = vert(at(a, t + (inner === 1 ? -0.012 : inner === 2 ? 0.05 : 0), Math.max(0.002, l - thick * [0, 0.55, 1.15][inner]) * hu), inner === 2 ? paint(0.2, 0.2, 1) : paint(t, 0.2 + 0.8 * f, clamp(0.5 - 0.62 * c.h) + (inner ? 0.35 : 0), L.tone ?? 0));
+    const v = vert(at(a, t + (inner === 1 ? -0.012 : inner === 2 ? 0.05 : 0), Math.max(0.002, l - thick * [0, 0.55, 1.15][inner]) * hu), inner === 2 ? paint(0.2, 0.2, 1) : paint(L.at ? L.at(f) : t, 0.2 + 0.8 * f, clamp(0.5 - 0.62 * c.h) * lerp(0.25, 1, part(f)) + (inner ? 0.35 : 0), (L.tone ?? 0) * lerp(0.4, 1, part(f))));
     if (inner === 2) inside.add(v);
     return v;
   };
   const R = rows.map((f) => cols.map((c) => place(c, f)));
-  if (!level) R.push(cols.map((c) => place(c, 1, 1)), cols.map((c) => place(c, 1, 2)));
+  if (!level) R.push(cols.map((c) => place(c, 1, 1)), ...(hollow ? [cols.map((c) => place(c, 1, 2))] : []));
   const mesh = skin(R, { closed, caps: [false, false] });
   B(made(HAIR, soften(closed ? mesh : outwards(mesh), new Vector3(0, face.c.y, 0), soft, inside)), bone);
 }
@@ -248,19 +249,19 @@ function topknot(ctx, o, { pin, ribbon, r = 0.096, bow = true, tails = [0.5, 0.6
   if (level < 2) B(made(CLOTH, tube([[-0.02, 0.066], [-0.006, 0.074], [0.012, 0.073], [0.024, 0.058]].map(([d, q]) => [0, y + d * hu, c[2], q * hu, q * hu]), ({ i }) => wash(ribbon, [-0.6, 0.15, 0.25, -0.5][i]), { sides: level ? 8 : 11, caps: [false, false] })), 'head');
   // A thick pin, its round end up on her right.
   const d = [0.165, 0.045, 0.02], rows = level ? [[-1, 0.012], [1, 0.009]] : [[-1.06, 0.006], [-1.02, 0.0165], [-0.93, 0.0205], [-0.85, 0.0165], [-0.8, 0.0105], [0.86, 0.0085], [1, 0.0045]];
-  if (level < 2) B(made('wood', strand(rows.map(([u]) => [u * d[0] * hu, c[1] - u * d[1] * hu, c[2] + u * d[2] * hu]), (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, [0, 0, 1], (t) => wash(pin, t < 0.6 ? 0.35 : -0.05), { sides: level ? 4 : 7 })), 'head');
+  if (level < 2) B(made('wood', strand(rows.map(([u]) => [u * d[0] * hu, c[1] - u * d[1] * hu, c[2] + u * d[2] * hu]), (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, [0, 0, 1], (t) => wash(pin, t < 0.6 ? 0.35 : -0.05), { sides: level ? 4 : 6 })), 'head');
   if (level === 2) return;
   // The knot of the ribbon behind, two loops and two broad tails that swing.
   const kz = c[2] - 0.079 * hu, k = [0, y + 0.004 * hu, kz], col = (w) => (t, q) => wash(ribbon, w(t) - 0.4 * q);
   B(made(CLOTH, ball([k[0], k[1], k[2] - 0.006 * hu], [0.021 * hu, 0.022 * hu, 0.017 * hu], ({ t }) => wash(ribbon, 0.5 * t - 0.2), { sides: level ? 5 : 8, rings: level ? 3 : 4 })), 'head');
   if (bow && !level) for (const x of [1, -1]) {
-    const loop = flow([[0, 0, 0], [0.045, 0.034, -0.012], [0.096, 0.022, -0.012], [0.088, -0.016, -0.004], [0.036, -0.006, 0.006], [0, 0, 0.004]], 10).map(([a, b, q]) => [x * a * hu, k[1] + b * hu, k[2] + (q - 0.004) * hu]);
-    B(made(CLOTH, strand(loop, (t) => (0.012 + 0.013 * Math.sin(t * Math.PI)) * hu, 0.0045 * hu, [0, 0.15, -1], col((t) => 0.35 * Math.cos(t * TAU) - 0.05), { sides: 4 })), sway, 0.35);
+    const loop = flow([[0.004, 0, 0], [0.046, 0.034, -0.016], [0.092, 0.034, -0.016], [0.106, 0.004, -0.006], [0.08, -0.016, 0.004], [0.036, -0.008, 0.008], [0.004, 0, 0.006]], 9).map(([a, b, q]) => [x * a * hu, k[1] + b * hu, k[2] + (q - 0.004) * hu]);
+    B(made(CLOTH, tape(loop, (t) => (0.011 + 0.017 * Math.sin(t * Math.PI)) * hu, [0, 0.25, -1], (t, q) => wash(ribbon, 0.3 * Math.cos(t * TAU) - 0.05 - 0.45 * q), { thick: 0.0035 * hu })), sway, 0.35);
   }
   const Z = (t, l) => face.at(Math.PI, Math.max(t, 0.3), l * hu).z;
   for (const [i, x] of [-1, 1].entries()) {
-    const len = tails[i], T = (f) => 1.0 - f * len, path = flow([[x * 0.004, k[1] / hu, k[2] / hu], [x * 0.03, (m.chin + T(0.2) * m.hh) / hu, Z(0.86, 0.085) / hu], [x * 0.05, (m.chin + T(0.5) * m.hh) / hu, Z(0.68, 0.083) / hu], [x * 0.052, (m.chin + T(0.78) * m.hh) / hu, Z(0.5, 0.086) / hu], [x * 0.07, (m.chin + T(1) * m.hh) / hu, Z(0.4, 0.1) / hu]].map((p) => p.map((v) => v * hu)), level ? 4 : 9);
-    B(made(CLOTH, strand(path, (t) => hu * (0.01 + 0.016 * smoothstep(0, 0.6, t)) * (t > 0.99 ? 0.6 : 1), (0.004 + level * 0.004) * hu, [0.2 * x, 0.1, -1], col((t) => 0.22 * Math.sin(t * 8 + x) + 0.1), { sides: 4 })), sway === 'head' ? 'head' : (p) => ['sway', smoothstep(k[1] - 0.02, k[1] - 0.5 * m.hh, p.y)]);
+    const len = tails[i], T = (f) => 1.0 - f * len, path = flow([[x * 0.004, k[1] / hu, k[2] / hu], [x * 0.034, (m.chin + T(0.2) * m.hh) / hu, Z(0.86, 0.085) / hu], [x * 0.052, (m.chin + T(0.5) * m.hh) / hu, Z(0.68, 0.076) / hu], [x * 0.05, (m.chin + T(0.78) * m.hh) / hu, Z(0.5, 0.09) / hu], [x * 0.074, (m.chin + T(1) * m.hh) / hu, Z(0.4, 0.108) / hu]].map((p) => p.map((v) => v * hu)), level ? 4 : 8);
+    B(made(CLOTH, tape(path, (t) => hu * lerp(0.0085, 0.032, smoothstep(0, 0.75, t)), (p, t) => new Vector3(0.55 * x * Math.cos(t * 5), 0.15, -1), (t, q) => wash(ribbon, 0.26 * Math.sin(t * 6.5 + x) + 0.08 - 0.5 * q), { thick: (0.003 + level * 0.004) * hu, slant: 0.55 * x })), sway === 'head' ? 'head' : (p) => ['sway', smoothstep(k[1] - 0.02, k[1] - 0.5 * m.hh, p.y)]);
   }
 }
 
@@ -273,29 +274,33 @@ const PARTED = [ // the fringe of both heroes: parted over the left eye; from he
 const FRINGE = [[0, 0.22, 0.45, 0.72, 1], [0, 0.35, 0.7, 1], [0, 0.55, 1]]; // rows of a fringe, per level
 const brow = (high) => (f) => (f < 0.4 ? lerp(0.024, high, smoothstep(0, 0.4, f)) : lerp(high, 0.026, smoothstep(0.4, 1, f)));
 
-/** Half up, half down: a round head of hair of seven broad locks that draws in at the nape, a lock on each side of the face. */
+/** Half up, half down: the upper hair is combed up into the knot and lies over five broad locks that fall to the nape. */
 export const heroGirl = (color, light, pin, ribbon) => ({ color, make(ctx) {
-  const o = { color, light }, { m, level } = ctx, at = bell(ctx, 0.26), sway = swinging(m, 0.45, -0.15, 0.16);
-  if (!level) shell(ctx, { edge: [[0, 0.8], [0.7, 0.76], [1.1, 0.55], [1.4, 0.3], [2, 0.2], [Math.PI, 0.16]], ...o, lift: 0.006 });
-  const E = [1.16, 1.84, 2.52, 3.46, 4.3, TAU - 1.16], R = [0.5, 1.3, 2.3, 3.7, 4.8, TAU - 0.5], tip = [0.03, -0.03, -0.085, -0.04, 0.04], tone = [-0.05, 0.05, 0, -0.06, 0.05];
-  mass(ctx, o, { list: tip.map((t1, i) => ({ a: [R[i], R[i + 1]], e: [E[i], E[i + 1]], t0: 0.97, t1, cut: 0.13, tone: tone[i], over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at, bend: 0.16,
-    steps: [[0, 0.12, 0.26, 0.4, 0.54, 0.68, 0.84, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level], lift: (f) => lerp(0.03, 0.066, smoothstep(0, 0.48, f)) - 0.028 * smoothstep(0.58, 1, f), thick: 0.032, depth: 0.016, narrow: 0.36, bone: sway });
+  const o = { color, light }, { m, level } = ctx, at = bell(ctx, 0.2), sway = swinging(m, 0.45, -0.15, 0.16);
+  // The falling part: starts under the combed one, swells at the ears and turns in at the ends.
+  const E = [1.12, 1.78, 2.62, 3.4, 4.36, TAU - 1.12], tip = [0.0, -0.05, -0.085, -0.055, 0.005], tone = [-0.04, 0.05, 0, -0.06, 0.04];
+  mass(ctx, { ...o, ring: [0.55, 0.36, 0.16, 0.3] }, { list: tip.map((t1, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 0.66, t1, cut: 0.075, tone: tone[i], over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at, bend: 0.1,
+    steps: [[0, 0.22, 0.46, 0.7, 0.9, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level], lift: (f) => lerp(0.02, 0.076, smoothstep(0, 0.45, f)) - 0.034 * smoothstep(0.55, 1, f), thick: 0.032, depth: 0.014, narrow: 0.2, bone: sway });
+  // The combed part: from the temples and the back of the head up to the knot, its lower edge lies on the falling locks.
+  const line = smoothLine([[0, 0.8], [0.7, 0.78], [1.05, 0.7], [1.5, 0.6], [2.2, 0.52], [Math.PI, 0.5]]), up = combedTo(ctx, [Math.PI, 0.97], line), U = [0.7, 1.65, 2.7, 3.75, 4.8, TAU - 0.7];
+  mass(ctx, { ...o, ring: [0.95, 0.68, 0.13, 0.07] }, { list: [0.03, -0.05, 0.04, -0.03, 0.05].map((q, i) => ({ a: [U[i], U[i + 1]], e: [U[i], U[i + 1]], t0: 1, t1: 0, cut: 0.06, tone: q, over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at: up, bend: 0.3,
+    steps: [[0, 0.22, 0.46, 0.7, 0.88, 1], [0, 0.45, 1], [0, 0.5, 1]][level], lift: (f, a) => lerp(0.03, lerp(0.026, 0.052, smoothstep(0.9, 1.7, from0(a))), smoothstep(0, 0.5, f)), thick: 0.022, depth: 0.009, narrow: 0.06, hollow: false, part: (f) => smoothstep(0.1, 0.8, f) });
   topknot(ctx, o, { pin, ribbon });
   mass(ctx, o, { list: PARTED.map((q) => ({ t0: 0.96, ...q })), at, steps: FRINGE[level], lift: brow(0.056), thick: 0.018, depth: 0.012, narrow: 0.55 });
-  for (const x of [1, -1]) plump(ctx, o, [[x * 1.0, 0.7, 0.01], [x * 1.13, 0.5, 0.026], [x * 1.19, 0.28, 0.034], [x * 1.16, 0.05, 0.036], [x * 1.04, -0.17, 0.05]], { at, width: 0.04, thick: 0.026, n: 8, bone: sway, tone: 0.04 });
+  for (const x of [1, -1]) plump(ctx, o, [[x * 1.0, 0.72, 0.02], [x * 1.12, 0.5, 0.034], [x * 1.16, 0.28, 0.04], [x * 1.13, 0.1, 0.044], [x * 1.0, -0.06, 0.026]], { at, width: 0.05, thick: 0.03, n: 6, sides: 5, bone: sway, tone: 0.06, tip: 0.2 });
 } });
 
-/** Everything combed up into the knot; at the nape a few tufts have come loose. */
+/** Everything is combed up into the knot, close to the head; behind the ears and at the nape a few tufts have come loose. */
 export const heroBoy = (color, light, pin, ribbon) => ({ color, make(ctx) {
-  const o = { color, light }, { level } = ctx, at = bell(ctx, 0.1), line = smoothLine([[0, 0.78], [0.6, 0.76], [1.0, 0.63], [1.35, 0.52], [1.7, 0.46], [2.1, 0.29], [2.6, 0.15], [Math.PI, 0.11]]), up = combedTo(ctx, [Math.PI, 0.965], line);
-  const E = [0.75, 1.55, 2.2, 2.75, 3.6, 4.35, TAU - 0.75], tone = [0.03, -0.05, 0.05, 0, -0.05, 0.04];
-  const list = tone.map((q, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 1, t1: 0, cut: 0.05, tone: q, over: i < 3 ? 'down' : i > 3 ? 'up' : 'top' }));
-  list.push({ a: [TAU - 0.75, TAU + 0.75], e: [TAU - 0.75, TAU + 0.75], t0: 1, t1: 0, cut: 0, over: 'top', lift: -0.024 });
-  mass(ctx, { ...o, ring: [0.95, 0.6, 0.15, 0.07] }, { list, at: up, steps: level ? null : [0, 0.2, 0.42, 0.62, 0.82, 1], lift: (f) => lerp(0.03, 0.052, smoothstep(0, 0.45, f)) - 0.04 * smoothstep(0.55, 1, f), bend: 0.22, thick: 0.016, depth: 0.015, narrow: 0, closed: true });
-  topknot(ctx, o, { pin, ribbon, r: 0.09, bow: false, tails: [0.36, 0.46] });
+  const o = { color, light }, { level } = ctx, at = bell(ctx, 0.1), line = smoothLine([[0, 0.78], [0.6, 0.76], [1.0, 0.63], [1.35, 0.52], [1.7, 0.46], [2.1, 0.29], [2.6, 0.17], [Math.PI, 0.13]]), up = combedTo(ctx, [Math.PI, 0.965], line);
+  const E = [0.75, 1.5, 2.45, 3.6, 4.7, TAU - 0.75], tone = [0.03, -0.05, 0.04, -0.03, 0.04];
+  const list = tone.map((q, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 1, t1: 0, cut: 0.05, tone: q, over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' }));
+  list.push({ a: [TAU - 0.75, TAU + 0.75], e: [TAU - 0.75, TAU + 0.75], t0: 1, t1: 0, cut: 0, over: 'top', lift: -0.02 });
+  mass(ctx, { ...o, ring: [0.95, 0.6, 0.15, 0.07] }, { list, at: up, steps: level ? null : [0, 0.18, 0.36, 0.54, 0.72, 0.88, 1], lift: (f) => lerp(0.03, 0.04, smoothstep(0, 0.45, f)) - 0.024 * smoothstep(0.5, 1, f), bend: 0.34, thick: 0.016, depth: 0.0115, narrow: 0, closed: true });
+  topknot(ctx, o, { pin, ribbon, r: 0.092, bow: false, tails: [0.42, 0.54] });
   mass(ctx, o, { list: PARTED.map((q) => ({ t0: 0.95, ...q, t1: q.t1 + 0.02 })), at, steps: FRINGE[level], lift: brow(0.056), thick: 0.018, depth: 0.012, narrow: 0.55 });
-  for (const [a, t, w, b] of [[3.3, 0.0, 0.034, 0.1], [2.78, 0.05, 0.028, -0.06]]) plump(ctx, o, [[a, t + 0.24, 0.002], [a, t + 0.13, 0.018], [a + b * 0.4, t + 0.04, 0.02], [a + b, t - 0.04, 0.034]], { at, width: w, thick: 0.016, n: 4, sides: 5, root: 0.8 });
-  for (const x of [1, -1]) plump(ctx, o, [[x * 0.98, 0.72, 0.03], [x * 1.18, 0.52, 0.028], [x * 1.24, 0.36, 0.012], [x * 1.2, 0.25, 0.008]], { at, width: 0.03, thick: 0.016, n: 4, sides: 5 });
+  for (const [a, t, w, b] of [[3.3, 0.02, 0.036, 0.1], [2.78, 0.07, 0.03, -0.06]]) plump(ctx, o, [[a, t + 0.24, 0.002], [a, t + 0.13, 0.018], [a + b * 0.4, t + 0.04, 0.02], [a + b, t - 0.04, 0.034]], { at, width: w, thick: 0.016, n: 4, sides: 5, root: 0.8 });
+  for (const x of [1, -1]) plump(ctx, o, [[x * 0.98, 0.72, 0.03], [x * 1.15, 0.54, 0.024], [x * 1.22, 0.41, 0.01], [x * 1.2, 0.33, 0.006]], { at, width: 0.027, thick: 0.014, n: 4, sides: 5 });
 } });
 
 // ---------------------------------------------------------------- townspeople: each returns { color, make(ctx) }
@@ -345,7 +350,7 @@ export const crop = (color, { light, spiky = 0, sweep = 0.4, edge = SHORT, lift 
   comb(ctx, o, { n: ctx.s.hat ? 5 : 7, line: (a) => line(a) - (0.02 + long) * smoothstep(0.9, 1.4, a), knot: ctx.s.hat ? [0, 0.98] : [Math.PI, 0.93], tips: 0.1, root: 0.012, puff: lift + 0.017, depth: 0.0095, end: 0.02, seed: 2 });
   if (spiky) {
     for (const [i, [a, t, w]] of [[0.7, 0.78, 0.034], [0.36, 0.81, 0.038], [0, 0.82, 0.04], [-0.36, 0.81, 0.038], [-0.7, 0.78, 0.034], [0.95, 0.86, 0.036], [0.5, 0.9, 0.04], [0, 0.92, 0.042], [-0.5, 0.9, 0.04], [-0.95, 0.86, 0.036]].entries()) lock(ctx, [[a, t - 0.09, 0.008], [a * 0.97, t, 0.032], [a * 0.9, t + 0.035, 0.03 + 0.05 * spiky], [a * 0.8 - 0.1, t + 0.04, 0.036 + 0.085 * spiky]], { ...o, width: w, thick: 0.019, n: 5, main: i % 2 === 0, tone: (i % 3 - 1) * 0.07 });
-    if (!ctx.level) for (const a of [1.6, 2.4, 3.1, -2.4, -1.6]) lock(ctx, [[a, 0.8, 0.02], [a, 0.92, 0.05], [a + 0.2, 0.99, 0.03 + 0.05 * spiky]], { ...o, width: 0.034, thick: 0.017, n: 5 });
+    if (!ctx.level) for (const a of [1.7, 2.5, 3.3, -2.2, -1.5]) lock(ctx, [[a, 0.7, 0.012], [a, 0.85, 0.038], [a * 0.99, 0.96, 0.034 + 0.03 * spiky], [a * 0.96, 0.985, 0.04 + 0.1 * spiky]], { ...o, width: 0.056, thick: 0.02, n: 5, tone: 0.04 });
   } else {
     fringe(ctx, [[0.52, 0.92, 0.6 + sweep, 0.55 - long, 0.038], [0.2, 0.95, 0.24 + sweep, 0.625 - long, 0.046], [-0.12, 0.96, -0.12 + sweep, 0.575 - long, 0.046], [-0.44, 0.93, -0.58 + sweep * 0.8, 0.63 - long, 0.042], [-0.72, 0.88, -1.05 + sweep * 0.2, 0.52 - long, 0.034]], o);
   }
@@ -361,12 +366,12 @@ export const perm = (color, { light, r = 0.066, low = 0.3 } = {}) => ({ color, m
   curls(ctx, list, color, light);
 } });
 
-/** Hair only at the sides and behind, and a few strands over the top. */
+/** Hair only at the sides and behind, soft and full, and one wisp that still stands on top. */
 export const balding = (color, { light } = {}) => ({ color, bald: true, make(ctx) {
-  const { level } = ctx, o = { color, light };
-  fall(ctx, o, { n: 5, from: 1.5, t0: 0.68, low: () => 0.2, lift: [0.001, 0.022, 0.008], depth: 0.008, tips: 0.07, seed: 3 });
-  if (level) return;
-  for (const a of [0.3, 0, -0.3]) lock(ctx, [[a + 2.6, 0.72, 0.01], [a * 2, 0.97, 0.012], [a * 1.5 - 0.5, 0.82, 0.003]], { ...o, width: 0.03, thick: 0.007, n: 6, tone: 0.2 });
+  const { level } = ctx, o = { color, light }, E = [1.74, 2.55, 3.73, TAU - 1.74], tip = [0.2, 0.1, 0.18];
+  mass(ctx, o, { list: tip.map((t1, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 0.7, t1, cut: 0.1, tone: [0.04, 0, -0.04][i], over: ['down', 'top', 'up'][i] })), at: bell(ctx, 0.1),
+    steps: [[0, 0.12, 0.34, 0.62, 0.86, 1], [0, 0.4, 1], [0, 0.5, 1]][level], lift: (f) => lerp(-0.004, 0.034, smoothstep(0, 0.45, f)) - 0.02 * smoothstep(0.6, 1, f), thick: 0.02, depth: 0.01, narrow: 0.12, hollow: false });
+  if (!level) for (const [a, w, l] of [[0.22, 0.03, 0.03], [-0.16, 0.026, 0.022]]) plump(ctx, o, [[a + 1.5, 0.97, 0.002], [a + 0.7, 0.965, l * 0.8], [a, 0.92, l], [a - 0.5, 0.845, l * 0.8], [a - 0.95, 0.815, l * 1.1]], { at: ctx.face.at, width: w, thick: w * 0.6, n: 5, sides: 5, tone: 0.1, root: 0.3 });
 } });
 
 /** Ponytail behind (under a cap when there is no fringe). */

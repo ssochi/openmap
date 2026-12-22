@@ -6,7 +6,7 @@ import { age, apron, backpack, belt, buttons, cap, crossCollar, flowers, glasses
 import { basket, board, fan, millstone, satchel, scanner, screwdriver, shoppingBag, thermos } from './props.js';
 
 const HERO = {
-  hair: '#1c1312', shine: '#a8704a', pin: '#c07f42', coat: '#eedfc3', teal: '#1f554e', bag: '#f0803c', paper: '#f8d977', trousers: '#434858', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#dc4f2e', jade: '#46a688',
+  hair: '#1c1312', shine: '#a8704a', pin: '#c07f42', coat: '#eedfc3', teal: '#2a7568', bag: '#f0803c', paper: '#f8d977', trousers: '#565d70', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#dc4f2e', jade: '#46a688',
 };
 const hero = (over) => ({
   fine: true, height: 1.5, head: 1.06, skin: '#ffd2ac', blush: '#ee5f48', smile: 1, smirk: 1, mouth: 1.12,
@@ -46,7 +46,7 @@ export const CAST = {
   xiaoyu: {
     busy: true, hat: true, height: 1.64, head: 1.06, skin: '#fbd6b6', smile: 0.9, smirk: 0.5, hair: ponytail('#3a2a26', { tie: '#f0a03c', fringed: false, y: 0.48, len: 0.17 }), eyes: { color: '#4f3a2c', flick: 1.2 }, brows: { w: 0.9, h: 0.85 },
     top: { color: '#3f78bd', hem: 0.54, cuff: '#2d5a94', rib: '#2d5a94' }, legs: { color: '#2c3a55', end: 0.095 }, shoes: sneakers('#e9e6de', '#3f78bd'),
-    wear: [shirtCollar('#2d5a94'), zip('#d9e4ee'), strap('#f0a03c', 1, { w: 0.015, lift: 0.024 }), pouch('#f0a03c', -1.05, 0.61, { trim: '#c9741c' }), cap('#3f78bd', { edge: 0.73, back: 0.55, lift: 0.028, trim: '#2d5a94', brim: 0.09, badge: '#f0a03c' }), scanner()],
+    wear: [shirtCollar('#2d5a94'), zip('#d9e4ee'), strap('#f0a03c', 1, { w: 0.017, end: 1.75, lift: 0.024 }), pouch('#f0a03c', -1.05, 0.61, { trim: '#c9741c' }), cap('#3f78bd', { edge: 0.73, back: 0.55, lift: 0.028, trim: '#2d5a94', brim: 0.09, badge: '#f0a03c' }), scanner()],
     posture: { elbowL: 1.1, armL: 0.1 }, habit: 'wrist',
   },
   // Repair shop: grey overall coat, reading glasses on the tip of the nose, screwdriver.
@@ -66,7 +66,7 @@ export const CAST = {
   // Assistant of the hall: tall, thin, brick red track suit.
   gaoliang: {
     busy: true, height: 1.82, head: 1.1, smile: 0.6, skin: '#eebf96', hair: crop('#2e2625', { spiky: 0.75 }), eyes: { color: '#4a3628', h: 0.86, flick: 0.5 }, brows: { h: 1.4, arch: 0.6 }, jaw: 1.0, cheek: 0.96, girth: 0.87, shoulder: 1.02, nose: 1.15,
-    top: { color: '#b8452f', hem: 0.54, cuff: '#8f3222', rib: '#8f3222', stripe: '#f4ead8' }, legs: { color: '#b8452f', stripe: '#f4ead8', end: 0.09, wide: 0.98 }, shoes: sneakers('#f4f1ea', '#8f3222'),
+    top: { color: '#b8452f', hem: 0.54, cuff: '#8f3222', rib: '#8f3222', stripe: '#f4ead8', breaks: [0.775, 0.81], paint: ({ y }) => (y > 0.775 && y < 0.81 ? '#f4ead8' : y > 0.8 ? '#8f3222' : '#b8452f') }, legs: { color: '#b8452f', stripe: '#f4ead8', end: 0.09, wide: 0.98 }, shoes: sneakers('#f4f1ea', '#8f3222'),
     wear: [shirtCollar('#8f3222', { drop: 0.03, spread: 0.32 }), zip('#f4ead8', { w: 0.008 }), towel('#f6f1e4', '#4f8fb0'), board('#8a6a48', '#fbf6e8', { clip: '#b9bdc0' })],
     posture: { elbowL: 1.2, armL: 0.1, lean: 0.03 }, habit: 'roll', gait: { stride: 1.08 },
   },

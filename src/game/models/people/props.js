@@ -21,7 +21,7 @@ const strip = (pts, w, out, color) => {
  */
 export const satchel = (c) => (ctx) => {
   const { m, B, level } = ctx, y = m.hip.y - 0.035, x = 0.158, z = -0.122, yaw = -0.72;
-  strap(c.bag, -1, { w: 0.02, low: y + 0.12, lift: 0.026, buckle: c.brass })(ctx);
+  strap(c.bag, -1, { w: 0.02, low: y + 0.075, end: 0.98, lift: 0.026, buckle: c.brass })(ctx);
   const place = (mesh) => mesh.rotateY(yaw).translate(x, y, z); // built with its outer face towards -z
   const [W, H, D] = [0.25, 0.185, 0.09], P = 0.13, on = (mesh, k = P) => B(place(mesh), () => ['legL', k]);
   const swing = (mesh, top, long) => B(place(mesh), (p) => ['legL', P + 0.34 * smoothstep(top, top - long, p.y - y)]); // free ends lag behind the bag
