@@ -43,7 +43,7 @@ export const MOBILE = Object.freeze({
   hfovMax: 80, // landscape: horizontal FOV limit (deg)
 });
 
-/** Lighter grass for 'mobile' and 'low' (grass is built once, at load). g: the map's grass options merged with the defaults. */
+/** Lighter grass for 'low' (phones use MOBILE_GRASS of world/Grass.js; grass is built once, at load). g: the map's grass options merged with the defaults. */
 export function lightGrass(g) {
   return {
     density: g.density * 0.55,

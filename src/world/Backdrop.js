@@ -11,12 +11,12 @@
 // hidden before it is shaded. Geometry beyond the far plane is clamped to one depth; there the
 // strict depth test (LessDepth) lets the first fragment win, which is exactly the one that won
 // under the old far-to-near order with LEQUAL.
-import { BufferAttribute, BufferGeometry, Color, Group, LessDepth, Mesh, ShaderMaterial } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, LessDepth, Mesh, ShaderMaterial, Vector3, Vector4 } from 'three';
 import { Noise, clamp, lerp, smoothstep } from '../modeler/math.js';
 import { benches, dome, lobes } from './relief.js';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
 import { RENDER_ORDER } from '../render/order.js';
-import { defineBlock, shaderKey } from '../render/tier.js';
+import { defineBlock, isMobileTier, shaderKey } from '../render/tier.js';
 
 export const BACKDROP_DEFAULTS = {
   layers: 3,
@@ -34,49 +34,65 @@ export const BACKDROP_DEFAULTS = {
   forest: 0.5, // share of dark wooded patches on gentle slopes
   haze: [0.06, 0.4], // extra fade towards the horizon sky for the nearest / farthest layer
   colors: {}, // { grass, forest, rock, rockDark, snow } (default: from the map palette)
-  segments: 320,
+  segments: null, // points around a range (default 320; phones 208)
+  rows: null, // rows of points across a range (default 26; phones 20)
   seed: 0,
 };
 
+// Seen from high above, a ring of hazed mountains stops being a horizon and becomes a pale collar with a
+// jagged foot, and beyond the far plane its layers lose their depth order (shards). So each range sinks
+// under the land / sea as the camera climbs past its crests (uSink), farther ranges later, and what is
+// left from up there is open water or rolling ground running into the haze.
 const VERT = /* glsl */ `
+${SCENE_GLSL}
+uniform vec4 uSink; // camera height where the range starts to sink, where it is gone, floor height, 1 = sinks
 attribute vec3 color;
 varying vec3 vColor;
 varying vec3 vWorld;
 varying vec3 vNormal;
+varying float vCloud;
 void main() {
   vColor = color;
   vNormal = normal;
   vec4 wp = modelMatrix * vec4(position, 1.0);
+  float sink = smoothstep(uSink.x, uSink.y, cameraPosition.y) * uSink.w;
+  wp.y = mix(wp.y, min(wp.y, uSink.z), sink);
   vWorld = wp.xyz;
+  vCloud = omCloudShadow(wp.xyz); // cloud shadows are wider than the triangles
   gl_Position = projectionMatrix * viewMatrix * wp;
   // Never clipped by the far plane.
   if (gl_Position.w > 0.0) gl_Position.z = min(gl_Position.z, gl_Position.w * 0.99995);
+  if (sink >= 1.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // gone: clip every triangle
 }`;
 
 const FRAG = /* glsl */ `
 ${SCENE_GLSL}
 uniform float uHaze, uMinFog;
+uniform vec3 uFar; // ground ring: haze from this radius, to this radius, up to this amount
 varying vec3 vColor;
 varying vec3 vWorld;
 varying vec3 vNormal;
+varying float vCloud;
 void main() {
   vec3 n = normalize(vNormal);
   vec3 dir = normalize(vWorld - cameraPosition);
   // Two-tone light with a soft terminator: big readable lit and shaded faces.
-  float key = smoothstep(-0.02, 0.3, dot(n, uSunDir)) * omCloudShadow(vWorld);
+  float key = smoothstep(-0.02, 0.3, dot(n, uSunDir)) * vCloud;
   vec3 hemi = mix(uAmbientGround, uAmbientSky, n.y * 0.5 + 0.5);
   float tl = max(dot(uShadowTint, vec3(0.2126, 0.7152, 0.0722)), 1e-3);
   vec3 shade = mix(vec3(1.0), min(uShadowTint / tl, vec3(2.2)), 0.6 * (1.0 - key));
   vec3 c = vColor * 0.3183 * (hemi * shade * 0.85 + uSunColor * key);
   // Regular atmosphere first, then the extra per-layer fade into the horizon sky.
   float fogA = min(max(omFogAmount(vWorld, cameraPosition), uFogParams.w * uMinFog), 0.95);
+  // The land around the map melts into the haze before the ranges stand on it, from any camera height.
+  fogA = max(fogA, uFar.z * smoothstep(uFar.x, uFar.y, length(vWorld.xz)));
   vec3 f = mix(sqrt(max(c, vec3(0.0))), sqrt(omFogColor(dir)), fogA);
-  c = f * f;
   float s = max(dot(dir, uSunDir), 0.0);
   vec3 sky = mix(uSkyHorizon, uFogSunColor, s * s * s * 0.5);
-  vec3 g = mix(sqrt(max(c, vec3(0.0))), sqrt(sky), uHaze);
-  gl_FragColor = vec4(g * g, 1.0);
+  vec3 g = mix(f, sqrt(sky), uHaze);
+  gl_FragColor = vec4(omGrade(g * g), 1.0);
   #include <colorspace_fragment>
+  gl_FragColor.rgb += omDither(gl_FragCoord.xy);
 }`;
 
 /** Shader tier / flags (tier.js) for the backdrop program. */
@@ -88,6 +104,15 @@ function withTier(shader) {
 const backdropKey = () => `om-backdrop|${shaderKey()}`;
 
 const lin = (hex) => new Color(hex);
+
+/** Radii between which the ground / sea around a map of this size fades into the haze (Water.js uses it too). */
+export function hazeRadius(size, near = Math.max(size * 0.95, 900)) {
+  const corner = size * 0.72;
+  return [size * 0.6, corner + (near - corner) * 0.4];
+}
+
+/** Height of a range's foot: land lower than a few metres dips under the sea / ground on a smooth slope. */
+const foot = (h) => h - 6 * (1 - smoothstep(0, 10, h));
 
 /** Height field of one range; returns metres above `level` at (x, z). */
 function rangeHeight(nz, o, layer, x, z) {
@@ -140,7 +165,7 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
       const k = j * (seg + 1) + i;
       const h = heightFn(x, z);
       hs[k] = h;
-      pos[k * 3] = x; pos[k * 3 + 1] = o.level + h - (h <= 0 && !layer.flat ? 6 : 0); pos[k * 3 + 2] = z;
+      pos[k * 3] = x; pos[k * 3 + 1] = o.level + (layer.flat ? h : foot(h)); pos[k * 3 + 2] = z;
     }
   }
   if (!layer.flat) {
@@ -164,7 +189,7 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
         }
       }
     }
-    for (let k = 0; k < count; k++) pos[k * 3 + 1] = o.level + hs[k] - (hs[k] <= 0 ? 6 : 0);
+    for (let k = 0; k < count; k++) pos[k * 3 + 1] = o.level + foot(hs[k]);
   }
   const index = [];
   for (let j = 0; j < rows - 1; j++) {
@@ -200,13 +225,14 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
   for (let k = 0; k < count; k++) {
     const x = pos[k * 3], z = pos[k * 3 + 2], h = hs[k];
     const slope = Math.acos(clamp(nrm.getY(k), -1, 1)) * 180 / Math.PI;
-    const n1 = nz.fbm(x / 420, z / 420, 21.5, { octaves: 3 });
-    const n2 = nz.fbm(x / 130, z / 130, 4.5, { octaves: 2 });
+    // The ground ring's points lie up to 150 m apart out there: only patches they can carry.
+    const n1 = layer.flat ? nz.fbm(x / 1300, z / 1300, 21.5, { octaves: 2 }) : nz.fbm(x / 420, z / 420, 21.5, { octaves: 3 });
+    const n2 = layer.flat ? 0 : nz.fbm(x / 130, z / 130, 4.5, { octaves: 2 });
     // Meadow, with dark wooded patches on the gentler, lower ground.
-    c.copy(palette.grass);
+    c.copy(layer.flat ? palette.lawn : palette.grass);
     const wooded = smoothstep(-0.05, 0.05, n1 + n2 * 0.25 + (o.forest - 0.5) * 0.9)
       * (1 - smoothstep(24, 32, slope)) * (1 - smoothstep(layer.height * 0.55, layer.height * 0.8, h));
-    c.lerp(palette.forest, wooded * 0.9);
+    c.lerp(palette.forest, wooded * (layer.flat ? 0.4 * smoothstep(layer.inner, layer.inner * 1.7, Math.hypot(x, z)) : 0.9));
     // Rock on the steep faces.
     const rock = smoothstep(27, 35, slope + n2 * 8);
     c.lerp(n1 > 0 ? palette.rock : palette.rockDark, rock * (0.75 + 0.25 * Math.abs(n1)));
@@ -226,6 +252,8 @@ function ringGeometry(o, layer, heightFn, palette, nz, rows) {
  */
 export function createBackdrop({ size = 512, level = 0, hasSea = false, palette = {}, edgeHeight = null } = {}, options = {}) {
   const o = { ...BACKDROP_DEFAULTS, ...options };
+  o.segments ??= isMobileTier() ? 208 : 320;
+  o.rows ??= isMobileTier() ? 20 : 26;
   o.level = options.level ?? level;
   const near = o.distance?.[0] ?? Math.max(size * 0.95, 900);
   const far = o.distance?.[1] ?? near * 3.6;
@@ -234,6 +262,8 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   const nz = new Noise(`backdrop:${o.seed}`);
   const colors = {
     grass: lin(o.colors.grass ?? palette.grassB ?? '#6aa040'),
+    // The map's own lawn, blade tips included (terrainMaterial.js omLawnColor), so the border does not show.
+    lawn: lin(o.colors.grass ?? palette.grassB ?? '#6aa040').lerp(lin(o.colors.grass ?? palette.grassA ?? palette.grassB ?? '#6aa040'), 0.5).lerp(lin(palette.grassTip ?? '#c9e27c'), 0.18),
     forest: lin(o.colors.forest ?? '#2f6b3c'),
     rock: lin(o.colors.rock ?? palette.rockA ?? '#a39d8e'),
     rockDark: lin(o.colors.rockDark ?? palette.rockB ?? '#7d786c'),
@@ -243,11 +273,11 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   group.name = 'backdrop';
   // Near to far: the ground ring (rank 0), then range 0 (nearest) .. range n - 1, all below the sky.
   const order = (rank) => RENDER_ORDER.backdrop + rank / (n + 1);
-  const add = (geo, haze, rank, name, minFog = 0.9) => {
+  const add = (geo, haze, rank, name, minFog = 0.9, sink = null, farHaze = new Vector3(1e6, 2e6, 0)) => {
     const material = new ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
-      uniforms: { ...sceneUniforms, uHaze: { value: haze }, uMinFog: { value: minFog } },
+      uniforms: { ...sceneUniforms, uHaze: { value: haze }, uMinFog: { value: minFog }, uSink: { value: sink || new Vector4(1e6, 2e6, 0, 0) }, uFar: { value: farHaze } },
       fog: false,
       depthFunc: LessDepth,
     });
@@ -282,15 +312,17 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
   // Built far to near (children keep that order); drawn near to far through renderOrder.
   for (let i = n - 1; i >= 0; i--) {
     const layer = layers[i];
-    const geo = ringGeometry(o, layer, (x, z) => rangeHeight(nz, o, layer, x, z), colors, nz, 26);
-    add(geo, layer.haze, i + 1, `backdrop-range-${i}`, lerp(1.02, 1.22, n === 1 ? 0 : i / (n - 1)));
+    const geo = ringGeometry(o, layer, (x, z) => rangeHeight(nz, o, layer, x, z), colors, nz, o.rows);
+    // Crests reach about 1.4 x layer.height; the floor lies below the rolling ground ring.
+    const sink = new Vector4(o.level + layer.height * 1.2, o.level + layer.height * 1.65 + 20, o.level - 45, 1);
+    add(geo, layer.haze, i + 1, `backdrop-range-${i}`, lerp(1.02, 1.22, n === 1 ? 0 : i / (n - 1)), sink);
   }
   if (o.ground ?? !hasSea) {
     // Rolling land from the map border (matching its heights) out past the first range.
     const half = size * 0.5;
     const innerAt = (a) => half / Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a)));
     const outer = layers[n - 1].outer;
-    const flat = { innerAt, outer, height: 1e4, flat: true };
+    const flat = { innerAt, inner: half, outer, height: 1e4, flat: true };
     const heightFn = (x, z) => {
       const r = Math.hypot(x, z);
       const a = Math.atan2(x, -z);
@@ -302,8 +334,9 @@ export function createBackdrop({ size = 512, level = 0, hasSea = false, palette 
     };
     const rows = 28;
     // Rows bunch up near the map border, where the land is seen from close by.
-    const geo = ringGeometry({ ...o, segments: 128 }, { ...flat, ease: 2.6 }, heightFn, colors, nz, rows);
-    add(geo, 0, 0, 'backdrop-ground', 0);
+    const geo = ringGeometry({ ...o, segments: isMobileTier() ? 96 : 160 }, { ...flat, ease: 2.6 }, heightFn, colors, nz, rows);
+    const reach = hazeRadius(size, near);
+    add(geo, 0, 0, 'backdrop-ground', 0, null, new Vector3(reach[0], reach[1] * 1.35, 0.93));
   }
   group.userData.layers = layers;
   return group;

@@ -589,8 +589,8 @@ async function load() {
   map = new WorldMap(mod.config || {});
   await mod.default(map);
   hook.timings.script = Math.round(performance.now() - t0);
-  // Phones and slow machines: fewer, shorter-range grass blades (built once, at load).
-  if (mobile || quality === 'low') map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
+  // Slow desktops: fewer grass blades (built once, at load). Phones get MOBILE_GRASS from the shader tier.
+  if (!mobile && quality === 'low') map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
   if (mobile) map.environment({ shadowMapSize: 1024 });
 
   setStep('正在生成模型与场景…', 0.5);

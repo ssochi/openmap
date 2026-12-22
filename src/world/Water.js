@@ -2,10 +2,20 @@
 //
 // Shading runs on the shared scene contract (render/scene.js): sun / ambient light, cloud
 // shadows (omCloudShadow) and atmosphere (omFog) come from sceneUniforms, and the reflection
-// evaluates the same sky as the dome (omSky from render/sky.js), clouds included.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial } from 'three';
+// shows the same sky as the dome (omSkyReflect from render/sky.js), clouds included.
+//
+// Baked once (waterBake.js): the ripple pattern (normals, foam breakup) and the distance to the shore.
+// The reflection also marches a few steps over the terrain's height map: banks, cliffs and woods put dark
+// bands on the water below them, which is what makes a lake sit in its landscape.
+//
+// OM_MOBILE: fewer reflection steps, no caustics, one ripple phase on rivers. Under OM_GRADE_FOLD the
+// material grades itself (omGrade / omDither).
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial, Vector2 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
-import { SKY_GLSL } from '../render/sky.js';
+import { SKY_GLSL, skyUniforms } from '../render/sky.js';
+import { defineBlock, shaderKey } from '../render/tier.js';
+import { hazeRadius } from './Backdrop.js';
+import { RIPPLE_SLOPE, SHORE_RANGE, openWaterTexture, rippleTexture, shoreTexture } from './waterBake.js';
 
 const WATER_COMMON = /* glsl */ `
 uniform sampler2D uHeightMap;
@@ -14,11 +24,12 @@ vec2 wTerrainUv(vec2 xz) { return (xz / uTerrainSize + 0.5) * (uTerrainRes - 1.0
 /** Water depth below a surface at height y (uOutsideDepth beyond the terrain). */
 float wDepth(vec2 xz, float y) {
   vec2 uv = wTerrainUv(xz);
-  // Blend towards uOutsideDepth over the outer 6% of the terrain so the sea has no seam there.
+  // Beyond the map the sea floor drops from the border's own depth to uOutsideDepth, so the sea shows no
+  // square; land that reaches the border sinks below the water over the outer 6% of the terrain.
   float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  float inside = smoothstep(0.0, 0.06, edge);
-  float ground = texture(uHeightMap, clamp(uv, 0.0, 1.0)).r;
-  return mix(uOutsideDepth, y - ground, inside);
+  float depth = y - texture(uHeightMap, clamp(uv, 0.0, 1.0)).r;
+  depth = mix(max(depth, 2.0), depth, smoothstep(0.0, 0.06, edge));
+  return edge < 0.0 ? mix(uOutsideDepth, depth, exp(-length(max(abs(xz) - 0.5 * uTerrainSize, 0.0)) * 0.008)) : depth;
 }
 `;
 
@@ -52,48 +63,67 @@ const WATER_FRAG = /* glsl */ `
 ${SCENE_GLSL}
 ${SKY_GLSL}
 ${WATER_COMMON}
-uniform vec3 uShallow, uDeep, uFoam;
+uniform sampler2D uRipples, uShoreMap, uCanopy;
+uniform vec3 uShallow, uDeep, uFoam, uBank;
+uniform vec2 uSeaHaze; // the open sea fades into the haze between these distances from the map centre
 varying vec3 vWorld;
 varying vec2 vFlow;
 varying vec2 vRiver;
 
-float wHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-float wNoise(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(wHash(i), wHash(i + vec2(1.0, 0.0)), f.x), mix(wHash(i + vec2(0.0, 1.0)), wHash(i + vec2(1.0, 1.0)), f.x), f.y);
+#ifdef OM_MOBILE
+#define BANK_STEPS 4
+#else
+#define BANK_STEPS 7
+#endif
+
+const mat2 W_TURN = mat2(0.809, 0.588, -0.588, 0.809);
+
+/** Slope (xy), height (z) and foam noise (w) of the ripples at p; still water. */
+vec4 wRipples(vec2 p) {
+  // Two copies of the pattern at different sizes, one turned, drifting roughly downwind.
+  mat2 toWind = mat2(uWindDir.x, -uWindDir.y, uWindDir.y, uWindDir.x);
+  vec2 q = toWind * p;
+  vec4 a = texture(uRipples, q * (1.0 / 31.0) - vec2(uTime * 0.021, uTime * 0.004));
+  vec4 b = texture(uRipples, (W_TURN * q) * (1.0 / 12.0) - vec2(uTime * 0.037, -uTime * 0.012));
+  vec2 g = (a.xy - 0.5) * (2.0 * ${RIPPLE_SLOPE.toFixed(1)} * 0.55) + ((b.xy - 0.5) * W_TURN) * (2.0 * ${RIPPLE_SLOPE.toFixed(1)} * 0.45);
+  return vec4(g * toWind, a.z * 0.6 + b.z * 0.4, a.w * 0.55 + b.w * 0.45);
 }
-// Ripple field (height, ~0..1): domain-warped wavelets travelling roughly downwind.
-float wRipples(vec2 p) {
-  float t = uTime;
-  float warp = wNoise(p * 0.06 + t * 0.03) * 3.0 + wNoise(p * 0.19 - t * 0.05) * 1.2;
-  float h = 0.5;
-  h += 0.2 * sin(dot(p, vec2(0.52, 0.26)) + t * 1.25 + warp);
-  h += 0.15 * sin(dot(p, vec2(-0.21, 0.58)) + t * 1.0 + warp * 0.7);
-  h += 0.1 * sin(dot(p, vec2(0.95, -0.48)) + t * 1.9 + warp * 1.3);
-  h += 0.06 * sin(dot(p, vec2(1.3, 1.1)) + t * 2.4 + warp * 1.7);
-  return h;
+/** The same for running water: the pattern is carried downstream (two blended phases hide the reset). */
+vec4 wRunning(vec2 p) {
+  float ph = fract(uTime * 0.25);
+  vec2 adv = vFlow * 4.0;
+  vec4 a = texture(uRipples, (p - adv * ph) * (1.0 / 9.0));
+#ifndef OM_MOBILE
+  vec4 b = texture(uRipples, (p - adv * fract(ph + 0.5)) * (1.0 / 9.0) + 0.37);
+  a = mix(a, b, abs(1.0 - 2.0 * ph));
+#else
+  a = mix(a, texture(uRipples, (p - adv * fract(ph + 0.5)) * (1.0 / 9.0) + 0.37), abs(1.0 - 2.0 * ph));
+#endif
+  return vec4((a.xy - 0.5) * (2.0 * ${RIPPLE_SLOPE.toFixed(1)} * 1.1), a.zw);
 }
-float wHeight(vec2 p) {
-  if (dot(vFlow, vFlow) < 1e-4) return wRipples(p);
-  // Rivers: advect the pattern downstream with two blended phases.
-  float ph = fract(uTime * 0.2);
-  vec2 adv = vFlow * 6.0;
-  float a = wRipples(p * 1.7 - adv * ph);
-  float b = wRipples(p * 1.7 - adv * fract(ph + 0.5) + 3.7);
-  return mix(a, b, abs(1.0 - 2.0 * ph));
-}
-// Cell pattern for the toon caustic lines on the bottom of the shallows.
-float wCells(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  float d = 1.0;
-  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 g = vec2(float(x), float(y));
-    vec2 o = vec2(wHash(i + g), wHash(i + g + 17.3));
-    o = 0.5 + 0.45 * sin(uTime * 0.6 + 6.2831 * o);
-    d = min(d, length(g + o - f));
+
+/** How much of the reflected ray (from p, unit direction r) runs into terrain or trees: 0 = open sky. */
+float wBank(vec3 p, vec3 r) {
+  float hit = 0.0;
+#ifdef OM_MOBILE
+  float s = 5.0;
+#else
+  float s = 2.5;
+#endif
+  for (int i = 0; i < BANK_STEPS; i++) {
+    vec2 xz = p.xz + r.xz * s;
+    float ground = textureLod(uHeightMap, wTerrainUv(xz), 0.0).r + textureLod(uCanopy, xz / uTerrainSize + 0.5, 0.0).r * 7.0;
+    float over = ground - (p.y + r.y * s);
+    hit = max(hit, smoothstep(0.0, 0.6 + s * 0.05, over) * (1.0 - 0.03 * float(i)));
+#ifdef OM_MOBILE
+    s *= 3.3;
+#else
+    s *= 2.05;
+#endif
   }
-  return d;
+  // The height map repeats its border outside the map.
+  vec2 e = abs(p.xz) / uTerrainSize;
+  return hit * (1.0 - smoothstep(0.47, 0.5, max(e.x, e.y)));
 }
 
 void main() {
@@ -106,94 +136,106 @@ void main() {
   vec3 v = toCam / dist;
   bool river = dot(vFlow, vFlow) > 1e-4;
 
-  // Normal: ripples fade with distance (no shimmering far away, the sea goes glassy).
-  float e = 0.3;
-  float h0 = wHeight(p);
-  float str = mix(0.8, 0.12, smoothstep(20.0, 220.0, dist)) * (river ? 1.3 : 1.0);
-  vec3 n = normalize(vec3((h0 - wHeight(p + vec2(e, 0.0))) * str, 0.5, (h0 - wHeight(p + vec2(0.0, e))) * str));
+  // Normal: the mipmaps calm the ripples with distance; a gentle lake swell keeps its calm patches.
+  vec4 rp = river ? wRunning(p) : wRipples(p);
+  float calm = 0.55 + 0.45 * smoothstep(0.35, 0.65, rp.w);
+  vec3 n = normalize(vec3(-rp.xy * (river ? 0.09 : 0.055 * calm), 1.0)).xzy;
   float ndv = max(dot(n, v), 0.0);
   float cs = omCloudShadow(vWorld);
   float sunUp = smoothstep(-0.05, 0.12, uSunDir.y);
 
-  // Body colour: depth seen through a wobbling surface (fake refraction).
-  float dW = max(wDepth(p + n.xz * 0.5, vWorld.y), 0.0);
-  float deepness = smoothstep(0.0, 3.0, dW);
-  vec3 body = mix(uShallow, uDeep, deepness);
-  body *= mix(1.0, 0.75, smoothstep(2.5, 7.0, dW));
-  // Light the body: ambient sky plus sunlight (dimmed under cloud shadows).
-  vec3 light = uAmbientSky * 0.5 + uSunColor * (max(uSunDir.y, 0.0) * 0.3 * cs);
-  body *= light;
+  // Body: clear turquoise over the shallows, falling off quickly to a dark, saturated deep.
+  float dW = max(depth + (n.x + n.z) * 0.8 * min(depth, 1.0), 0.0);
+  float clear = exp(-dW * 0.55);
+  vec3 body = mix(uDeep * mix(0.34, 0.72, exp(-dW * 0.16)), uShallow, clear);
+  body *= uAmbientSky * 0.45 + uSunColor * (max(uSunDir.y, 0.0) * 0.3 * cs);
+#ifndef OM_MOBILE
+  // Light through the crests when looking along the waves.
+  body += uShallow * uSunColor * (0.05 * smoothstep(0.55, 0.85, rp.z) * (1.0 - ndv) * cs * sunUp);
   // Toon caustic lines on the bottom, only where it is shallow and sunlit.
-  float c = wCells(p * 0.5 + n.xz * 1.2);
-  float lines = smoothstep(0.78, 0.9, c) * (1.0 - smoothstep(0.4, 2.6, dW)) * smoothstep(60.0, 20.0, dist);
-  body += uSunColor * lines * 0.07 * cs * sunUp;
+  float net = abs(texture(uRipples, p * 0.21 + n.xz * 0.3 + uTime * 0.011).z - texture(uRipples, p.yx * 0.17 - uTime * 0.013).z);
+  body += uShallow * uSunColor * ((1.0 - smoothstep(0.0, 0.05, net)) * clear * smoothstep(0.05, 0.4, depth) * (1.0 - smoothstep(12.0, 45.0, dist)) * 0.12 * cs * sunUp);
+#endif
 
-  // Reflection of the sky (gradient, sun glow, clouds) with Schlick fresnel.
+  // Reflection: the sky, blocked by the banks and woods behind the water.
   vec3 r = reflect(-v, n);
-  r.y = abs(r.y) + 0.02;
+  r.y = abs(r.y) + 0.015;
   r = normalize(r);
-  vec3 sky = omSky(r, vWorld, 0.0);
-  float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-  fres = mix(fres, 1.0, smoothstep(150.0, 900.0, dist) * 0.5 * (1.0 - ndv));
-  float refl = clamp(fres * 0.9 + 0.05, 0.0, 1.0);
-  vec3 col = mix(body, sky, refl);
-  float alpha = mix(0.35, 1.0, smoothstep(0.0, 4.5, depth));
-  alpha = max(alpha, refl);
+  // Banks: the mirror ray of a nearly flat surface, so the dark band holds together; ripples only fray it.
+  float bank = wBank(vWorld, normalize(vec3(n.x * 0.5 - v.x, abs(v.y) * 0.9 + 0.01 + (rp.z - 0.5) * 0.09, n.z * 0.5 - v.z)));
+  vec3 sky = omSkyReflect(r, vWorld);
+  vec3 land = uBank * (uAmbientSky * 0.36 + uSunColor * (0.14 * cs * max(uSunDir.y, 0.1)));
+  vec3 refl = mix(sky, land, bank * 0.96);
+  // Stronger than Schlick: the far half of a lake is a mirror, the water at one's feet is clear. Water in
+  // the shade of its banks also gets less skylight.
+  float g1 = 1.0 - ndv, g2 = g1 * g1;
+  float fres = min(0.05 + g2 * mix(g1, g2, 0.45), 0.94);
+  vec3 col = mix(body * (1.0 - 0.6 * bank), refl, fres);
+  float alpha = max(mix(0.42, 1.0, 1.0 - exp(-depth * 0.9)), fres);
 
-  // Sun glitter: a soft path towards the sun broken into hard toon sparkles.
-  vec3 rs = reflect(-uSunDir, n);
-  float sp = max(dot(rs, v), 0.0);
-  float path = pow(sp, 60.0);
-  float sparkleN = wNoise(p * 2.2 + n.xz * 6.0 + uTime * 0.6) * wNoise(p * 0.9 - uTime * 0.3);
-  float glints = smoothstep(0.22, 0.27, path * (0.4 + 2.2 * sparkleN));
-  float core = smoothstep(0.55, 0.62, pow(sp, 600.0));
-  col += uSunColor * (glints * 0.55 + core * 0.8 + path * 0.12) * cs * sunUp;
-  alpha = max(alpha, glints);
+  // Sun glitter: hard toon sparkles inside a soft path towards the sun. The pattern scale follows the
+  // distance, so sparkles stay a few pixels wide.
+  vec3 h = normalize(uSunDir + v);
+  float path = pow(max(dot(n, h), 0.0), 220.0);
+  float wide = pow(max(h.y, 0.0), 60.0);
+  float near = 1.0 - smoothstep(25.0, 90.0, dist);
+  float grain = textureLod(uRipples, p * (0.31 / exp2(floor(log2(max(dist, 12.0) * 0.083)))) - uTime * 0.03, 0.5).w;
+  float glint = smoothstep(0.55, 0.63, (path * 0.75 + wide * mix(1.05, 0.35, near)) * (0.05 + 1.15 * grain)) * (1.0 - bank);
+  col += uSunColor * ((glint * 0.6 + wide * 0.07) * cs * sunUp);
+  alpha = max(alpha, glint);
 
-  // Foam, measured in metres from the shore (depth / bottom slope), so gentle beaches and
-  // steep banks get the same band: a solid rim plus lines rolling in, broken up by noise.
-  float dx = wDepth(p + vec2(1.0, 0.0), vWorld.y) - depth0, dz = wDepth(p + vec2(0.0, 1.0), vWorld.y) - depth0;
-  float shore = depth / max(length(vec2(dx, dz)), 0.06);
-  float fn = wNoise(p * 0.9 + uTime * 0.1) * 0.6 + wNoise(p * 2.7 - uTime * 0.17) * 0.4;
-  float rim = 1.0 - smoothstep(0.08, 0.25 + fn * 0.4, shore);
-  rim = max(rim, 1.0 - smoothstep(0.006, 0.02, depth));
-  float wave = fract(shore * 0.45 + uTime * 0.16 + fn * 0.25);
-  float band = smoothstep(0.8, 0.86, wave) * (1.0 - smoothstep(0.88, 0.96, wave));
-  band *= (1.0 - smoothstep(1.0, 4.5, shore)) * smoothstep(0.42, 0.55, fn);
-  float foam = max(rim, band * 0.9);
+  // Foam. Lakes and seas: a soft rim at the waterline and lines rolling in from a few metres out, all
+  // measured on the baked distance to the shore.
+  float foam;
   if (river) {
-    // Streaks drifting downstream.
+    vec3 gn = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+    float steep = smoothstep(0.12, 0.45, 1.0 - abs(gn.y)); // falls and rapids run white
     float speed = length(vFlow);
-    vec2 q = vec2(vRiver.x * 0.08 - uTime * speed * 0.32, vRiver.y * 8.0);
-    float st = wNoise(q + vec2(0.0, wNoise(q * 0.3) * 1.5)) * wNoise(q * vec2(0.5, 0.35) + 9.0);
-    float streak = smoothstep(0.46, 0.54, st) * (0.6 + 0.4 * smoothstep(0.4, 1.0, abs(vRiver.y)));
-    foam = max(foam, streak * 0.7);
+    vec2 q = vec2(vRiver.x * 0.05 - uTime * speed * 0.11, vRiver.y * 0.35);
+    float streak = texture(uRipples, q).w * 0.6 + texture(uRipples, q * vec2(2.3, 1.7) + 0.4).w * 0.4;
+    float bankside = smoothstep(0.35, 1.0, abs(vRiver.y));
+    // Falling water: pale blue sheets under long white strands.
+    float strand = texture(uRipples, vec2(vRiver.x * 0.03 - uTime * speed * 0.09, vRiver.y * 0.85 + 0.2)).w;
+    col = mix(col, uFoam * vec3(0.5, 0.74, 0.86) * (uAmbientSky * 0.5 + uSunColor * (max(uSunDir.y, 0.0) * 0.3 * cs)), steep * 0.75);
+    alpha = max(alpha, steep * 0.9);
+    foam = smoothstep(0.62, 0.68, mix(streak + bankside * 0.1, strand + bankside * 0.14 + 0.1, steep)) * (0.55 + 0.35 * steep);
+    foam = max(foam, 1.0 - smoothstep(0.02, 0.05 + 0.08 * rp.w, depth));
+  } else {
+    float shore = texture(uShoreMap, wTerrainUv(p)).r * ${SHORE_RANGE.toFixed(1)};
+    float wob = rp.w - 0.5;
+    float rim = 1.0 - smoothstep(0.12, 0.3, shore - 0.32 - wob * 1.5);
+    float phase = shore * 0.34 + uTime * 0.11 + wob * 0.9;
+    float line = fract(phase);
+    float fadeOut = 1.0 - smoothstep(1.2, 5.2, shore);
+    // Each line is a crisp front with a lacy tail behind it; it thins out as it dies further from land.
+    float front = smoothstep(0.7, 0.76, line) * (1.0 - smoothstep(0.8, 0.97, line + wob * 0.35));
+    foam = max(rim, front * smoothstep(0.28, 0.5, rp.w + fadeOut * 0.28 - 0.1) * fadeOut * 0.85);
   }
-  float fw = fwidth(foam);
-  foam = smoothstep(0.5 - fw - 0.04, 0.5 + fw + 0.04, foam);
-  vec3 foamCol = uFoam * (uAmbientSky * 0.55 + uSunColor * max(uSunDir.y, 0.0) * 0.35 * cs);
-  col = mix(col, foamCol, foam);
+  vec3 foamCol = uFoam * (uAmbientSky * 0.5 + uSunColor * (max(uSunDir.y, 0.0) * 0.32 + 0.06) * cs);
+  col = mix(col, foamCol, foam * 0.94);
   alpha = max(alpha, foam * 0.95);
 
-  // Atmosphere: the water fogs like everything else (and turns opaque in the haze).
-  float fogA = omFogAmount(vWorld, cameraPosition);
+  // Atmosphere: the water fogs like everything else (and turns opaque in the haze). Beyond the map the sea
+  // melts into the haze (from any camera height), so the far ranges never show a foot.
+  float fogA = max(omFogAmount(vWorld, cameraPosition), 0.9 * smoothstep(uSeaHaze.x, uSeaHaze.y, length(p)));
   col = mix(col, omFogColor(-v), fogA);
   alpha = mix(alpha, 1.0, fogA);
 
-  gl_FragColor = vec4(col, alpha);
+  gl_FragColor = vec4(omGrade(col), alpha);
   #include <colorspace_fragment>
+  gl_FragColor.rgb += omDither(gl_FragCoord.xy);
 }`;
 
-export const WATER_PALETTE = { shallow: '#58c9c1', deep: '#1f6fa5', foam: '#ffffff' };
+export const WATER_PALETTE = { shallow: '#58c9c1', deep: '#1f6fa5', foam: '#ffffff', bank: '#4c7542' };
 
 /**
  * Water material for every water mesh of a map. `groundUniforms` provide the terrain height
  * texture (for depth); `env` is accepted for compatibility and no longer used (lighting comes
- * from sceneUniforms). palette: { shallow, deep, foam, waveHeight }.
+ * from sceneUniforms). palette: { shallow, deep, foam, bank (colour of the land's mirror image), waveHeight }.
  */
 export function createWaterMaterial(groundUniforms, env, palette = {}) {
   const p = { ...WATER_PALETTE, ...palette };
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     vertexShader: WATER_VERT,
     fragmentShader: WATER_FRAG,
     transparent: true,
@@ -202,16 +244,29 @@ export function createWaterMaterial(groundUniforms, env, palette = {}) {
     side: DoubleSide,
     uniforms: {
       ...sceneUniforms,
+      ...skyUniforms,
       uHeightMap: groundUniforms.uHeightMap,
       uTerrainSize: groundUniforms.uTerrainSize,
       uTerrainRes: groundUniforms.uTerrainRes,
+      uSeaHaze: { value: new Vector2(...hazeRadius(groundUniforms.uTerrainSize.value)) },
       uOutsideDepth: { value: 30 },
       uWaveHeight: { value: p.waveHeight ?? 0.07 },
       uShallow: { value: new Color(p.shallow) },
       uDeep: { value: new Color(p.deep) },
       uFoam: { value: new Color(p.foam) },
+      uBank: { value: new Color(p.bank) },
+      uRipples: { get value() { return rippleTexture(); } },
+      uShoreMap: { value: openWaterTexture() }, // filled by createWaterMesh
+      uCanopy: groundUniforms.uCanopy || { value: null },
     },
   });
+  material.onBeforeCompile = (shader) => {
+    const defines = defineBlock();
+    shader.vertexShader = defines + shader.vertexShader;
+    shader.fragmentShader = defines + shader.fragmentShader;
+  };
+  material.customProgramCacheKey = () => `om-water|${shaderKey()}`;
+  return material;
 }
 
 /**
@@ -269,6 +324,7 @@ export function waterGeometry(terrain, mask, level) {
   g.setIndex(new BufferAttribute(new Uint32Array(index), 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();
+  g.userData.water = { terrain, level, mask };
   return g;
 }
 
@@ -302,10 +358,20 @@ export function seaGeometry(terrain, level, extent = 12) {
   g.setAttribute('position', new BufferAttribute(pos, 3));
   g.setIndex(new BufferAttribute(index, 1));
   g.computeBoundingSphere();
+  if (terrain.heights) g.userData.water = { terrain, level, mask: null };
   return g;
 }
 
+/** Adds a water body to the material's shore map (rebaked when a frame next uploads it). */
+function addShore(material, { terrain, level, mask }) {
+  const shore = material.userData.shore || (material.userData.shore = { terrain, bodies: [] });
+  shore.bodies.push({ level, mask });
+  let texture = null;
+  material.uniforms.uShoreMap = { get value() { return texture || (texture = shoreTexture(terrain, shore.bodies)); } };
+}
+
 export function createWaterMesh(geometry, material) {
+  if (geometry.userData.water && material.uniforms?.uShoreMap) addShore(material, geometry.userData.water);
   const mesh = new Mesh(geometry, material);
   mesh.renderOrder = 5;
   mesh.frustumCulled = true;

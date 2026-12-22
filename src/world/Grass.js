@@ -8,15 +8,23 @@
 // behind, and the tiles around where the camera will be shortly are fetched before it gets there.
 // Tiles that leave the view radius are kept (hidden) in a small LRU and come back without a rebuild.
 // Tile keys are integers (a slot per tile of the map); a streaming update allocates no strings or sets.
+//
+// Shading: grass covers most of the screen, several blades deep, so everything except the sun shadow is
+// computed per vertex. The shared lighting model is linear in the sun's visibility, so the vertex stage hands
+// over two colours - the blade in shade and what the sun adds to it, both fogged - and the fragment stage only
+// adds shadow * sun. The ground colour comes from the baked fields the terrain uses (omGroundFields).
+//
+// On the mobile shader tier MOBILE_GRASS replaces the defaults (fewer, wider blades, a shorter reach).
 import {
-  BufferAttribute, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere,
-  Uint16BufferAttribute, Vector3,
+  BufferAttribute, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere,
+  Uint16BufferAttribute, Vector2, Vector3, Vector4,
 } from 'three';
 import { windUniforms } from '../render/materials.js';
 import { applyLighting } from '../render/lighting.js';
+import { isMobileTier } from '../render/tier.js';
 import { Noise } from '../modeler/math.js';
 import { RENDER_ORDER } from '../render/order.js';
-import { GROUND_GLSL } from './terrainMaterial.js';
+import { GROUND_GLSL, groundDefines } from './terrainMaterial.js';
 import { GrassFields, fieldBytes } from './grassFields.js';
 import { grassKernel, grassWorker } from './grassWorker.js';
 
@@ -28,7 +36,13 @@ export const GRASS_DEFAULTS = {
   tile: 22, // tile size (m)
   tip: '#c9e27c', // tip colour (blended over the ground colour; the terrain's lawn picks it up too)
   tipBlend: 0.42,
-  rootDarken: 0.82,
+  tipPower: 0.75, // how the tip colour climbs the blade: < 1 reaches lower
+  rootDarken: 0.5, // brightness at the root (blades shade each other down there)
+  rootTint: '#cfeef2', // multiplier at the root: cooler, bluer shade
+  variation: 0.14, // brightness spread between blades (+-)
+  hues: 1, // strength of the three hue families blades fall into: fresh, warm straw, cool blue-green
+  tilt: 0.7, // how far each blade's own direction turns its light (0 = lit like a flat lawn)
+  nearHeight: 0.6, // tallest blade right at the camera (m), so the grass never blocks the view
   bend: 0.26,
   translucency: 0.55, // light through the blades when looking towards the sun
   sheen: 1, // strength of the bright sheen that rolls over the field with the wind gusts
@@ -47,6 +61,33 @@ export const GRASS_DEFAULTS = {
   budgetMs: 2, // main-thread tile building per update when there is no worker (at least one tile per update)
 };
 
+/**
+ * What the mobile shader tier uses instead of the defaults above, except for options the map sets itself
+ * (map.grass(...)). At most ~60k blades / 200k triangles in view; the lawn takes over at the end of the reach.
+ */
+export const MOBILE_GRASS = Object.freeze({
+  density: 9,
+  maxDensity: 12, // a map's own density is honoured up to here
+  width: 0.085,
+  distance: 65,
+  colorFar: 62,
+  widen: 1.7,
+  segments: 3,
+  segmentsFar: 2,
+  segmentsFarFrom: 8,
+  detail: Object.freeze({ density: 22, width: 0.05, height: 1.05, distance: 11, tile: 11, segments: 3 }),
+  rootDarken: 0.6, // the lawn shows between the blades: a softer step
+  cache: 24,
+});
+
+/** The options a grass field runs with: defaults (of the shader tier), then the map's own. */
+export function grassSettings(options = {}, mobile = isMobileTier()) {
+  if (!mobile) return { ...GRASS_DEFAULTS, ...options };
+  const o = { ...GRASS_DEFAULTS, ...MOBILE_GRASS, ...options };
+  o.density = Math.min(o.density, o.maxDensity);
+  return o;
+}
+
 const EMPTY = 0, PENDING = 1, READY = 2;
 const MAX_IN_FLIGHT = 8; // worker builds queued at a time (enough to keep it busy through a slow frame)
 const MAX_ATTACH = 8; // worker results attached per update and layer
@@ -54,37 +95,45 @@ const LOOK_SECONDS = 0.75; // prefetch around where the camera will be this far 
 const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
 const GRASS_PARS_VERT = /* glsl */ `
+${GROUND_GLSL}
 attribute vec3 iPos;
 attribute vec4 iData; // yaw, height, width, random
 attribute vec2 iNrm; // terrain normal xz at the root
 uniform float uGrassFar, uGrassBend, uGrassColorFar, uGrassWiden; // uTime / uWind* come from SCENE_GLSL
-varying float vBladeT;
-varying vec2 vRootXZ;
-varying float vGust;
-varying float vGrassFar;
+uniform vec4 uGrassLook;  // brightness spread, hue families, tilt, tip power
+uniform vec4 uGrassRoot;  // rgb multiplier at the root, w: tallest blade at the camera
+uniform vec2 uGrassLight; // translucency, sheen
+varying vec3 vGrassShade; // the blade without the sun (fogged)
+varying vec3 vGrassSun;   // what the sun adds where no shadow falls (fogged)
+#if NUM_POINT_LIGHTS > 0
+struct PointLight { vec3 position; vec3 color; float distance; float decay; };
+uniform PointLight pointLights[NUM_POINT_LIGHTS];
+#endif
 `;
 
-// Normal: mostly up near the camera (blades light like a lawn, not like cards), the terrain's
-// normal at distance so the field lights exactly like the ground it fades into.
+// Normal: up plus each blade's own tilt near the camera, the terrain's normal at distance so the field
+// lights exactly like the ground it fades into.
 const GRASS_NORMAL_VERT = /* glsl */ `
 float gDist = distance(iPos.xz, cameraPosition.xz);
 float gFar = smoothstep(uGrassColorFar * 0.3, uGrassColorFar * 0.8, gDist);
+vec2 gSide = vec2(cos(iData.x), sin(iData.x));
+vec2 gFwd = vec2(-gSide.y, gSide.x);
 vec3 gTerrainN = vec3(iNrm.x, sqrt(max(0.0, 1.0 - dot(iNrm, iNrm))), iNrm.y);
-vec3 objectNormal = normalize(mix(vec3(0.0, 1.0, 0.0), gTerrainN, 0.35 + 0.65 * gFar));
+vec3 gBladeN = normalize(mix(vec3(0.0, 1.0, 0.0), gTerrainN, 0.35) + vec3(gFwd.x, 0.0, gFwd.y) * uGrassLook.z);
+vec3 objectNormal = normalize(mix(gBladeN, gTerrainN, gFar));
 `;
 
 const GRASS_BEGIN_VERT = /* glsl */ `
 vec3 transformed;
+float gGust;
 {
   float t = position.y;
   float rnd = iData.w;
   float dist = gDist;
   float fade = 1.0 - smoothstep(uGrassFar * 0.72, uGrassFar, dist);
-  float h = iData.y * fade;
+  float h = mix(min(iData.y, uGrassRoot.w), iData.y, smoothstep(2.0, 9.0, dist)) * fade;
   // Blades widen with distance so thinning them out is not noticeable.
   float w = iData.z * (1.0 + dist / uGrassFar * uGrassWiden);
-  vec2 side = vec2(cos(iData.x), sin(iData.x));
-  vec2 fwd = vec2(-side.y, side.x);
 
   // Rolling gusts: a slow travelling wave plus flutter.
   float ph = dot(iPos.xz, uWindDir) * 0.19;
@@ -92,51 +141,113 @@ vec3 transformed;
   float gust = sin(uTime * 1.5 - ph + sin(cross_ + uTime * 0.3) * 1.7) * 0.5 + 0.5;
   gust = gust * gust;
   float flutter = sin(uTime * 5.3 + rnd * 40.0 + iPos.x * 0.9) * 0.12;
-  vec2 lean = fwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.1 + gust * 0.55 + flutter) * uWindStrength;
+  vec2 lean = gFwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.1 + gust * 0.55 + flutter) * uWindStrength;
   float bend = t * t;
   vec2 off = lean * bend * h;
   float drop = dot(off, off) / max(h, 0.001) * 0.45;
   vec3 p = iPos;
-  p.xz += side * position.x * w + off;
+  p.xz += gSide * position.x * w + off;
   p.y += t * h - drop * t;
   transformed = p;
-  vBladeT = t;
-  vRootXZ = iPos.xz;
-  vGust = gust;
-  vGrassFar = gFar;
+  gGust = gust;
+}
+`;
+
+// Colour and light of the blade at this vertex. The light follows the block in render/lighting.js with this
+// material's settings (two bands, softness 0.2, lowest band 0.66, rim 0.15); keep the two in step.
+const GRASS_SHADE_VERT = /* glsl */ `
+#include <fog_vertex>
+{
+  float t = position.y, near = 1.0 - gFar;
+  vec4 gf = omGroundFields(iPos.xz);
+
+  // Blade colour. Three hue families, mixed blade by blade in patches a few metres wide.
+  vec3 base = omGrassColorFields(iPos.xz, gf.xy);
+  float pick = fract(iData.w * 7.31) + (gf.w - 0.5) * 0.9, k = uGrassLook.y;
+  base *= mix(vec3(1.0), pick > 0.68 ? vec3(1.22, 1.03, 0.72) : pick < 0.3 ? vec3(0.74, 0.97, 1.18) : vec3(1.0), k);
+  base *= 1.0 + (fract(iData.w * 23.17) * 2.0 - 1.0) * uGrassLook.x;
+  vec3 tip = mix(base, uGrassTip, uTipBlend);
+  vec3 albedo = mix(base * uGrassRoot.rgb, tip, pow(t, uGrassLook.w));
+  // At distance the blades take the terrain's own colour: no visible grass boundary.
+  if (gFar > 0.0) albedo = mix(albedo, omLawnColorFields(iPos.xz, gf.xy), gFar);
+
+  // Light, split into the part without the sun and the part that needs it.
+  vec3 V = cameraPosition - vOmWorld;
+  float dist = length(V);
+  V /= dist;
+  vec3 N = objectNormal, L = uSunDir;
+  float ndl = dot(N, L);
+  float band = smoothstep(-0.2, 0.2, ndl) * mix(0.66, 1.0, smoothstep(0.3, 0.7, ndl)) * vOmCloud;
+  vec3 a = albedo * RECIPROCAL_PI;
+  vec3 hemi = mix(uAmbientGround, uAmbientSky, N.y * 0.5 + 0.5) * a;
+  vec3 tint = min(uShadowTint / max(dot(uShadowTint, vec3(0.2126, 0.7152, 0.0722)), 1e-3), vec3(2.2));
+  float tk = mix(0.25, 0.4, gFar);
+  vec3 shade = hemi * mix(vec3(1.0), tint, tk);
+  vec3 sun = hemi * (1.0 - tint) * (tk * band) + uSunColor * band * a;
+
+  // Light through the upper part of the blades when looking towards the sun.
+  float toward = max(-dot(V, L), 0.0);
+  toward *= toward;
+  float through = (toward * toward * 1.1 + max(-ndl, 0.0) * 0.12) * uGrassLight.x * vOmCloud * mix(0.3 + t, 0.6, gFar);
+  vec3 glow = uSunColor * a * through * (0.55 + 0.45 * albedo / max(dot(albedo, vec3(0.2126, 0.7152, 0.0722)), 0.05));
+  shade += glow * 0.35;
+  sun += glow * 0.65;
+
+  // Rim, and the sheen that rolls over the field with the gusts, brightest when looking along the light.
+  float rim = smoothstep(0.55, 0.85, 1.0 - max(dot(N, V), 0.0)) * (0.3 + 0.7 * clamp(ndl * 0.6 + 0.5, 0.0, 1.0)) * 0.15;
+  vec3 rimCol = uRimColor * rim * (albedo * 1.2 + 0.02);
+  shade += rimCol * 0.2;
+  sun += rimCol * (0.8 * vOmCloud);
+  float along = 1.0 - max(dot(V, L), 0.0) * 0.6;
+  sun += uSunColor * (gGust * t * t * along * near * vOmCloud * uGrassLight.y * 0.24) * (tip * 0.7 + 0.05);
+
+  #if NUM_POINT_LIGHTS > 0
+  {
+    PointLight gL;
+    vec3 gGlow = vec3(0.0), gLv;
+    float gD, gF;
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_POINT_LIGHTS; i ++ ) {
+      gL = pointLights[ i ];
+      gLv = gL.position - mvPosition.xyz;
+      gD = length(gLv);
+      gF = gL.distance > 0.0 ? clamp(1.0 - gD / gL.distance, 0.0, 1.0) : 1.0 / (1.0 + 0.2 * gD * gD);
+      gGlow += gL.color * (smoothstep(0.0, 0.5, gF * gF) * 0.25);
+    }
+    #pragma unroll_loop_end
+    shade += gGlow * a;
+  }
+  #endif
+
+  // omFog of the shaded and of the sunlit blade (it blends in gamma 2), sharing the fog terms.
+  float fog = omFogAmount(vOmWorld, cameraPosition);
+  vec3 haze = sqrt(omFogColor(-V)) * fog;
+  vec3 dark = sqrt(max(shade, 0.0)) * (1.0 - fog) + haze;
+  vec3 lit = sqrt(max(shade + sun, 0.0)) * (1.0 - fog) + haze;
+  vGrassShade = dark * dark;
+  vGrassSun = lit * lit - vGrassShade;
 }
 `;
 
 const GRASS_PARS_FRAG = /* glsl */ `
-${GROUND_GLSL}
-uniform float uRootDarken, uGrassSheen; // uGrassTip / uTipBlend come from GROUND_GLSL
-varying float vBladeT;
-varying vec2 vRootXZ;
-varying float vGust;
-varying float vGrassFar;
+varying vec3 vGrassShade;
+varying vec3 vGrassSun;
 `;
 
-const GRASS_COLOR_FRAG = /* glsl */ `
-{
-  vec3 lawn = omLawnColor(vRootXZ);
-  vec3 base = omGrassColor(vRootXZ) * (0.97 + 0.06 * fract(vRootXZ.x * 7.13 + vRootXZ.y * 3.71));
-  vec3 tip = mix(base, uGrassTip, uTipBlend);
-  vec3 c = mix(base * uRootDarken, tip, smoothstep(0.0, 1.0, vBladeT));
-  // At distance the blades take the terrain's own colour: no visible grass boundary.
-  diffuseColor.rgb = mix(c, lawn, vGrassFar);
-}
+// The fragment stage: shade + sun * shadow. The shared material's own colour, normal and light blocks (and the
+// fog of its LIT_FOG) are compiled out.
+const GRASS_OUT_FRAG = /* glsl */ `
+#if 0
+#include <opaque_fragment>
+#endif
+gl_FragColor = vec4(omGrade(vGrassShade + vGrassSun * olSunShadow(vOmWorld, vec3(0.0, 1.0, 0.0), vViewPosition.z)), 1.0);
 `;
+const compiledOut = (chunk) => [chunk, `#if 0\n${chunk}\n#endif`];
 
-// After the key light: translucency fades out with distance (the ground has none), plus a sheen
-// that rolls over the field with the gusts, brightest when looking along the light.
-const GRASS_LIGHT_HOOK = /* glsl */ `
-{
-  float near = 1.0 - vGrassFar;
-  float along = 0.45 + 0.55 * pow(clamp(dot(reflect(-uSunDir, olN), olV) * 0.5 + 0.5, 0.0, 1.0), 3.0);
-  float sheen = vGust * vBladeT * vBladeT * along * uGrassSheen * near;
-  reflectedLight.directDiffuse += uSunColor * olSunVis * sheen * 0.11 * (albedo * 0.6 + 0.25);
+function rootShade(o) {
+  const c = new Color(o.rootTint);
+  return new Vector4(c.r * o.rootDarken, c.g * o.rootDarken, c.b * o.rootDarken, o.nearHeight);
 }
-`;
 
 function bladeGeometry(segments = 3) {
   // Tapered strip with a pointed tip. x = half-width factor, y = 0..1 along the blade.
@@ -184,7 +295,7 @@ export class Grass {
    */
   constructor(terrain, options, hooks = {}, parent = null) {
     this.terrain = terrain;
-    this.o = { ...GRASS_DEFAULTS, ...options };
+    this.o = parent ? { ...GRASS_DEFAULTS, ...options } : grassSettings(options);
     this.hooks = hooks || {};
     this.parent = parent;
     this.root = parent ? parent.root : this;
@@ -198,8 +309,9 @@ export class Grass {
       uGrassBend: { value: this.o.bend },
       uGrassColorFar: { value: this.o.colorFar ?? this.o.distance },
       uGrassWiden: { value: this.o.widen },
-      uRootDarken: { value: this.o.rootDarken },
-      uGrassSheen: { value: this.o.sheen },
+      uGrassLook: { value: new Vector4(this.o.variation, this.o.hues, this.o.tilt, this.o.tipPower) },
+      uGrassRoot: { value: rootShade(this.o) },
+      uGrassLight: { value: new Vector2(this.o.translucency, this.o.sheen) },
     };
     this.material = this._material();
     this.pending = 0;
@@ -264,23 +376,36 @@ export class Grass {
   _material() {
     const mat = new MeshToonMaterial({ color: 0xffffff, side: DoubleSide });
     const g = this.hooks.groundUniforms;
-    return applyLighting(mat, {
+    const uniforms = { ...windUniforms, ...this.uniforms };
+    for (const k of ['uGrassA', 'uGrassB', 'uGrassDry', 'uGrassTip', 'uTipBlend', 'uCanopy', 'uForestFloor', 'uCanopyParams', 'uGroundFields', 'uGroundFieldsParams']) uniforms[k] = g[k];
+    applyLighting(mat, {
       key: 'om-grass',
-      uniforms: { ...windUniforms, ...this.uniforms, uGrassA: g.uGrassA, uGrassB: g.uGrassB, uGrassDry: g.uGrassDry, uGrassTip: g.uGrassTip, uTipBlend: g.uTipBlend, uCanopy: g.uCanopy, uForestFloor: g.uForestFloor, uCanopyParams: g.uCanopyParams },
-      // Same band / tint settings as the terrain so the far field matches the ground.
-      lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.25, translucency: this.o.translucency },
+      uniforms,
       vertex: [
         ['#include <common>', `#include <common>\n${GRASS_PARS_VERT}`],
         ['#include <beginnormal_vertex>', GRASS_NORMAL_VERT],
         ['#include <begin_vertex>', GRASS_BEGIN_VERT],
+        ['#include <fog_vertex>', GRASS_SHADE_VERT],
       ],
       fragment: [
         ['#include <common>', `#include <common>\n${GRASS_PARS_FRAG}`],
-        ['#include <color_fragment>', GRASS_COLOR_FRAG],
-        ['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);'],
+        compiledOut('#include <normal_fragment_begin>'),
+        compiledOut('#include <emissivemap_fragment>'),
+        compiledOut('#include <lights_toon_fragment>'),
+        compiledOut('#include <lights_fragment_begin>'),
+        ['#include <opaque_fragment>', GRASS_OUT_FRAG],
+        ['#include <dithering_fragment>', 'gl_FragColor.rgb += omDither(gl_FragCoord.xy);'],
       ],
-      lightHook: GRASS_LIGHT_HOOK,
     });
+    // Large maps hash their lattice with integers: the blades must follow the terrain (see groundDefines).
+    const lit = mat.onBeforeCompile, key = mat.customProgramCacheKey;
+    const defs = () => Object.keys(groundDefines(g)).map((k) => `#define ${k}\n`).join('');
+    mat.onBeforeCompile = (shader, renderer) => {
+      lit(shader, renderer);
+      shader.vertexShader = defs() + shader.vertexShader;
+    };
+    mat.customProgramCacheKey = () => `${key()}|${defs() ? 'int' : ''}`;
+    return mat;
   }
 
   // ------------------------------------------------------------------ building

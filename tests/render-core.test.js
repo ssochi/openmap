@@ -230,6 +230,6 @@ test('integer lattice hash: uniform, uncorrelated, stable far from the origin', 
     assert.ok(chi2 < 40, `chi2 ${chi2} (15 dof)`); // p ~ 0.0005
   }
   // The shaders use exactly these constants, and no sin() hash is left in the sky.
-  assert.ok(SKY_GLSL.includes('1597334673u') && SKY_GLSL.includes('3812015801u') && SKY_GLSL.includes('2798796415u'));
+  assert.ok(SKY_GLSL.includes('omSkyHash34') && !/fract\(\s*sin\(/.test(SKY_GLSL), 'the sky hashes integers too');
   assert.ok(!/Hash[^\n]*sin\(/.test(SKY_GLSL));
 });

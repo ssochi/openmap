@@ -1,8 +1,7 @@
 // Map mode of the viewer: runs a map script from maps/ and shows the world.
 import { Vector3 } from 'three';
 import { WorldMap } from '../world/WorldMap.js';
-import { GRASS_DEFAULTS } from '../world/Grass.js';
-import { MOBILE, lightGrass } from '../explore/perf.js';
+import { MOBILE } from '../explore/perf.js';
 
 const maps = import.meta.glob('../../maps/*.js');
 
@@ -22,7 +21,6 @@ export async function showMap(ctx, name) {
   if (top) map.grass(false).environment({ fogNear: 1e5, fogFar: 2e5, shadowRange: map.size * 0.75 });
   if (params.has('shadow')) map.environment({ shadowRange: Number(params.get('shadow')) });
   if (ctx.mobile) { // as src/explore/main.js builds its 'mobile' level
-    if (!top) map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
     map.environment({ shadowMapSize: 1024 });
   }
   const t1 = performance.now();

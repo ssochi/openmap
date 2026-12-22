@@ -1,5 +1,5 @@
-// Post-processing pipeline: one scene render into a linear HalfFloat target (MSAA + depth texture),
-// then a handful of hand-rolled full-screen passes. Every effect is subtle by default and can be
+// Post-processing pipeline: one scene render into a linear HalfFloat target, then a handful of hand-rolled
+// full-screen passes. Every effect is subtle by default and can be
 // switched off on its own.
 //
 //   const post = createPost(renderer, scene, camera, { quality: 'high' });
@@ -10,19 +10,21 @@
 //   post.set({ outline: 0.6, ao: 0 })     // per-effect overrides (kept across setQuality)
 //
 // Frame graph (high):
-//   scene ──► sceneRT (HalfFloat, MSAA, DepthTexture)
+//   scene ──► sceneRT (HalfFloat, MSAA, DepthTexture); the post mask is drawn last, inside the same render
 //   depth ──► AO (half res) ──► bilateral blur (half res, stores AO + linear depth)
-//   colour ─► bloom prefilter (½) ──► downsample chain (¼ … 1/32) ──► tent upsample (additive)
+//   colour ─► bloom prefilter (¼) ──► downsample chain (… 1/32) ──► tent upsample (additive)
 //   colour+depth ─► light shafts (¼ res, radial blur from the sun, sky pixels only)
 //   colour ─► half-res copy for depth of field (only with ?dof)
 //   composite: DOF, AO (tinted), outlines (from depth), bloom, shafts, grade, tone curve,
 //              vignette, linear→sRGB ONCE, dither ──► ldrRT (8 bit, already sRGB)
 //   FXAA ──► canvas
+// Nothing runs that nobody reads: medium (no AO / outlines / shafts) has no depth texture, no stencil and no
+// mask, and above ~0.35 MP no MSAA either (FXAA smooths its edges): scene, 5 bloom passes, composite, FXAA.
 // The pipeline never re-renders the scene: depth comes from the DepthTexture of sceneRT.
 import {
   AdditiveBlending, AlwaysStencilFunc, BufferAttribute, BufferGeometry, Color, CustomBlending, DepthStencilFormat,
   DepthTexture, EqualStencilFunc, HalfFloatType, KeepStencilOp, LinearFilter, Matrix4, Mesh, NoBlending,
-  NotEqualStencilFunc, OneFactor, OrthographicCamera, ReplaceStencilOp, ShaderMaterial, UnsignedByteType,
+  NotEqualStencilFunc, OneFactor, OrthographicCamera, ReplaceStencilOp, SRGBColorSpace, ShaderMaterial, UnsignedByteType,
   UnsignedInt248Type, Vector2, Vector3, Vector4, WebGLRenderTarget, ZeroFactor,
 } from 'three';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
@@ -33,6 +35,8 @@ import { sceneUniforms, SCENE_GLSL } from './scene.js';
  *   outline  ink strength 0..1        ao       occlusion strength 0..2
  *   bloom    multiplier on grade.bloom shafts   light-shaft strength 0..1
  *   msaa     samples on the scene target (0 = off)   fxaa  true/false
+ *   msaaPixels  largest target (pixels) that still gets the level's MSAA (an explicit msaa override always does)
+ *   bloomLevels  steps of the bloom pyramid, the first at 1/4 resolution (more = a wider glare)
  *   grade    colour grade + tone curve (false = plain linear→sRGB)
  *   vignette 0..1   dither true/false   dof  focus distance in metres (0 = off)
  *   aoSamples, aoScale (resolution divisor), pixelRatio cap (applied by the viewer)
@@ -40,14 +44,19 @@ import { sceneUniforms, SCENE_GLSL } from './scene.js';
 export const QUALITY = {
   low: { post: false, pixelRatio: 1 },
   gallery: { msaa: 4, fxaa: true, grade: true, bloom: 0, ao: 0, outline: 0, shafts: 0, vignette: 0.1, dither: true, dof: 0, pixelRatio: 2 },
-  medium: { msaa: 4, fxaa: true, grade: true, bloom: 1, ao: 0, outline: 0, shafts: 0, vignette: 0.14, dither: true, dof: 0, pixelRatio: 1.5 },
-  high: { msaa: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 12, aoScale: 2, pixelRatio: 2 },
-  ultra: { msaa: 8, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 16, aoScale: 1, pixelRatio: 2 },
+  medium: { msaa: 4, msaaPixels: 350000, bloomLevels: 3, fxaa: true, grade: true, bloom: 1, ao: 0, outline: 0, shafts: 0, vignette: 0.14, dither: true, dof: 0, pixelRatio: 1.5 },
+  high: { msaa: 4, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 12, aoScale: 2, pixelRatio: 2 },
+  ultra: { msaa: 8, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 16, aoScale: 1, pixelRatio: 2 },
 };
 QUALITY.shot = QUALITY.high;
 
 /** Effect keys that can be overridden individually (URL params use the same names). */
 export const EFFECT_KEYS = ['outline', 'ao', 'bloom', 'shafts', 'msaa', 'fxaa', 'grade', 'vignette', 'dither', 'dof', 'aoSamples', 'aoScale', 'debug'];
+
+// Glare: grade.bloom (0.05 storm .. 0.4 night) x this is the share of the bright parts added back at every
+// level; each wider level counts BLOOM_SPREAD of the one below it.
+const BLOOM_GAIN = 1.4, BLOOM_SPREAD = 0.85;
+const BLOOM_DOWN = Array.from({ length: 8 }, (_, i) => `bloomDown${i}`), BLOOM_UP = Array.from({ length: 8 }, (_, i) => `bloomUp${i}`);
 
 const NEUTRAL_GRADE = { exposure: 1, contrast: 1, saturation: 1, tint: '#ffffff', bloom: 0.15 };
 
@@ -190,10 +199,11 @@ uniform sampler2D tColor, tDepth;
 uniform vec2 uSunUv;
 uniform float uAspect, uThreshold;
 varying vec2 vUv;
-#define STEPS 28
+#define STEPS 24
 void main() {
   vec2 delta = (uSunUv - vUv) * (0.85 / float(STEPS));
-  vec2 uv = vUv;
+  // Each ray starts at its own fraction of a step: small gaps in foliage are found instead of stepped over.
+  vec2 uv = vUv - delta * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 sum = vec3(0.0);
   float decay = 1.0;
   for (int i = 0; i < STEPS; i++) {
@@ -203,7 +213,7 @@ void main() {
     vec3 c = texture2D(tColor, uv).rgb;
     float br = max(max(c.r, c.g), c.b);
     sum += max(c - uThreshold, 0.0) * (sky * decay);
-    decay *= 0.955;
+    decay *= 0.947;
   }
   vec2 d = (vUv - uSunUv) * vec2(uAspect, 1.0);
   float glow = exp(-dot(d, d) * 5.0);
@@ -250,6 +260,7 @@ void main() {
   vec4 src = texture2D(tColor, vUv);
   vec3 col = src.rgb;
   float mask = src.a; // 1 = normal surface, 0 = masked (grass, small plants): no outlines
+#ifdef USE_DEPTH
   float raw = rawDepth(vUv);
   bool sky = raw >= 1.0;
   float z = linZ(raw);
@@ -259,6 +270,9 @@ void main() {
     vec3 wp = (uCamWorld * vec4(viewPos(vUv, raw), 1.0)).xyz;
     fogAmt = omFogAmount(wp, uCamPos);
   }
+#else
+  float dbgAO = 1.0, dbgEdge = 0.0;
+#endif
 
 #ifdef USE_DOF
   {
@@ -412,27 +426,38 @@ export function createPost(renderer, scene, camera, options = {}) {
   let level = options.quality || 'high';
   let s = {}; // effective settings
   const grade = { ...NEUTRAL_GRADE };
+  let tintSet = null;
 
   // --- render targets (allocated lazily by setSize / configure)
   let sceneRT = null, aoRT = null, aoBlurRT = null, shaftRT = null, ldrRT = null, halfRT = null;
   let bloomRTs = [];
-  const BLOOM_LEVELS = 5;
+  let targetKey = ''; // what the current targets were allocated for
+  let needDepth = false, needMask = false;
 
   const depthU = () => ({ tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 1000 }, uProjInv: { value: new Matrix4() } });
   const aoMat = passMaterial(AO_FRAG, { ...depthU(), tColor: { value: null }, uTexel: { value: new Vector2() }, uProjScale: { value: new Vector2() }, uRadius: { value: 2.2 }, uMaxUv: { value: 0.08 } });
   const aoBlurMat = passMaterial(AO_BLUR_FRAG, { ...depthU(), tAO: { value: null }, uAOTexel: { value: new Vector2() } });
-  const preMat = passMaterial(BLOOM_PRE_FRAG, { tColor: { value: null }, uTexel: { value: new Vector2() }, uThreshold: { value: 0.95 }, uKnee: { value: 0.35 } });
+  const preMat = passMaterial(BLOOM_PRE_FRAG, { tColor: { value: null }, uTexel: { value: new Vector2() }, uThreshold: { value: 0.75 }, uKnee: { value: 0.35 } });
   const downMat = passMaterial(DOWN_FRAG, { tColor: { value: null }, uTexel: { value: new Vector2() } });
   const upMat = passMaterial(UP_FRAG, { tColor: { value: null }, uTexel: { value: new Vector2() }, uWeight: { value: 1 } }, { blending: AdditiveBlending });
-  const shaftMat = passMaterial(SHAFT_FRAG, { tColor: { value: null }, tDepth: { value: null }, uSunUv: { value: new Vector2() }, uAspect: { value: 1 }, uThreshold: { value: 1.0 } });
+  const shaftMat = passMaterial(SHAFT_FRAG, { tColor: { value: null }, tDepth: { value: null }, uSunUv: { value: new Vector2() }, uAspect: { value: 1 }, uThreshold: { value: 0.8 } });
   const copyMat = passMaterial(DOWN_FRAG, { tColor: { value: null }, uTexel: { value: new Vector2() } });
   // Mask: masked materials write stencil 1; two full-screen draws then store the mask in the
   // alpha channel of the scene target (rgb untouched), so MSAA resolves it to soft edges.
   const maskMat = (value, func) => passMaterial(MASK_FRAG, { uValue: { value } }, {
     blending: CustomBlending, blendSrc: ZeroFactor, blendDst: OneFactor, blendSrcAlpha: OneFactor, blendDstAlpha: ZeroFactor,
     stencilWrite: true, stencilRef: 1, stencilFunc: func, stencilFail: KeepStencilOp, stencilZFail: KeepStencilOp, stencilZPass: KeepStencilOp,
+    transparent: true, // sorted after everything else (see drawScene)
   });
   const maskOn = maskMat(1, NotEqualStencilFunc), maskOff = maskMat(0, EqualStencilFunc);
+  const maskQuads = [maskOn, maskOff].map((m, i) => {
+    const q = new Mesh(quad.geometry, m);
+    q.name = `post-mask-${i}`;
+    q.frustumCulled = false;
+    q.matrixAutoUpdate = false;
+    q.renderOrder = 1e9 + i;
+    return q;
+  });
   let maskCount = 0;
   const compUniforms = {
     ...sceneUniforms,
@@ -471,22 +496,54 @@ export function createPost(renderer, scene, camera, options = {}) {
     post.passes.push(name);
   }
 
+  /** The scene, with the mask quads drawn last inside the same render: one MSAA resolve instead of three. */
+  function drawScene() {
+    renderer.setRenderTarget(sceneRT);
+    const kids = scene.children, n = needMask ? (maskCount ? 2 : 1) : 0;
+    // Pushed and popped directly: no add / remove events, nothing else ever sees the quads.
+    for (let i = 0; i < n; i++) kids.push(maskQuads[i]);
+    try {
+      renderer.render(scene, camera);
+    } finally {
+      if (n) kids.length -= n;
+    }
+    return n;
+  }
+
   function disposeTargets() {
     for (const rt of [sceneRT, aoRT, aoBlurRT, shaftRT, ldrRT, halfRT, ...bloomRTs]) if (rt) { rt.depthTexture?.dispose(); rt.dispose(); }
+    targetKey = '';
     sceneRT = aoRT = aoBlurRT = shaftRT = ldrRT = halfRT = null;
     bloomRTs = [];
   }
 
   function allocate() {
-    disposeTargets();
-    if (!s.post) return;
     const w = size.x, h = size.y;
-    const samples = Math.min(s.msaa | 0, maxSamples);
+    needDepth = s.ao > 0 || s.outline > 0 || s.shafts > 0 || s.dof > 0;
+    needMask = s.ao > 0 || s.outline > 0;
+    const allowed = overrides.msaa !== undefined || !s.msaaPixels || w * h <= s.msaaPixels;
+    const samples = allowed ? Math.min(s.msaa | 0, maxSamples) : 0;
+    // 8 bits (sRGB-encoded by the GPU) are enough only when nothing reads values above 1.
+    const hdr = s.bloom > 0 || s.shafts > 0 || s.dof > 0 || !!s.grade;
+    const levels = s.bloom > 0 ? s.bloomLevels || 4 : 0;
+    const key = !s.post ? 'off' : [w, h, samples, hdr, needDepth, needMask, s.ao > 0 ? s.aoScale || 2 : 0, levels, s.shafts > 0, s.dof > 0, !!s.fxaa].join();
+    if (key === targetKey) {
+      if (s.post) configureComposite();
+      return;
+    }
+    disposeTargets();
+    targetKey = key;
+    if (!s.post) return;
     sceneRT = new WebGLRenderTarget(w, h, {
-      type: HalfFloatType, samples, minFilter: LinearFilter, magFilter: LinearFilter,
-      depthBuffer: true, stencilBuffer: true, depthTexture: new DepthTexture(w, h, UnsignedInt248Type),
+      type: hdr ? HalfFloatType : UnsignedByteType, samples, minFilter: LinearFilter, magFilter: LinearFilter,
+      depthBuffer: true, stencilBuffer: needMask, resolveDepthBuffer: needDepth, resolveStencilBuffer: false,
+      depthTexture: needDepth ? new DepthTexture(w, h, UnsignedInt248Type) : null,
     });
-    sceneRT.depthTexture.format = DepthStencilFormat;
+    if (needDepth) {
+      sceneRT.depthTexture.format = DepthStencilFormat;
+      sceneRT.stencilBuffer = true; // the depth texture's format has one
+    }
+    if (!hdr) sceneRT.texture.colorSpace = SRGBColorSpace;
     sceneRT.texture.generateMipmaps = false;
     if (s.ao > 0) {
       const d = s.aoScale || 2;
@@ -494,10 +551,7 @@ export function createPost(renderer, scene, camera, options = {}) {
       aoBlurRT = target(Math.ceil(w / d), Math.ceil(h / d), HalfFloatType);
       aoRT.texture.minFilter = aoRT.texture.magFilter = LinearFilter;
     }
-    if (s.bloom > 0) {
-      let bw = w, bh = h;
-      for (let i = 0; i < BLOOM_LEVELS; i++) { bw = Math.ceil(bw / 2); bh = Math.ceil(bh / 2); bloomRTs.push(target(bw, bh)); }
-    }
+    for (let i = 0; i < levels; i++) bloomRTs.push(target(Math.ceil(w / 2 ** (i + 2)), Math.ceil(h / 2 ** (i + 2))));
     if (s.shafts > 0) shaftRT = target(Math.ceil(w / 4), Math.ceil(h / 4));
     if (s.dof > 0) halfRT = target(Math.ceil(w / 2), Math.ceil(h / 2));
     if (s.fxaa) ldrRT = target(w, h, UnsignedByteType);
@@ -506,6 +560,7 @@ export function createPost(renderer, scene, camera, options = {}) {
 
   function configureComposite() {
     const defines = {};
+    if (needDepth) defines.USE_DEPTH = '';
     if (s.ao > 0) defines.USE_AO = '';
     if (s.outline > 0) defines.USE_OUTLINE = '';
     if (s.bloom > 0) defines.USE_BLOOM = '';
@@ -513,10 +568,9 @@ export function createPost(renderer, scene, camera, options = {}) {
     if (s.dof > 0) defines.USE_DOF = '';
     if (s.grade) defines.USE_GRADE = '';
     defines.DEBUG = { ao: 1, outline: 2, bloom: 3, shafts: 4 }[s.debug] || 0;
-    compMat.defines = defines;
-    compMat.needsUpdate = true;
-    aoMat.defines = { SAMPLES: s.aoSamples || 12 };
-    aoMat.needsUpdate = true;
+    const changed = (m, d) => { if (JSON.stringify(m.defines) !== JSON.stringify(d)) { m.defines = d; m.needsUpdate = true; } };
+    changed(compMat, defines);
+    changed(aoMat, { SAMPLES: s.aoSamples || 12 });
   }
 
   function resolveSettings() {
@@ -564,7 +618,7 @@ export function createPost(renderer, scene, camera, options = {}) {
     compUniforms.uExposure.value = grade.exposure;
     compUniforms.uContrast.value = grade.contrast;
     compUniforms.uSaturation.value = grade.saturation;
-    compUniforms.uTint.value.set(grade.tint); // hex is sRGB -> Color stores linear
+    if (grade.tint !== tintSet) compUniforms.uTint.value.set(tintSet = grade.tint); // hex is sRGB -> Color stores linear
     return post;
   }
 
@@ -579,10 +633,17 @@ export function createPost(renderer, scene, camera, options = {}) {
   const sunNdc = new Vector4();
   const tmp = new Vector3();
   function updateDepthUniforms(u) {
-    u.tDepth.value = sceneRT.depthTexture;
+    u.tDepth.value = sceneRT.depthTexture || null;
     u.uNear.value = camera.near;
     u.uFar.value = camera.far;
     u.uProjInv.value.copy(projInv);
+  }
+
+  function setStats(calls, triangles, passes) {
+    const st = post.stats;
+    st.sceneCalls = calls;
+    st.sceneTriangles = triangles;
+    st.passes = passes;
   }
 
   function render(dt = 0) {
@@ -591,19 +652,13 @@ export function createPost(renderer, scene, camera, options = {}) {
     if (!post.enabled || !sceneRT) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
-      post.stats = { sceneCalls: info.render.calls, sceneTriangles: info.render.triangles, passes: 0 };
+      setStats(info.render.calls, info.render.triangles, 0);
       return;
     }
     const c0 = info.render.calls, t0 = info.render.triangles;
-    renderer.setRenderTarget(sceneRT);
-    renderer.render(scene, camera);
+    const extra = drawScene();
     post.passes.push('scene');
-    const sceneCalls = info.render.calls - c0, sceneTriangles = info.render.triangles - t0;
-    const autoClear = renderer.autoClear;
-    renderer.autoClear = false;
-    run(maskOn, sceneRT, 'mask');
-    if (maskCount) run(maskOff, sceneRT, 'mask0');
-    renderer.autoClear = autoClear;
+    const sceneCalls = info.render.calls - c0 - extra, sceneTriangles = info.render.triangles - t0 - extra;
 
     camera.updateMatrixWorld();
     projInv.copy(camera.projectionMatrixInverse);
@@ -629,12 +684,13 @@ export function createPost(renderer, scene, camera, options = {}) {
       for (let i = 1; i < bloomRTs.length; i++) {
         downMat.uniforms.tColor.value = bloomRTs[i - 1].texture;
         downMat.uniforms.uTexel.value.set(1 / bloomRTs[i - 1].width, 1 / bloomRTs[i - 1].height);
-        run(downMat, bloomRTs[i], `bloomDown${i}`);
+        run(downMat, bloomRTs[i], BLOOM_DOWN[i]);
       }
       for (let i = bloomRTs.length - 1; i > 0; i--) {
         upMat.uniforms.tColor.value = bloomRTs[i].texture;
         upMat.uniforms.uTexel.value.set(1 / bloomRTs[i].width, 1 / bloomRTs[i].height);
-        run(upMat, bloomRTs[i - 1], `bloomUp${i}`);
+        upMat.uniforms.uWeight.value = BLOOM_SPREAD;
+        run(upMat, bloomRTs[i - 1], BLOOM_UP[i]);
       }
     }
 
@@ -678,7 +734,7 @@ export function createPost(renderer, scene, camera, options = {}) {
     u.uCamPos.value.setFromMatrixPosition(camera.matrixWorld);
     u.uAO.value = s.ao;
     u.uOutline.value = s.outline;
-    u.uBloom.value = grade.bloom * s.bloom * 0.5;
+    u.uBloom.value = grade.bloom * s.bloom * BLOOM_GAIN;
     u.uShafts.value = s.shafts * shaftK;
     u.uVignette.value = s.vignette || 0;
     u.uDither.value = s.dither ? 1 : 0;
@@ -693,7 +749,7 @@ export function createPost(renderer, scene, camera, options = {}) {
       run(fxaaMat, null, 'fxaa');
     }
     renderer.setRenderTarget(null);
-    post.stats = { sceneCalls, sceneTriangles, passes: post.passes.length - 1 };
+    setStats(sceneCalls, sceneTriangles, post.passes.length - 1);
   }
 
   function dispose() {
