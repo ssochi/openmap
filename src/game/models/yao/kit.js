@@ -1,0 +1,274 @@
+// Building blocks of the yaoguai: big smooth volumes, painted faces that hug the skin, one set of face bones.
+//
+// Every model function takes a detail level 0..2; `lod(level, n)` thins out a segment count. Models look along +Z,
+// stand on y = 0, +x is their left. Faces are decals: discs and strokes projected onto the finished body mesh of the
+// same level, so that they follow every bulge of it. Expressions are parts that scale in and out (see FACE).
+import { Vector3 } from 'three';
+import { PolyMesh, Vert } from '../../../modeler/index.js';
+import { TAU, clamp, color, lerp, smoothstep } from '../../../modeler/math.js';
+import { bead, onBone } from '../../../assets/animals-kit.js';
+
+export { TAU, clamp, color, lerp, smoothstep, bead, onBone };
+export const DEG = Math.PI / 180;
+export const mix = (a, b, t) => color(a).clone().lerp(color(b), clamp(t));
+const THIN = [1, 0.58, 0.3];
+/** Segment count of a level: n at level 0, never below `min`. */
+export const lod = (level, n, min = 3) => Math.max(min, Math.round(n * THIN[level]));
+
+/** Catmull-Rom through rows of numbers at t = 0..1. */
+export function spline(rows, t) {
+  const n = rows.length - 1, f = clamp(t) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i;
+  const a = rows[Math.max(0, i - 1)], b = rows[i], c = rows[i + 1], d = rows[Math.min(n, i + 2)];
+  return b.map((_, k) => b[k] + 0.5 * u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k]))));
+}
+
+const quads = (m, A, B) => {
+  const n = A.length;
+  for (let k = 0; k < n; k++) {
+    const q = [A[k], A[(k + 1) % n], B[(k + 1) % n], B[k]].filter((v, i, all) => all.indexOf(v) === i);
+    if (q.length > 2) m.addFace(q, { smooth: true });
+  }
+};
+/** Faces outwards, seen from the middle of the part (it may be open at one end). */
+function outward(m) {
+  const c = new Vector3(), a = new Vector3(), b = new Vector3(), verts = m.verts();
+  for (const v of verts) c.addScaledVector(v.p, 1 / verts.length);
+  let sum = 0;
+  for (const f of m.faces) sum += f.areaNormal(a).dot(b.subVectors(f.v[0].p, c));
+  return sum < 0 ? m.flip(true) : m;
+}
+
+/**
+ * A turned body: profile [[radius, y], ...] from the bottom to the top, smoothed; a radius of 0 closes it.
+ *   sides, rings   segments (rings = 0 keeps the profile's own points: for hard pots, lids and rims)
+ *   at             offset;  sx, sz  stretch of the cross-section
+ *   shape(p, f)    moves a point, f = { a: angle (0 = front, towards +x), t: 0..1 up }
+ *   paint(p, f)    colour of a point (before `at` is added, after shape)
+ */
+export function turned(profile, { sides = 24, rings = 12, at = [0, 0, 0], sx = 1, sz = 1, shape = null, paint }) {
+  const m = new PolyMesh(), rows = rings || profile.length - 1, f = { a: 0, t: 0 };
+  let last = null;
+  for (let i = 0; i <= rows; i++) {
+    const t = i / rows, [r, y] = rings ? spline(profile, t) : profile[i], n = r < 1e-4 ? 1 : sides;
+    let ring = Array.from({ length: n }, (_, k) => {
+      const a = (k / n) * TAU, v = new Vert(new Vector3(Math.sin(a) * Math.max(r, 0) * sx, y, Math.cos(a) * Math.max(r, 0) * sz));
+      f.a = a > Math.PI ? a - TAU : a; f.t = t;
+      shape?.(v.p, f);
+      v.col = color(typeof paint === 'function' ? paint(v.p, f) : paint).clone();
+      v.p.x += at[0]; v.p.y += at[1]; v.p.z += at[2];
+      return v;
+    });
+    if (n === 1) ring = Array(sides).fill(ring[0]);
+    if (last) quads(m, last, ring);
+    last = ring;
+  }
+  return outward(m);
+}
+
+/** Ellipsoid-like blob; pow < 1 makes it boxier. */
+export function blob(at, r, { sides = 12, rings = 7, pow = 1, shape = null, paint }) {
+  const [rx, ry, rz] = Array.isArray(r) ? r : [r, r, r];
+  const profile = Array.from({ length: rings + 1 }, (_, i) => { const a = (i / rings) * Math.PI; return [i % rings ? Math.sin(a) ** pow : 0, -Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** pow * ry]; });
+  return turned(profile, { sides, rings: 0, at, sx: rx, sz: rz, shape, paint });
+}
+
+/**
+ * A limb: rows [x, y, z, radius] smoothed along their length, with a round end. It starts
+ * open (inside the body) unless `both` ends are to be seen. flat: thickness across `face`
+ * (a direction) relative to the width, for ears, hands and tails; end: how far the last cap bulges (0.2 = a flat foot). paint(t, p, c): t along it, c = -1..1 towards `face`.
+ */
+export function limb(rows, { sides = 8, rings = 6, flat = 1, face = [0, 0, 1], paint, caps = 2, end = 1, both = false }) {
+  const m = new PolyMesh(), T = new Vector3(), U = new Vector3(), W = new Vector3(), F = new Vector3(...face), P = new Vector3();
+  const at = [];
+  if (both) for (let i = caps; i > 0; i--) at.push([0, i / caps]);
+  for (let i = 0; i <= rings; i++) at.push([i / rings, 0]);
+  for (let i = 1; i <= caps; i++) at.push([1, i / caps]);
+  let last = null;
+  at.forEach(([t, cap], i) => {
+    const [x, y, z, r0] = spline(rows, t), r = Math.max(r0, 1e-3), e = 0.02;
+    const p1 = spline(rows, Math.min(1, t + e)), p0 = spline(rows, Math.max(0, t - e));
+    T.set(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]).normalize();
+    W.copy(F).addScaledVector(T, -F.dot(T));
+    if (W.lengthSq() < 1e-4) W.set(0, 1, 0).addScaledVector(T, -T.y);
+    W.normalize(); U.crossVectors(W, T);
+    P.set(x, y, z).addScaledVector(T, (t < 0.5 ? -1 : 1) * r * Math.min(1, flat * 1.4) * (t < 0.5 ? 1 : end) * Math.sin(cap * Math.PI / 2));
+    const k = r * Math.cos(cap * Math.PI / 2), tip = cap === 1;
+    let ring = Array.from({ length: tip ? 1 : sides }, (_, j) => {
+      const a = (j / sides) * TAU, v = new Vert(P.clone());
+      if (!tip) v.p.addScaledVector(U, Math.sin(a) * k).addScaledVector(W, Math.cos(a) * k * flat);
+      v.col = color(typeof paint === 'function' ? paint(t, v.p, tip ? 0 : Math.cos(a)) : paint).clone();
+      return v;
+    });
+    if (tip) ring = Array(sides).fill(ring[0]);
+    if (i) quads(m, last, ring);
+    last = ring;
+  });
+  return outward(m);
+}
+
+/** Multiplies the colours of what lies low (below y1, fully at y0) by a tint: a painted, warm contact shade. */
+export function ground(mesh, y0, y1, tint = '#c79aa0', k = 1) {
+  const c = color(tint), w = color('#ffffff');
+  for (const v of mesh.verts()) v.col.multiply(w.clone().lerp(c, (1 - smoothstep(y0, y1, v.p.y)) * k));
+  return mesh;
+}
+
+/** [name, side] of the left and the right one. */
+export const PAIR = [['L', 1], ['R', -1]];
+/** Bones that come in pairs: twice('arm', (side) => bone) -> { armL, armR }. */
+export const twice = (name, bone) => Object.fromEntries(PAIR.map(([n, s]) => [name + n, bone(s, n)]));
+
+/** Turns / moves a finished part: order x, y, z rotation in degrees about `about`. */
+export function turn(mesh, { x = 0, y = 0, z = 0, about = [0, 0, 0], move = [0, 0, 0] }) {
+  mesh.translate(-about[0], -about[1], -about[2]);
+  if (x) mesh.rotateX(x * DEG);
+  if (y) mesh.rotateY(y * DEG);
+  if (z) mesh.rotateZ(z * DEG);
+  return mesh.translate(about[0] + move[0], about[1] + move[1], about[2] + move[2]);
+}
+
+// ------------------------------------------------------------------ painting on the skin
+
+const E1 = new Vector3(), E2 = new Vector3(), H = new Vector3(), Q = new Vector3(), S = new Vector3();
+
+/** Ray caster over a finished mesh: hit(origin, dir) -> { p, n } of the nearest skin, or null. */
+export function skin(mesh) {
+  const normals = mesh.vertexNormals(), tris = [];
+  for (const f of mesh.faces) for (let i = 1; i + 1 < f.v.length; i++) tris.push([f.v[0], f.v[i], f.v[i + 1]]);
+  return (o, d) => {
+    let best = Infinity, hit = null;
+    for (const [a, b, c] of tris) {
+      E1.subVectors(b.p, a.p); E2.subVectors(c.p, a.p); H.crossVectors(d, E2);
+      const det = E1.dot(H);
+      if (Math.abs(det) < 1e-12) continue;
+      S.subVectors(o, a.p);
+      const u = S.dot(H) / det;
+      if (u < -1e-5 || u > 1.00001) continue;
+      Q.crossVectors(S, E1);
+      const v = d.dot(Q) / det;
+      if (v < -1e-5 || u + v > 1.00001) continue;
+      const t = E2.dot(Q) / det;
+      if (t > 0 && t < best) { best = t; hit = [a, b, c, u, v]; }
+    }
+    if (!hit) return null;
+    const [a, b, c, u, v] = hit;
+    return { p: o.clone().addScaledVector(d, best), n: normals[a.i].clone().multiplyScalar(1 - u - v).addScaledVector(normals[b.i], u).addScaledVector(normals[c.i], v).normalize() };
+  };
+}
+
+/**
+ * A place on the skin to paint at: `yaw` degrees round the y axis through `axis` [x, z], height y; `tip` tilts the ray
+ * down (degrees), `out` moves its aim out from the axis. Returns put(u, v, lift) -> Vert at u metres to the picture's right, v up, `lift` above the skin.
+ */
+export function spot(hit, { yaw = 0, y, axis = [0, 0], tip = 0, side = 0, out = 0 }) {
+  const a = yaw * DEG, b = tip * DEG;
+  const d = new Vector3(-Math.sin(a) * Math.cos(b), -Math.sin(b), -Math.cos(a) * Math.cos(b)), right = new Vector3(Math.cos(a), 0, -Math.sin(a)), up = new Vector3().crossVectors(d, right).negate();
+  if (up.y < 0) up.negate();
+  const base = new Vector3(axis[0], y, axis[1]).addScaledVector(right, side), o = new Vector3();
+  base.x += Math.sin(a) * out; base.z += Math.cos(a) * out;
+  const centre = hit(o.copy(base).addScaledVector(d, -4), d) ?? { p: base.clone(), n: d.clone().negate() };
+  const put = (u, v, lift) => {
+    let k = 1, h = null;
+    // Beyond the edge of the body: the last place that is still on it.
+    while (!h && k > 0.2) { h = hit(o.copy(base).addScaledVector(d, -4).addScaledVector(right, u * k).addScaledVector(up, v * k), d); if (h && Math.abs(h.p.clone().sub(centre.p).dot(d)) > 0.6 * Math.hypot(u, v) + 0.05) h = null; k -= 0.1; }
+    h ??= centre;
+    return new Vert(h.p.clone().addScaledVector(h.n, lift));
+  };
+  put.centre = centre;
+  put.inside = centre.p.clone().addScaledVector(d, 0.03).toArray();
+  return put;
+}
+
+const facing = (m, put) => { let s = 0; for (const f of m.faces) s += f.areaNormal(new Vector3()).dot(put.centre.n); return s < 0 ? m.flip(true) : m; };
+
+/** A painted disc: radii rx, ry; paint(r 0..1, x -1..1, y -1..1, p); bulge lifts its middle; form(angle) -> radius factor. */
+export function disc(put, { x = 0, y = 0, rx, ry = rx, lift = 0.004, bulge = 0, rings = 2, sides = 12, tilt = 0, form = null, paint }) {
+  const m = new PolyMesh(), c = Math.cos(tilt * DEG), s = Math.sin(tilt * DEG);
+  const at = (r, a) => {
+    const k = r * (form?.(a) ?? 1), u = Math.sin(a) * k, w = Math.cos(a) * k, px = u * rx, py = w * ry;
+    const v = put(x + px * c - py * s, y + px * s + py * c, lift + bulge * (1 - r * r));
+    v.col = color(typeof paint === 'function' ? paint(r, u, w, v.p) : paint).clone();
+    return v;
+  };
+  let last = Array(sides).fill(at(0, 0));
+  for (let i = 1; i <= rings; i++) {
+    const ring = Array.from({ length: sides }, (_, k) => at(i / rings, (k / sides) * TAU));
+    quads(m, last, ring);
+    last = ring;
+  }
+  return facing(m, put);
+}
+
+/** A brush stroke through points [[x, y], ...], width(t) or a number. */
+export function stroke(put, points, width, col, { lift = 0.007, steps = 6 } = {}) {
+  const m = new PolyMesh(), w = typeof width === 'function' ? width : (t) => width * Math.sqrt(Math.max(0.12, 1 - (2 * t - 1) ** 4));
+  let last = null;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps, [x, y] = spline(points, t), a = spline(points, Math.min(1, t + 0.02)), b = spline(points, Math.max(0, t - 0.02));
+    const l = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, nx = -(a[1] - b[1]) / l, ny = (a[0] - b[0]) / l, k = w(t) / 2;
+    const row = [1, 0, -1].map((j) => { const v = put(x + nx * k * j, y + ny * k * j, lift + (j ? 0 : k * 0.35)); v.col = color(col).clone(); return v; });
+    if (last) for (let j = 0; j < 2; j++) m.addFace([last[j], row[j], row[j + 1], last[j + 1]], { smooth: true });
+    last = row;
+  }
+  return facing(m, put);
+}
+
+// ------------------------------------------------------------------ faces
+
+/** Channels of every face; bodies use 0..9. EYE and LINE are 0 = shown, the others 0 = hidden. */
+export const FACE = { EYE: 10, SHUT: 11, JOY: 12, OUCH: 13, BROW: 14, MOUTH: 15 };
+const INK = '#2b1a1c';
+
+/** The bones of a face (7), to be spread into makeRig(): parent bone, eyes and mouth as spot() places. */
+export function faceBones(parent, { eyes, mouth }) {
+  const [l, r] = eyes, mid = l.inside.map((v, i) => (v + r.inside[i]) / 2);
+  mid[2] -= 0.06;
+  return {
+    eyeL: { parent, pivot: l.inside, axis: 'hide', channel: FACE.EYE },
+    eyeR: { parent, pivot: r.inside, axis: 'hide', channel: FACE.EYE },
+    shut: { parent, pivot: mid, axis: 'scale', channel: FACE.SHUT },
+    joy: { parent, pivot: mid, axis: 'scale', channel: FACE.JOY },
+    ouch: { parent, pivot: mid, axis: 'scale', channel: FACE.OUCH },
+    brow: { parent, pivot: mid, axis: 'scale', channel: FACE.BROW },
+    mouth: { parent, pivot: mouth.inside, axis: 'scale', channel: FACE.MOUTH },
+  };
+}
+
+/**
+ * The parts of a face as [[mesh, bone], ...].
+ *   eyes: [left, right] spots, mouth: spot (null: no mouth); rx, ry: size of an eye; iris: colour glowing in its lower half
+ *   white: ring of white round the iris (0 = none); smile: [half width, depth] of the resting mouth, home: bone of what never hides
+ */
+export function face(level, { eyes, mouth, rx, ry, iris, home, ink = INK, white = 0, smile = [0.03, 0.012], open = [0.03, 0.03], tongue = '#e2685c', brow = 1, browCol = ink, tilt = 0, lift = 0.004 }) {
+  const out = [], [L, R] = eyes, rich = level === 0, n = [13, 9, 6][level];
+  [[L, 1, 'eyeL'], [R, -1, 'eyeR']].forEach(([put, s, bone]) => {
+    if (white) out.push([disc(put, { rx: rx * (1 + white), ry: ry * (1 + white * 0.8), tilt: tilt * s, lift: lift * 0.6, bulge: rx * 0.1, rings: 1, sides: n, paint: '#fffaf0' }), bone]);
+    out.push([disc(put, {
+      rx, ry, tilt: tilt * s, lift, bulge: rx * 0.2, rings: rich ? 3 : level === 1 ? 2 : 1, sides: n,
+      paint: (r, x, y) => (r > 0.99 ? ink : mix(ink, iris, smoothstep(0.25, -0.75, y) * (r > 0.6 ? 0.75 : 1) * 0.95)),
+    }), bone]);
+    // Highlights sit on the same side of both eyes, as one lamp would make them.
+    out.push([disc(put, { x: rx * 0.3, y: ry * 0.4, rx: rx * 0.36, ry: ry * 0.33, lift: lift + rx * 0.24, rings: 1, sides: [10, 7, 4][level], paint: '#ffffff' }), bone]);
+    if (level < 2) out.push([disc(put, { x: -rx * 0.36, y: -ry * 0.42, rx: rx * 0.17, ry: ry * 0.15, lift: lift + rx * 0.22, rings: 1, sides: 5, paint: '#fff2dc' }), bone]);
+    const w = rx * 1.12, h = ry * 0.42, t = Math.max(rx * 0.34, 0.012), up = lift + 0.003, steps = [5, 4, 2][level];
+    if (level < 2) out.push([stroke(put, [[-w, h * 0.25], [-w * 0.5, -h * 0.55], [0, -h * 0.8], [w * 0.5, -h * 0.55], [w, h * 0.25]], t, ink, { lift: up, steps }), 'shut']);
+    if (level < 2) {
+      out.push([stroke(put, [[-w, -h * 0.6], [-w * 0.55, h * 0.5], [0, h * 0.95], [w * 0.55, h * 0.5], [w, -h * 0.6]], t, ink, { lift: up, steps }), 'joy']);
+      // Squeezed shut: > <
+      out.push([stroke(put, [[s * w * 0.8, h * 1.1], [s * w * 0.1, h * 0.55], [-s * w * 0.75, 0], [s * w * 0.1, -h * 0.55], [s * w * 0.8, -h * 1.1]], t, ink, { lift: up, steps }), 'ouch']);
+      if (brow) out.push([stroke(put, [[-s * rx * 1.05, ry * 0.42], [0, ry * 0.86], [s * rx * 1.15, ry * 1.12]], (k) => rx * 0.42 * brow * (s > 0 ? 1 - 0.45 * k : 1 - 0.45 * k), browCol, { lift: lift + rx * 0.34, steps: rich ? 4 : 2 }), 'brow']);
+    }
+  });
+  if (mouth && level < 2) {
+    const [w, d] = smile, k = Math.max(0.0085, w * 0.24);
+    if (w) out.push([stroke(mouth, [[-w, d * 0.6], [-w * 0.55, -d * 0.5], [0, -d], [w * 0.55, -d * 0.5], [w, d * 0.6]], k, ink, { lift: 0.005, steps: rich ? 5 : 4 }), home]);
+    const [mw, mh] = open;
+    out.push([disc(mouth, { y: -mh * 0.35, rx: mw, ry: mh, lift: 0.0075, rings: 2, sides: rich ? 12 : 8, form: (a) => (Math.cos(a) > 0 ? 0.55 + 0.45 * Math.abs(Math.sin(a)) : 1), paint: (r, x, y) => (r > 0.99 ? '#4a1a1e' : r < 0.6 && y < 0.1 ? tongue : '#7a2a2c') }), 'mouth']);
+  }
+  return out;
+}
+
+/** Cheeks: soft painted blush that fades into the skin colour `base(p)`, the paint of the body. */
+export function cheek(put, r, col, base, level, k = 0.85) {
+  return disc(put, { rx: r, ry: r * 0.72, lift: 0.0025, rings: 2, sides: lod(level, 10, 6), paint: (q, x, y, p) => mix(col, base(p), 1 - k * (1 - smoothstep(0.2, 1, q))) });
+}
