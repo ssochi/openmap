@@ -195,7 +195,7 @@ export class Menu {
 
   saveBox(again) {
     const { ctx } = this, { game } = ctx, { store } = game, mode = this.saving ?? null;
-    const to = (m) => () => { ctx.sfx('ui-move'); this.saving = m; again(); };
+    const to = (m) => () => { ctx.sfx('ui-move'); this.saving = m; again(); if (m) this.view.querySelector('.code')?.scrollIntoView?.({ block: 'nearest' }); };
     const back = h('button.b', { type: 'button', onclick: to(null), text: '算了' });
     const restart = () => { if (game.restart) game.restart(); else location.reload(); };
     if (mode === 'out') {
@@ -209,7 +209,7 @@ export class Menu {
         try { await navigator.clipboard.writeText(code); ok = true; } catch { try { ok = document.execCommand('copy'); } catch { /* by hand */ } }
         ctx.toast(ok ? '抄好了，找个地方存着' : '请长按文字，自己抄一下', { kind: ok ? 'good' : 'info' });
       };
-      return h('div', {}, area, h('div.row', {}, h('button.b.main', { type: 'button', onclick: copy, text: '抄下这段码' }), back));
+      return h('div.code', {}, area, h('div.row', {}, h('button.b.main', { type: 'button', onclick: copy, text: '抄下这段码' }), back));
     }
     if (mode === 'in') {
       const area = h('textarea', { placeholder: '把以前抄下的进度码贴在这里', 'aria-label': '进度码' });
@@ -221,10 +221,10 @@ export class Menu {
         this.saving = null;
         restart();
       };
-      return h('div', {}, area, h('div.row', {}, h('button.b.main', { type: 'button', onclick: read, text: '用这段进度' }), back));
+      return h('div.code', {}, area, h('div.row', {}, h('button.b.main', { type: 'button', onclick: read, text: '用这段进度' }), back));
     }
     if (mode === 'clear') {
-      return h('div', {}, h('p', { text: '从头开始会忘掉现在的伙伴、符和印，找不回来。' }), h('div.row', {}, h('button.b.bad', { type: 'button', onclick: () => { store?.clear?.(); this.saving = null; restart(); }, text: '忘掉，从头开始' }), back));
+      return h('div.code', {}, h('p', { text: '从头开始会忘掉现在的伙伴、符和印，找不回来。' }), h('div.row', {}, h('button.b.bad', { type: 'button', onclick: () => { store?.clear?.(); this.saving = null; restart(); }, text: '忘掉，从头开始' }), back));
     }
     return h('div.row', { style: 'margin-top:0' }, h('button.b', { type: 'button', onclick: to('out'), text: '带走进度' }), h('button.b', { type: 'button', onclick: to('in'), text: '读入进度' }), h('button.b', { type: 'button', onclick: to('clear'), text: '从头开始' }));
   }

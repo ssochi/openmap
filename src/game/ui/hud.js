@@ -71,6 +71,7 @@ export class Toasts {
     t.stop = this.ctx.clock.after(seconds, t.close);
     this.list.push(t);
     this.el.append(el);
+    return t.close;
   }
 }
 
@@ -79,9 +80,11 @@ export class Banner {
   constructor(ctx) { this.ctx = ctx; }
   show(title, sub = '') {
     this.close?.();
+    const { root } = this.ctx;
     const el = h('div.banner', {}, h('h2', { text: title }), h('div', { html: brush() }), sub && h('p', { text: sub }));
     const stop = this.ctx.clock.after(2.6, () => this.close?.());
-    this.close = () => { this.close = null; stop(); el.classList.add('go'); this.ctx.clock.after(0.4, () => el.remove()); };
+    this.close = () => { this.close = null; stop(); root.classList.remove('naming'); el.classList.add('go'); this.ctx.clock.after(0.4, () => el.remove()); };
+    root.classList.add('naming'); // the marks step back while the name is read
     this.ctx.notes.append(el);
   }
 }
@@ -100,6 +103,7 @@ export class Marks {
       this.map.set(key, m);
     }
     m.at = at;
+    m.battle = this.ctx.game.mode === 'battle'; // in a fight only the marks of the fight are shown
     if (tone !== m.tone) m.el.dataset.tone = m.tone = tone;
     if (sign !== m.sign || text !== m.text) {
       m.sign = sign; m.text = text;
@@ -110,14 +114,14 @@ export class Marks {
   remove(key) { const m = this.map.get(key); if (m) { m.el.remove(); this.map.delete(key); } }
 
   update(camera) {
-    const mode = this.ctx.game.mode, shown = mode !== 'menu' && mode !== 'battle' && mode !== 'title' && !this.ctx.covered();
+    const { mode } = this.ctx.game, battle = mode === 'battle', shown = mode !== 'menu' && mode !== 'title' && (battle || !this.ctx.covered());
     if (shown !== this.shown) { this.shown = shown; this.el.style.opacity = shown ? '1' : '0'; }
     if (!shown || !this.map.size || !camera) return;
     camera.updateMatrixWorld();
     const w = this.ctx.width, hgt = this.ctx.height;
     for (const m of this.map.values()) {
       const seen = project(camera, m.at.x, m.at.y, m.at.z, w, hgt), k = clamp(9 / P.depth, 0.55, 1);
-      const inside = seen && P.depth < 80 && P.x > -40 && P.x < w + 40 && P.y > -20 && P.y < hgt + 60;
+      const inside = seen && battle === m.battle && P.depth < 80 && P.x > -40 && P.x < w + 40 && P.y > -20 && P.y < hgt + 60;
       if (inside !== m.seen) { m.seen = inside; m.el.style.visibility = inside ? 'visible' : 'hidden'; }
       if (!inside || (Math.abs(P.x - m.px) < 0.3 && Math.abs(P.y - m.py) < 0.3 && Math.abs(k - m.k) < 0.02)) continue;
       m.px = P.x; m.py = P.y; m.k = k;
@@ -138,4 +142,3 @@ export function project(camera, x, y, z, w, hgt) {
   P.y = (0.5 - (p[5] * ey + p[9] * ez) / P.depth * 0.5) * hgt;
   return true;
 }
-export const elementOf = (yao) => element(species(yao?.id).element);

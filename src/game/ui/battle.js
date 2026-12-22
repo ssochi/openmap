@@ -137,7 +137,7 @@ export class BattleUI {
     this.turns++;
     const { ctx } = this;
     return new Promise((resolve) => {
-      let picked = null, now = can, leaving = null;
+      let picked = null, now = can, leaving = null, told = null;
       const layer = { el: this.el };
       const finish = (action) => {
         if (this.answer !== answer) return;
@@ -148,6 +148,7 @@ export class BattleUI {
         this.answer = null;
         this.closeSheet?.();
         leaving?.();
+        told?.();
         ctx.layers.remove(layer);
         this.base.classList.add('idle');
         this.intent.hidden = true;
@@ -164,7 +165,8 @@ export class BattleUI {
         if (!at.ok) { deny(at.why); return; }
         picked = picked === t.id ? null : t.id;
         ctx.sfx('paw');
-        if (picked) ctx.toast(talisman(picked).text, { seconds: 2 });
+        told?.();
+        told = picked && ctx.toast(talisman(picked).text, { seconds: 2 });
         refresh();
       } }, h('span', { html: slip(t.id) }), h('span', {}, talisman(t.id).name.replace(/符$/, ''), ' ', h('span.cost', { text: `${talisman(t.id).qi}炁` })), h('span.kbd', { text: 'ZXC'[i] })));
       const moves = now.moves.map((m, i) => h('button.b', { type: 'button', onclick: () => { const x = now.moves[i]; if (x.ok) finish({ type: 'move', id: x.id }); else deny(x.why); },
@@ -188,7 +190,7 @@ export class BattleUI {
       } }, h('span', { html: icon('leave') }), leaveText, h('span.kbd', { text: 'Esc' }));
       leaveText.textContent = wild ? '离开' : '认输';
       const refresh = () => {
-        if (picked) { try { now = legal(state, { talisman: picked }); } catch { now = can; } } else now = can;
+        if (picked) { try { now = legal(state, { talisman: picked }); } catch { now = can; } for (const k of ['catch', 'flee']) if (!can[k].ok) now[k] = can[k]; } else now = can;
         slips.forEach((b, i) => { const t = can.talismans[i]; b.setAttribute('aria-pressed', String(picked === t.id)); b.setAttribute('aria-disabled', String(!t.ok)); });
         moves.forEach((b, i) => {
           const m = now.moves[i], d = move(m.id), dmg = range(m.damage), up = m.effect > 1, down = m.effect < 1;

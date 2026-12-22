@@ -335,7 +335,13 @@ test('HUD: shown while walking only; marks are hidden behind the camera', async 
   at.z = 9;
   s.ui.update(0.05, camera());
   assert.equal(m.style.visibility, 'hidden');
-  s.ui.unanchor('a'); s.ui.unanchor('nobody');
+  at.z = 0;
+  s.game.mode = 'battle';
+  s.ui.battle.open(wild(s));
+  s.ui.anchor('stage', { x: 1, y: 0, z: 0 }, { icon: '…' });
+  s.ui.update(0.05, camera());
+  assert.deepEqual(s.all('.mark').map((x) => x.style.visibility), ['hidden', 'visible'], 'in a fight only its own marks');
+  s.ui.unanchor('a'); s.ui.unanchor('stage'); s.ui.unanchor('nobody');
   assert.equal(s.one('.mark'), null);
 });
 
@@ -444,6 +450,14 @@ test('battle: every kind of event can be shown, also in odd places', async () =>
   for (const type of kinds) for (const side of ['me', 'foe']) await s.ui.battle.show({ type, side, id: type === 'talisman' ? 'hu' : 'guogai', index: 0, amount: 3, hp: 9, maxHp: 30, effect: 1.5, link: type === 'link' ? 'huo' : true, element: 'huo', me: 3, foe: 2, kind: '灼', chance: 0.4, text: '好', yao: state.foe.team[0] });
   await s.run(0.1);
   assert.doesNotMatch(s.text(), /undefined|NaN|\[object/);
+});
+
+test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {
+  const s = setup(), state = wild(s), can = legal(state);
+  s.ui.battle.open(state);
+  const w = s.watch(s.ui.battle.choose(state, { ...can, catch: { ...can.catch, ok: false, why: '现在不是立约的时候' } }));
+  await s.press('KeyZ'); await s.press('KeyF');
+  assert.ok(!w.done && /不是立约的时候/.test(s.text()));
 });
 
 test('battle: closing answers whoever still waits', async () => {

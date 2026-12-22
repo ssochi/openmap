@@ -17,7 +17,6 @@ export const ELEMENT = {
 export const ORDER = ['mu', 'huo', 'tu', 'jin', 'shui'];
 export const element = (id) => ELEMENT[id] ?? ELEMENT.none;
 /** The element that `id` feeds. */
-export const childOf = (id) => ORDER[(ORDER.indexOf(id) + 1) % 5];
 
 const NAMELESS = { name: '？？？', element: null, moves: [], book: [], source: '' };
 export const species = (id) => YAO[id] ?? NAMELESS;
