@@ -18,7 +18,7 @@ export const MAPS = [
     viewpoints: [
       { name: '高空俯瞰', position: [-60, 260, 700], target: [0, 120, -400], mode: 'fly' },
       { name: '松林山腰', position: [-80, 150, -80], target: [-430, 130, -660], mode: 'fly' },
-      { name: '湖畔', position: [150, null, 70], target: [40, null, 60], mode: 'walk' },
+      { name: '湖畔', position: [95, null, 0], target: [40, null, 60], mode: 'walk' },
       { name: '谷底树林', position: [-300, null, 60], target: [-300, null, -200], mode: 'walk' },
     ],
   },
@@ -31,7 +31,7 @@ export const MAPS = [
     viewpoints: [
       { name: '对岸群山', position: [-236, 60, 396], target: [0, 50, -400], mode: 'fly' },
       { name: '湖上低飞', position: [200, 12, 120], target: [-200, 6, 40], mode: 'fly' },
-      { name: '西岸树林', position: [-380, null, 330], target: [-200, null, 200], mode: 'walk' },
+      { name: '西岸树林', position: [-550, null, 445], target: [-400, null, 380], mode: 'walk' },
     ],
   },
   {
@@ -50,7 +50,7 @@ export const MAPS = [
     load: () => import('../../maps/demo.js'),
     viewpoints: [
       { name: '雪山瀑布', position: [-40, 30, 60], target: [-150, 60, -150], mode: 'fly' },
-      { name: '湖边', position: [120, 12, 95], target: [40, 8, 10], mode: 'fly' },
+      { name: '湖边', position: [120, 28, 95], target: [40, 8, 10], mode: 'fly' },
       { name: '林间小路', position: [-40, null, 205], target: [-75, null, 120], mode: 'walk' },
       { name: '台地顶上', position: [150, null, -40], target: [0, null, 40], mode: 'walk' },
     ],

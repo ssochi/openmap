@@ -3,7 +3,8 @@
 //   const controls = new PlayerControls({ camera, dom: canvas, touchLayer, ground, touch });
 //   controls.update(dt);   // every frame, before world.update(camera, dt)
 //
-// ground: { heightAt(x, z), waterAt(x, z) -> level or -Infinity, inBounds(x, z, margin), size }.
+// ground: { heightAt(x, z), waterAt(x, z) -> level or -Infinity, inBounds(x, z, margin), size } plus the
+// optional limits and props described in physics.js.
 // The movement physics (walking, swimming, flying, ground picking) is pure and lives in physics.js.
 //
 // Keys: W/S or Up/Down forward/back, A/D strafe, Left/Right turn (walk, fly; orbit: they pan),
@@ -15,7 +16,7 @@ import { Euler, Quaternion, Vector3 } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   FLY, STICK, WALK,
-  createFlyState, createWalkState, floorAt, headingOf, len2, pickGround, placeWalker,
+  createFlyState, createWalkState, floorAt, flyRadius, headingOf, len2, orbitPivot, placeWalker,
   stepFly, stepWalk, stickInput, wheelFlySpeed, yawPitchOf,
 } from './physics.js';
 
@@ -28,6 +29,10 @@ const MAX_LOCK_DELTA = 160; // px per event: pointer-lock movement spikes are cl
 const LOCK_TIMEOUT = 1000; // ms
 const ORBIT_PAN = 8; // m/s (Shift: ORBIT_PAN_FAST), scaled up with the orbit distance beyond 40 m
 const ORBIT_PAN_FAST = 30;
+const ORBIT_REACH = 1.5; // farthest orbit distance: size x this
+const ORBIT_CLEARANCE = 1.5; // the orbit camera stays this far above ground and water (m)
+const ORBIT_FOLLOW = 0.3; // time constant of the target's height following the ground while panning (s)
+const DROP_MAX = 30; // switching to walk higher than this above the ground (m) glides down instead of falling
 const OWN_KEYS = new Set([
   'KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
   'ShiftLeft', 'ShiftRight', 'Space', 'KeyE', 'KeyQ', 'KeyC',
@@ -73,6 +78,9 @@ const CSS = `
 .omc-run{right:92px;bottom:7px}
 .omc-up{right:7px;bottom:84px}
 .omc-down{right:7px;bottom:6px}
+.omc-lite .omc-stick,.omc-lite .omc-btn{-webkit-backdrop-filter:none;backdrop-filter:none}
+.omc-lite .omc-stick{background:rgba(14,22,30,.5)}
+.omc-lite .omc-btn:not(.omc-active):not([aria-pressed="true"]){background:rgba(14,22,30,.74)}
 @media (prefers-reduced-motion: reduce){.omc-hint,.omc-stick,.omc-btn{transition:none}}
 `;
 
@@ -97,6 +105,13 @@ function isFormTarget(t) {
   return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
 }
 
+/** Buttons and links handle Space / Enter themselves. */
+function isButtonTarget(t) {
+  if (!t || t.nodeType !== 1) return false;
+  if (typeof t.closest === 'function') return !!t.closest('button, a[href], summary, [role="button"]');
+  return t.tagName === 'BUTTON' || t.tagName === 'A';
+}
+
 /** OrbitControls keeps damped motion between update() calls; drop it when the mode changes. */
 function stopOrbitMotion(o) {
   o._sphericalDelta?.set?.(0, 0, 0);
@@ -112,15 +127,19 @@ export class PlayerControls {
    *   touchLayer  element for the on-screen joystick and buttons (only used with touch: true)
    *   ground      { heightAt, waterAt, inBounds, size }
    *   touch       show the touch controls
+   *   lite        no backdrop blur behind the touch controls (phones would re-blur it every frame)
    *   mode        initial mode, default 'walk'
    */
-  constructor({ camera, dom, touchLayer = null, ground, touch = false, mode = 'walk' } = {}) {
+  constructor({ camera, dom, touchLayer = null, ground, touch = false, lite = false, mode = 'walk' } = {}) {
     if (!camera || !dom || !ground || typeof ground.heightAt !== 'function') throw new TypeError('PlayerControls needs { camera, dom, ground }');
     this.camera = camera;
     this.dom = dom;
     this.touchLayer = touchLayer;
     this.ground = ground;
     this.touch = !!touch;
+    this.lite = !!lite;
+    /** Scripted input (bench): { forward, right, turn (rad/s) } or null. */
+    this.drive = null;
     /** Called with the new mode whenever it changes (setMode, teleport). */
     this.onModeChange = null;
     /** Base fly speed (m/s), changed with the mouse wheel in fly mode. */
@@ -152,6 +171,10 @@ export class PlayerControls {
     this._dip = 0; this._dipV = 0; // landing dip (camera only)
     this._bob = 0; this._bobAmp = 0; this._bobT = 0; // floating while swimming (camera only)
     this._orbitSpeed = 0;
+    this._panLift = null; // height of the orbit target above the ground while it is being panned
+    this._panTo = new Vector3();
+    this._glide = null; // gliding down to a walking pose
+    this._suspended = false;
     this._yp = { yaw: 0, pitch: 0 };
     this._hit = { x: 0, y: 0, z: 0, hit: false, distance: 0 };
     this._euler = new Euler(0, 0, 0, 'YXZ');
@@ -170,7 +193,7 @@ export class PlayerControls {
     orbit.enableDamping = true;
     orbit.maxPolarAngle = Math.PI * 0.97;
     orbit.minDistance = 2;
-    orbit.maxDistance = Math.max(10, fin(ground.size, 1000) * 4);
+    orbit.maxDistance = this._orbitReach();
     /** The OrbitControls used in orbit mode (enabled only there). */
     this.orbit = orbit;
     if (dom.style) dom.style.touchAction = 'none';
@@ -191,9 +214,7 @@ export class PlayerControls {
     this._lookFromCamera();
     const p = camera.position;
     if (this._mode === 'orbit') {
-      this._v1.set(0, 0, -1).applyQuaternion(camera.quaternion);
-      pickGround(p.x, p.y, p.z, this._v1.x, this._v1.y, this._v1.z, ground, this._hit);
-      this._orbitOn(this._hit.x, this._hit.y, this._hit.z);
+      this._orbitAhead();
     } else {
       const s = this._place(this._mode, p.x, p.y, p.z);
       this._writeCamera(s.x, s.y, s.z);
@@ -215,8 +236,11 @@ export class PlayerControls {
     const prev = this._mode;
     const cam = this.camera.position;
     this._releasePointers();
+    this._glide = null;
     if (prev === 'orbit') this._orbitOff();
-    if (mode === 'walk') {
+    if (mode === 'walk' && cam.y - floorAt(this.ground, cam.x, cam.z) > DROP_MAX) {
+      this._startGlide(cam.x, cam.z);
+    } else if (mode === 'walk') {
       // Keep the pose and fall to the ground with gravity (keeping a sane share of the flight speed).
       const w = this._walk, f = this._fly;
       let vx = 0, vy = 0, vz = 0;
@@ -226,7 +250,7 @@ export class PlayerControls {
       Object.assign(w, {
         x: cam.x, y: cam.y, z: cam.z, vx, vy: clamp(vy, -WALK.terminal, WALK.jumpSpeed), vz,
         grounded: false, swimming: false, airTime: WALK.coyoteTime, jumped: true, jumpBuffer: 0,
-        viewOffset: 0, stopRate: 0, landed: 0, splash: false, speed: len2(vx, vz),
+        viewOffset: 0, stopRate: 0, landed: 0, splash: false, speed: len2(vx, vz), lift: 0,
       });
     } else if (mode === 'fly') {
       const w = this._walk, f = this._fly;
@@ -234,15 +258,35 @@ export class PlayerControls {
       if (prev === 'walk') { f.vx = w.vx; f.vy = w.grounded || w.swimming ? 0 : w.vy; f.vz = w.vz; } else { f.vx = f.vy = f.vz = 0; }
       f.speed = len2(f.vx, f.vz);
     } else {
-      this._v1.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-      pickGround(cam.x, cam.y, cam.z, this._v1.x, this._v1.y, this._v1.z, this.ground, this._hit);
-      this._orbitOn(this._hit.x, this._hit.y, this._hit.z);
+      this._orbitAhead();
     }
     this._mode = mode;
     this._dip = this._dipV = 0;
     this._bob = this._bobAmp = 0;
     if (mode !== 'orbit') this._writeCamera(cam.x, cam.y, cam.z);
     this._afterModeChange(prev);
+  }
+
+  /** Walk mode at (x, z), gliding there from wherever the camera is (a second or so). */
+  landAt(x, z) {
+    if (this._disposed) return;
+    const prev = this._mode;
+    this._releasePointers();
+    if (prev === 'orbit') this._orbitOff();
+    this._mode = 'walk';
+    this._dip = this._dipV = 0;
+    this._bob = this._bobAmp = 0;
+    this._startGlide(x, z);
+    this._afterModeChange(prev);
+  }
+
+  /** True while an overlay owns the input: keys are ignored and held ones released. */
+  get suspended() {
+    return this._suspended;
+  }
+  set suspended(on) {
+    this._suspended = !!on;
+    if (on) this._releaseAll();
   }
 
   /**
@@ -266,18 +310,15 @@ export class PlayerControls {
       ty = Number.isFinite(T[1]) ? T[1] : floorAt(this.ground, tx, tz) + 1.5;
     }
     this._releasePointers();
+    this._glide = null;
     if (prev === 'orbit' && next !== 'orbit') this._orbitOff();
     this._mode = next;
     this._dip = this._dipV = 0;
     this._bob = this._bobAmp = 0;
     if (next === 'orbit') {
       cam.set(x, y ?? floorAt(this.ground, x, z) + 40, z);
-      if (!T) {
-        this._v1.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
-        pickGround(cam.x, cam.y, cam.z, this._v1.x, this._v1.y, this._v1.z, this.ground, this._hit);
-        tx = this._hit.x; ty = this._hit.y; tz = this._hit.z;
-      }
-      this._orbitOn(tx, ty, tz);
+      if (T) this._orbitOn(tx, ty, tz);
+      else this._orbitAhead();
     } else {
       const s = this._place(next, x, y, z);
       if (T) this._lookAt(tx - s.x, ty - s.y, tz - s.z);
@@ -293,12 +334,15 @@ export class PlayerControls {
     this._adoptExternal();
     const inp = this._gather(dt);
     const mode = this._mode;
-    if (mode === 'walk') {
+    if (mode === 'walk' && this._glide) {
+      this._stepGlide(dt);
+      this._running = false;
+    } else if (mode === 'walk') {
       inp.jump = this._jumpQueued;
       const w = stepWalk(this._walk, inp, dt, this.ground);
       this._effects(w, dt);
       // Effects never take the eye down to the world's own floor (ground / water + 0.4 m).
-      const y = Math.max(w.y + w.viewOffset + this._dip + this._bob, (w.water > w.ground ? w.water : w.ground) + 0.41);
+      const y = Math.max(w.y + w.viewOffset + w.lift + this._dip + this._bob, (w.water > w.ground ? w.water : w.ground) + 0.41);
       this._writeCamera(w.x, y, w.z);
       this._running = inp.run && w.speed > 0.1 && (inp.forward !== 0 || inp.right !== 0);
     } else if (mode === 'fly') {
@@ -309,6 +353,7 @@ export class PlayerControls {
       this._prevTarget.copy(this.orbit.target);
       this._orbitPan(inp, dt);
       this.orbit.update();
+      this._orbitLimits();
       if (dt > 0) {
         // Speed over the ground of the orbit target (keyboard or OrbitControls panning).
         const p = this.orbit.target, q = this._prevTarget;
@@ -368,7 +413,7 @@ export class PlayerControls {
     return {
       mode,
       speed: mode === 'walk' ? this._walk.speed : mode === 'fly' ? this._fly.speed : this._orbitSpeed,
-      grounded: mode === 'walk' && this._walk.grounded,
+      grounded: mode === 'walk' && !this._glide && this._walk.grounded,
       swimming: mode === 'walk' && this._walk.swimming,
       running: this._running,
       flySpeed: this.flySpeed,
@@ -429,14 +474,78 @@ export class PlayerControls {
     return stepFly(f, this._in, 0, this.ground); // dt = 0: only applies the limits
   }
 
+  _orbitReach() {
+    return Math.max(10, fin(this.ground.size, 1000) * ORBIT_REACH);
+  }
+
   _orbitOn(tx, ty, tz) {
     const o = this.orbit;
     o.target.set(tx, ty, tz);
     stopOrbitMotion(o);
-    o.maxDistance = Math.max(o.minDistance + 1, fin(this.ground.size, 1000) * 4);
+    o.maxDistance = this._orbitReach();
     o.enabled = true;
     o.update();
+    this._panLift = null;
     this._orbitSpeed = 0;
+  }
+
+  /** Orbit around what the camera looks at, without turning the view. */
+  _orbitAhead() {
+    const c = this.camera.position;
+    this._v1.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+    orbitPivot(c.x, c.y, c.z, this._v1.x, this._v1.y, this._v1.z, this.ground, this._orbitReach() * 0.95, this._hit);
+    this._orbitOn(this._hit.x, this._hit.y, this._hit.z);
+  }
+
+  /** Keep the orbit camera where flying is allowed too, and off the ground. OrbitControls reads the pose back. */
+  _orbitLimits() {
+    const g = this.ground, c = this.camera.position, t = this.orbit.target;
+    let k = 1; // share of the offset from the target that stays inside the limits
+    const top = fin(g.ceiling, 0) || Math.max(fin(g.size, 0), FLY.ceiling);
+    if (c.y > top && c.y > t.y) k = Math.max(0, top - t.y) / (c.y - t.y);
+    const R = flyRadius(g);
+    if (R > 0 && len2(c.x, c.z) > R) {
+      // |t + k (c - t)| = R in the horizontal plane.
+      const ox = c.x - t.x, oz = c.z - t.z;
+      const a = ox * ox + oz * oz, b = t.x * ox + t.z * oz, q = t.x * t.x + t.z * t.z - R * R;
+      const disc = b * b - a * q;
+      if (a > 1e-9 && disc > 0) k = Math.min(k, clamp((Math.sqrt(disc) - b) / a, 0, 1));
+    }
+    let moved = false;
+    if (k < 1 - 1e-9) {
+      c.sub(t).multiplyScalar(Math.max(k, 1e-3)).add(t);
+      moved = true;
+    }
+    const floor = floorAt(g, c.x, c.z) + ORBIT_CLEARANCE;
+    if (c.y < floor) {
+      c.y = floor;
+      moved = true;
+    }
+    if (moved) this.camera.lookAt(t);
+  }
+
+  /** Start gliding from the camera's position down to standing at (x, z). */
+  _startGlide(x, z) {
+    const c = this.camera.position;
+    const w = placeWalker(this._walk, this.ground, x, z);
+    const from = { x: c.x, y: c.y, z: c.z };
+    const dist = Math.hypot(w.x - from.x, w.y - from.y, w.z - from.z);
+    const time = this._reducedMotion ? 0 : clamp(0.6 + dist / 500, 0.7, 1.8);
+    this._glide = { from, x: w.x, y: w.y + w.lift, z: w.z, t: 0, time };
+    if (!time) this._stepGlide(0);
+  }
+
+  _stepGlide(dt) {
+    const g = this._glide;
+    g.t += dt;
+    const u = g.time > 0 ? clamp(g.t / g.time, 0, 1) : 1;
+    const e = u * u * u * (u * (u * 6 - 15) + 10);
+    const x = g.from.x + (g.x - g.from.x) * e, z = g.from.z + (g.z - g.from.z) * e;
+    const y = Math.max(g.from.y + (g.y - g.from.y) * e, floorAt(this.ground, x, z) + (u < 1 ? 0.5 : 0));
+    // Someone looking straight down from the air arrives looking ahead.
+    this._pitch += (clamp(this._pitch, -0.2, 0.35) - this._pitch) * (u < 1 ? 1 - Math.exp(-dt / 0.25) : 1);
+    this._writeCamera(x, u < 1 ? y : g.y, z);
+    if (u >= 1) this._glide = null; // the walker already stands there
   }
 
   _orbitOff() {
@@ -484,6 +593,7 @@ export class PlayerControls {
     if (cam.position.equals(this._lastPos)) return;
     const p = cam.position;
     if (this._mode === 'walk') {
+      this._glide = null;
       Object.assign(this._walk, {
         x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, grounded: false, swimming: false,
         airTime: WALK.coyoteTime, jumped: true, viewOffset: 0, stopRate: 0, speed: 0,
@@ -498,7 +608,8 @@ export class PlayerControls {
 
   /** Keyboard + touch -> this._in (reused object). */
   _gather(dt) {
-    const k = this._keys, inp = this._in, mode = this._mode;
+    const k = this._keys, inp = this._in, mode = this._mode, auto = this.drive;
+    if (auto && auto.turn) this._turn((auto.turn * dt) / LOOK_MOUSE, 0, LOOK_MOUSE);
     const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     let right = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
     const arrows = (k.has('ArrowRight') ? 1 : 0) - (k.has('ArrowLeft') ? 1 : 0);
@@ -510,6 +621,10 @@ export class PlayerControls {
     if (this._stickId !== null) {
       f += this._stick.forward;
       r += this._stick.right;
+    }
+    if (auto) {
+      f += auto.forward || 0;
+      r += auto.right || 0;
     }
     const shift = k.has('ShiftLeft') || k.has('ShiftRight');
     inp.forward = f;
@@ -540,11 +655,28 @@ export class PlayerControls {
     this._bob = this._bobAmp * 0.035 * Math.sin(this._bobT * 2.2);
   }
 
-  /** Orbit mode: WASD / arrows move the target (and the camera with it) over the ground. */
+  /**
+   * Orbit mode: WASD / arrows move the target (and the camera with it) over the ground. The target keeps
+   * its height above the ground, eased: panning over a cliff does not drop the view with it.
+   */
   _orbitPan(inp, dt) {
+    if (!(dt > 0)) return;
     const f = inp.forward, r = inp.right;
-    if ((!f && !r) || !(dt > 0)) return;
     const cam = this.camera.position, t = this.orbit.target;
+    if (this._panLift !== null && this._panTo.distanceToSquared(t) > 1e-6) this._panLift = null; // dragged or zoomed elsewhere
+    const follow = () => {
+      const goal = floorAt(this.ground, t.x, t.z) + this._panLift;
+      const dy = (goal - t.y) * (1 - Math.exp(-dt / ORBIT_FOLLOW));
+      t.y += dy;
+      cam.y += dy;
+      this._panTo.copy(t);
+      return Math.abs(goal - t.y) < 0.01;
+    };
+    if (!f && !r) {
+      if (this._panLift !== null && follow()) this._panLift = null;
+      return;
+    }
+    if (this._panLift === null) this._panLift = t.y - floorAt(this.ground, t.x, t.z);
     let fx = t.x - cam.x, fz = t.z - cam.z;
     let len = len2(fx, fz);
     if (len < 1e-4) {
@@ -559,11 +691,11 @@ export class PlayerControls {
     if (ml > 1) { mx /= ml; mz /= ml; }
     const dist = cam.distanceTo(t);
     const speed = (inp.boost ? ORBIT_PAN_FAST : ORBIT_PAN) * Math.max(1, dist / 40);
-    const half = fin(this.ground.size, Infinity) / 2 - WALK.margin;
+    const half = fin(this.ground.size, Infinity) / 2 - fin(this.ground.margin, WALK.margin);
     const nx = clamp(t.x + mx * speed * dt, -half, half), nz = clamp(t.z + mz * speed * dt, -half, half);
-    const ny = floorAt(this.ground, nx, nz);
-    cam.x += nx - t.x; cam.y += ny - t.y; cam.z += nz - t.z;
-    t.set(nx, ny, nz);
+    cam.x += nx - t.x; cam.z += nz - t.z;
+    t.x = nx; t.z = nz;
+    follow();
   }
 
   _heading() {
@@ -615,10 +747,11 @@ export class PlayerControls {
 
   _keyDown(e) {
     if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
-    if (isFormTarget(e.target)) return;
+    if (this._suspended || isFormTarget(e.target)) return;
     const code = e.code;
     if (!OWN_KEYS.has(code)) return;
     const t = e.target;
+    if (code === 'Space' && isButtonTarget(t)) return; // it presses that button
     if ((code === 'Space' || code.startsWith('Arrow')) && (!t || t === this._doc?.body || t === this.dom || t === this._doc?.documentElement || t === this._win)) e.preventDefault();
     this._keys.add(code);
     if (code === 'Space' && !e.repeat && this._mode === 'walk') this._jumpQueued = true;
@@ -753,7 +886,7 @@ export class PlayerControls {
       if (text) n.textContent = text;
       return n;
     };
-    const root = el('div', 'omc-root');
+    const root = el('div', this.lite ? 'omc-root omc-lite' : 'omc-root');
     const hint = el('div', 'omc-hint', '移动');
     hint.setAttribute('aria-hidden', 'true');
     const stick = el('div', 'omc-stick');

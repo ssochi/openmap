@@ -4,7 +4,7 @@
 //   ?example=<name>        view examples/<name>.js (modeler showcases)
 //   &cam=x,y,z &look=x,y,z &fov=50      camera
 //   &preset=day|morning|sunset|night|overcast  &time=<seconds> (wind phase)  &tod=<hours> (time of day)
-//   &quality=low|medium|high|ultra   &post=0   per effect: &outline=0.6 &ao=0 &bloom=0.3 &shafts=0
+//   &quality=low|medium|high|ultra|mobile (mobile: the explorer's phone tier, no post)   &post=0   per effect: &outline=0.6 &ao=0 &bloom=0.3 &shafts=0
 //            &fxaa=0 &msaa=4 &grade=0 &vignette=0.1 &dither=0 &dof=<focus distance m>
 //   &panel=0               hide the control panel
 //   &shot=1                render one still frame, then set window.__ready (used by tools/shot.mjs)
@@ -15,8 +15,10 @@ import {
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { Environment } from '../render/environment.js';
 import { configureRenderer } from '../render/shadows.js';
+import { setShaderFlag, setShaderTier } from '../render/tier.js';
+import { cameraFov } from '../explore/perf.js';
 import { ramps } from '../render/materials.js';
-import { sceneUniforms } from '../render/scene.js';
+import { sceneUniforms, setSceneGrade } from '../render/scene.js';
 import { PRESETS as LOOKS } from '../render/presets.js';
 import { createPost, postParamsFromURL, QUALITY } from '../render/post.js';
 import { polyToObject } from '../render/build.js';
@@ -40,9 +42,16 @@ window.addEventListener('unhandledrejection', (e) => showError(e.reason));
 // Quality: explicit ?quality, else shots render 'high', galleries a light pipeline, and the
 // interactive map viewer starts at 'high' and drops to 'medium' after a frame-time probe.
 const IS_MAP = params.has('map');
-const POST_OFF = params.get('post') === '0';
+// ?quality=mobile renders like the explorer on a phone: mobile shader tier with the grade in the materials,
+// straight to an antialiased canvas at one pixel per CSS pixel.
+const MOBILE = params.get('quality') === 'mobile';
+if (MOBILE) {
+  setShaderTier('mobile');
+  setShaderFlag('GRADE_FOLD', true);
+}
+const POST_OFF = MOBILE || params.get('post') === '0';
 const AUTO_QUALITY = !params.has('quality') && !SHOT && IS_MAP && !POST_OFF;
-let quality = params.get('quality') || (IS_MAP ? 'high' : 'gallery');
+let quality = MOBILE ? 'low' : params.get('quality') || (IS_MAP ? 'high' : 'gallery');
 if (!QUALITY[quality]) quality = 'high';
 const qualityPixelRatio = (q) => (SHOT ? 1 : Math.min(devicePixelRatio, QUALITY[q].pixelRatio ?? 2));
 
@@ -56,7 +65,8 @@ configureRenderer(renderer);
 document.body.appendChild(renderer.domElement);
 
 const scene = new Scene();
-const camera = new PerspectiveCamera(Number(params.get('fov') || 50), innerWidth / innerHeight, 0.3, 4000);
+const fovFor = () => Number(params.get('fov')) || (MOBILE ? cameraFov('mobile', innerWidth / innerHeight) : 50);
+const camera = new PerspectiveCamera(fovFor(), innerWidth / innerHeight, 0.3, 4000);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.maxPolarAngle = Math.PI * 0.495;
@@ -72,7 +82,7 @@ const post = createPost(renderer, scene, camera, {
 });
 if (POST_OFF) post.enabled = false;
 
-const ctx = { scene, camera, controls, renderer, params, env: null, environment: null, update: null, hud, ready: null, post, look: params.get('preset') || 'day' };
+const ctx = { scene, camera, controls, renderer, params, mobile: MOBILE, env: null, environment: null, update: null, hud, ready: null, post, look: params.get('preset') || 'day' };
 window.__viewer = ctx;
 
 function label(text) {
@@ -242,7 +252,8 @@ function buildPanel() {
   };
 
   // Quality.
-  const qualitySel = select(['low', 'medium', 'high', 'ultra'], post.level, (q) => setViewerQuality(q, true));
+  const qualitySel = select(MOBILE ? ['mobile'] : ['low', 'medium', 'high', 'ultra'], MOBILE ? 'mobile' : post.level, (q) => setViewerQuality(q, true));
+  qualitySel.disabled = MOBILE; // the shader tier is fixed per page load
   body.append(row('quality', qualitySel));
 
   // Per-effect toggles.
@@ -265,8 +276,8 @@ function buildPanel() {
     l.append(c, document.createTextNode(k));
     fx.append(l);
   }
-  body.append(fx);
-  const refreshFx = () => { for (const [k, c] of Object.entries(boxes)) { c.checked = post.enabled && !!post.settings[k]; } qualitySel.value = post.level === 'gallery' ? 'medium' : post.level; };
+  if (!MOBILE) body.append(fx);
+  const refreshFx = () => { for (const [k, c] of Object.entries(boxes)) { c.checked = post.enabled && !!post.settings[k]; } if (!MOBILE) qualitySel.value = post.level === 'gallery' ? 'medium' : post.level; };
 
   // Wind.
   body.append(row('wind', slider(0, 3, 0.05, sceneUniforms.uWindStrength.value, (v) => { sceneUniforms.uWindStrength.value = v; })));
@@ -315,7 +326,7 @@ function collectStats(frameMs) {
     sceneCalls: post.stats.sceneCalls,
     sceneTriangles: post.stats.sceneTriangles,
     postPasses: post.stats.passes,
-    quality: post.enabled ? post.level : 'low',
+    quality: MOBILE ? 'mobile' : post.enabled ? post.level : 'low',
     frameMs: Number(frameMs.toFixed(2)),
   };
 }
@@ -377,7 +388,9 @@ async function start() {
     if (ctx.update) ctx.update(dt);
     if (ctx.env) ctx.env.update(camera, ctx.focus || controls.target);
     const e = ctx.environment || ctx.env;
-    if (e && e.grade) post.setGrade(e.grade); // new Environment: grade follows the time of day
+    if (e && e.grade) { // new Environment: grade follows the time of day
+      if (MOBILE) setSceneGrade(e.grade); else post.setGrade(e.grade);
+    }
     post.render(dt);
     frame++;
 
@@ -439,6 +452,7 @@ async function perfRun(frames) {
     sceneUniforms.uTime.value = i * dt;
     if (world) world.update(camera, dt);
     else if (ctx.env) ctx.env.update(camera, ctx.focus || controls.target);
+    if (MOBILE && world) setSceneGrade(world.env.grade);
     post.render(dt);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
     const ms = performance.now() - t0;
@@ -449,7 +463,7 @@ async function perfRun(frames) {
   const mean = times.reduce((a, b) => a + b, 0) / times.length;
   const avg = (k) => Math.round(stats.reduce((a, s) => a + s[k], 0) / stats.length);
   window.__perf = {
-    quality: post.enabled ? post.level : 'low',
+    quality: MOBILE ? 'mobile' : post.enabled ? post.level : 'low',
     frames: times.length,
     meanMs: Number(mean.toFixed(1)),
     p95Ms: Number(sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))].toFixed(1)),
@@ -463,6 +477,7 @@ async function perfRun(frames) {
 
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
+  if (MOBILE) camera.fov = fovFor();
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   post.setSize(innerWidth, innerHeight);

@@ -6,8 +6,12 @@
 // Units: metres, seconds, radians. Y is up, north = -Z. yaw = 0 looks north and a positive yaw turns
 // left (counter-clockwise seen from above, like three's Object3D.rotation.y); pitch > 0 looks up.
 //
-// ground: { heightAt(x, z), waterAt?(x, z) -> water level or -Infinity, inBounds?(x, z, margin), size? }
-// (size is the side of the square map, which spans [-size/2, size/2]).
+// ground: { heightAt(x, z), waterAt?(x, z) -> water level or -Infinity, inBounds?(x, z, margin), size?,
+//           margin?, props?, ceiling?, flyRadius? }
+//   size       side of the square map, which spans [-size/2, size/2]
+//   margin     walkers stay this far inside the map, slowing down softly (default WALK.margin, a hard stop)
+//   props      collision.js PropGrid: { resolve(x, z, out) } pushes a walker out of trunks and rocks
+//   ceiling    altitude limit for flying (m); flyRadius: horizontal limit from the origin (m)
 
 export const WALK = Object.freeze({
   eye: 1.7, // eye above the ground (m)
@@ -38,6 +42,13 @@ export const WALK = Object.freeze({
   viewEaseDown: 0.04, // ... and when it went down (shorter: little float when running downhill)
   maxViewLag: 0.6, // the eye never trails the body by more than this (m)
   margin: 2, // stay this far inside the map (m)
+  softEdge: 10, // width of the slow-down in front of ground.margin (m)
+  waterReach: 1.4, // the water surface is judged from samples this far around the walker (m)
+  waterEase: 0.12, // time constant of the surface level the walker feels (s): streams step from cell to cell
+  rapids: 0.6, // where the surface drops more than this (m) within that reach the walker wades, never swims
+  swimDwell: 0.4, // least time between starting and stopping to swim on a sloping surface (s)
+  eyeAbove: 0.43, // the eye stays this far above the water around it (m)
+  pushOut: 6, // speed at which a walker who ended up inside a prop is moved out (m/s)
 });
 
 export const FLY = Object.freeze({
@@ -47,7 +58,9 @@ export const FLY = Object.freeze({
   wheelStep: 1.25, // base speed factor per mouse-wheel notch
   boost: 4, // Shift
   ease: 0.15, // time constant of the velocity (s)
-  clearance: 1.5, // least height above max(ground, water) (m)
+  clearance: 1.5, // height above max(ground, water) that low flight settles at (m)
+  hardClearance: 0.6, // ... and never goes below
+  settle: 0.15, // time constant of settling onto the clearance (s)
   radius: 1.6, // horizontal limit: size * radius from the origin
   ceiling: 1500, // altitude limit: max(size, ceiling)
 });
@@ -66,6 +79,15 @@ export const STICK = Object.freeze({
   run: 0.85, // above: running ...
   runExit: 0.78, // ... until the deflection drops below this
 });
+
+const LOOK_AHEAD = [0.1, 0.2, 0.35, 0.6]; // s ahead of a flyer at which rising ground is looked up
+const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)]);
+
+/**
+ * Highest useful camera altitude (m) for a map: the far backdrop is drawn for viewers near the ground and
+ * falls apart when seen from far above.
+ */
+export const flyCeiling = (size, maxHeight) => Math.max(maxHeight + 150, maxHeight + size * 0.15, size * 0.4);
 
 export const MAX_DT = 0.25;
 const DEG = 180 / Math.PI;
@@ -95,6 +117,32 @@ export function waterOf(ground, x, z) {
   if (typeof ground.waterAt !== 'function') return -Infinity;
   const w = ground.waterAt(x, z);
   return Number.isFinite(w) ? w : -Infinity;
+}
+
+const marginOf = (ground, P) => num(ground.margin, P.margin);
+
+/**
+ * Water around (x, z): s.water = level right here (-Infinity on dry land), s.waterHigh / s.waterDrop = the
+ * highest level and the height difference within `reach`, returns the mean level (-Infinity when dry here).
+ */
+function readWater(s, ground, x, z, reach) {
+  const w = waterOf(ground, x, z);
+  s.water = w;
+  let hi = w, lo = w === -Infinity ? Infinity : w, sum = w === -Infinity ? 0 : w, n = w === -Infinity ? 0 : 1;
+  if (typeof ground.waterAt === 'function') {
+    for (const [ox, oz] of RING) {
+      const v = waterOf(ground, x + ox * reach, z + oz * reach);
+      if (v === -Infinity) continue;
+      if (v > hi) hi = v;
+      if (v < lo) lo = v;
+      sum += v;
+      n++;
+    }
+  }
+  s.waterHigh = hi;
+  s.waterDrop = n > 1 ? hi - lo : 0;
+  // A level surface stays exactly level (no rounding in the mean).
+  return w === -Infinity ? w : s.waterDrop > 0 ? sum / n : w;
 }
 
 export function insideMap(ground, x, z, margin = 0) {
@@ -151,6 +199,12 @@ export function createWalkState(x = 0, y = 0, z = 0) {
     speed: 0, // horizontal speed (m/s)
     ground: 0, // ground height under the walker after the last step
     water: -Infinity, // water level there (-Infinity on dry land)
+    waterHigh: -Infinity, // highest water level around the walker
+    waterDrop: 0, // height difference of the surface around the walker (m)
+    surface: -Infinity, // the eased water level the walker floats on
+    swimTime: 1, // seconds since swimming started or stopped
+    lift: 0, // raises the eye (never the body) above water higher than it (m)
+    liftV: 0, // its rate (m/s)
   };
 }
 
@@ -158,11 +212,17 @@ export function createWalkState(x = 0, y = 0, z = 0) {
 export function placeWalker(s, ground, x, z, P = WALK) {
   s.x = num(x);
   s.z = num(z);
-  clampInside(s, ground, P.margin);
-  const h = heightOf(ground, s.x, s.z), w = waterOf(ground, s.x, s.z);
+  clampInside(s, ground, marginOf(ground, P));
+  if (ground.props && ground.props.resolve(s.x, s.z, _free)) {
+    s.x = _free.x;
+    s.z = _free.z;
+    clampInside(s, ground, marginOf(ground, P));
+  }
+  const h = heightOf(ground, s.x, s.z), w = readWater(s, ground, s.x, s.z, P.waterReach);
   s.ground = h;
-  s.water = w;
-  s.swimming = w - h > P.swimDepth;
+  s.surface = w;
+  s.swimming = w - h > P.swimDepth && s.waterDrop <= P.rapids;
+  s.swimTime = 1;
   s.grounded = !s.swimming;
   s.y = s.swimming ? w + P.swimEye : h + P.eye;
   s.vx = s.vy = s.vz = 0;
@@ -174,8 +234,11 @@ export function placeWalker(s, ground, x, z, P = WALK) {
   s.landed = 0;
   s.splash = false;
   s.speed = 0;
+  s.lift = Math.max(0, s.waterHigh + P.eyeAbove - s.y);
+  s.liftV = 0;
   return s;
 }
+const _free = { x: 0, z: 0 };
 
 function clampInside(s, ground, margin) {
   if (insideMap(ground, s.x, s.z, margin)) return;
@@ -196,6 +259,48 @@ function repairWalk(s, ground, P) {
   if (!Number.isFinite(s.airTime)) s.airTime = 0;
   if (!Number.isFinite(s.jumpBuffer)) s.jumpBuffer = 0;
   if (!Number.isFinite(s.stopRate)) s.stopRate = 0;
+  if (!Number.isFinite(s.lift)) s.lift = 0;
+  if (!Number.isFinite(s.liftV)) s.liftV = 0;
+  if (!Number.isFinite(s.swimTime)) s.swimTime = 1;
+}
+
+/** Cap the outward velocity in the last few metres before ground.margin (a soft stop at the cut edge). */
+function softEdge(s, ground, P) {
+  const size = num(ground.size);
+  if (!(size > 0) || !(num(ground.margin) > P.margin)) return;
+  const h = size / 2 - ground.margin;
+  const cap = (v, d) => clamp(v, -P.runSpeed * d, P.runSpeed * d);
+  if (s.x * s.vx > 0) s.vx = cap(s.vx, clamp((h - Math.abs(s.x)) / P.softEdge, 0, 1));
+  if (s.z * s.vz > 0) s.vz = cap(s.vz, clamp((h - Math.abs(s.z)) / P.softEdge, 0, 1));
+}
+
+/** Moves _move from (ox, oz) toward (nx, nz) around the props; the velocity loses its part into them. */
+const _move = { x: 0, z: 0 };
+function moveAround(s, ox, oz, nx, nz, dt, props, P) {
+  const dx = nx - ox, dz = nz - oz, dist = len2(dx, dz);
+  const n = Math.max(1, Math.ceil(dist / 0.4)); // short steps: nobody runs through a thin trunk
+  let x = ox, z = oz;
+  let budget = dist + P.pushOut * dt; // someone deep inside a rock slides out instead of jumping
+  for (let i = 0; i < n; i++) {
+    x += dx / n;
+    z += dz / n;
+    if (!props.resolve(x, z, _free)) continue;
+    let px = _free.x - x, pz = _free.z - z;
+    const d = len2(px, pz);
+    if (d < 1e-9) continue;
+    if (d > budget) { px *= budget / d; pz *= budget / d; }
+    budget = Math.max(0, budget - d);
+    x += px;
+    z += pz;
+    const into = (s.vx * px + s.vz * pz) / len2(px, pz);
+    if (into < 0) {
+      const l = len2(px, pz);
+      s.vx -= (into * px) / l;
+      s.vz -= (into * pz) / l;
+    }
+  }
+  _move.x = x;
+  _move.z = z;
 }
 
 /** Move (vx, vz) toward (tx, tz) by at most maxDelta. */
@@ -241,7 +346,8 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
   repairWalk(s, ground, P);
   s.landed = 0;
   s.splash = false;
-  clampInside(s, ground, P.margin);
+  const margin = marginOf(ground, P);
+  clampInside(s, ground, margin);
 
   // Intent: a world direction whose length is the analog magnitude.
   let f = num(input.forward), r = num(input.right);
@@ -271,12 +377,18 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
     rate = 0; // in the air without input: keep the momentum
   }
   approach(s, dirX * top * k, dirZ * top * k, rate * dt);
+  softEdge(s, ground, P);
 
-  // Move; at the map edge slide along it instead of stopping.
+  // Move around trunks and rocks; at the map edge slide along it instead of stopping.
   let nx = ox + s.vx * dt, nz = oz + s.vz * dt;
-  if (!insideMap(ground, nx, nz, P.margin) && insideMap(ground, ox, oz, P.margin)) {
-    if (insideMap(ground, nx, oz, P.margin)) { nz = oz; s.vz = 0; }
-    else if (insideMap(ground, ox, nz, P.margin)) { nx = ox; s.vx = 0; }
+  if (ground.props) {
+    moveAround(s, ox, oz, nx, nz, dt, ground.props, P);
+    nx = _move.x;
+    nz = _move.z;
+  }
+  if (!insideMap(ground, nx, nz, margin) && insideMap(ground, ox, oz, margin)) {
+    if (insideMap(ground, nx, oz, margin)) { nz = oz; s.vz = 0; }
+    else if (insideMap(ground, ox, nz, margin)) { nx = ox; s.vx = 0; }
     else { nx = ox; nz = oz; s.vx = 0; s.vz = 0; }
   }
   // Running into a steep face: the step itself never climbs faster than the cap (the probe above
@@ -299,22 +411,31 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
   const hdist = len2(nx - ox, nz - oz);
 
   // Vertical.
-  const w = waterOf(ground, nx, nz);
+  // The water level is stored per grid cell: on a steep stream it jumps from cell to cell, so the walker
+  // feels the eased mean around them, and wades through rapids instead of flipping in and out of swimming.
+  const level = readWater(s, ground, nx, nz, P.waterReach);
+  if (level === -Infinity || !Number.isFinite(s.surface) || level === s.surface) s.surface = level;
+  else s.surface += (level - s.surface) * (1 - Math.exp(-dt / P.waterEase));
+  const w = s.surface;
+  const rapid = s.waterDrop > P.rapids;
+  const steady = s.waterDrop < 0.05 || s.swimTime >= P.swimDwell;
+  s.swimTime = Math.min(1e3, s.swimTime + dt);
   s.ground = h;
-  s.water = w;
   const G = h + P.eye; // eye height when standing here
   const depth = w - h; // -Infinity on dry land
   const swimY = w + P.swimEye;
 
-  if (s.swimming && !(depth > P.swimExitDepth)) {
+  if (s.swimming && (!(depth > 0) || (steady && (rapid || !(depth > P.swimExitDepth))))) {
     // Out of the water: wade on (the step up to the standing eye height is eased below).
     s.swimming = false;
+    s.swimTime = 0;
     s.grounded = s.y <= G + 0.05;
     s.vy = 0;
     s.airTime = 0;
     s.jumped = false;
-  } else if (!s.swimming && s.grounded && depth > P.swimDepth) {
+  } else if (!s.swimming && s.grounded && depth > P.swimDepth && steady && !rapid) {
     s.swimming = true; // walked into deep water
+    s.swimTime = 0;
     s.grounded = false;
   }
 
@@ -357,12 +478,13 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
       s.airTime += dt;
       s.y += s.vy * dt - 0.5 * P.gravity * dt * dt;
       s.vy = Math.max(s.vy - P.gravity * dt, -P.terminal);
-      if (depth > P.swimDepth && s.y <= swimY) {
+      if (depth > P.swimDepth && !rapid && s.y <= swimY) {
         // Into deep water: float on the surface.
         s.splash = true;
         s.landed = -s.vy;
         s.y = Math.max(s.y, swimY - 0.04);
         s.swimming = true;
+        s.swimTime = 0;
         s.vy = 0;
         s.airTime = 0;
         s.jumped = false;
@@ -380,6 +502,15 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
 
   s.jumpBuffer = Math.max(0, s.jumpBuffer - dt);
   s.viewOffset = clamp(s.viewOffset * Math.exp(-dt / (s.viewOffset > 0 ? P.viewEaseDown : P.viewEase)), -P.maxViewLag, P.maxViewLag);
+  // Water higher than the eye (rapids): the eye rises above it, starting before the walker gets there.
+  const lift = Math.max(0, s.waterHigh + P.eyeAbove - (s.y + s.viewOffset));
+  if (lift === 0 && s.lift < 1e-4) s.lift = s.liftV = 0;
+  else {
+    // Critically damped spring (exact step): no jerk when the level ahead jumps by a cell.
+    const w0 = lift > s.lift ? 14 : 5, off = s.lift - lift, c = s.liftV + w0 * off, e = Math.exp(-w0 * dt);
+    s.lift = Math.max(0, lift + (off + c * dt) * e);
+    s.liftV = (s.liftV - c * w0 * dt) * e;
+  }
   s.speed = len2(s.vx, s.vz);
   return s;
 }
@@ -410,16 +541,27 @@ export function stepFly(s, input, dt, ground, P = FLY) {
   const speed = clamp(num(input.speed, P.speed), P.minSpeed, P.maxSpeed) * (input.boost ? P.boost : 1);
   const k = 1 - Math.exp(-dt / P.ease);
   s.vx += (dx * speed - s.vx) * k;
-  s.vy += (dy * speed - s.vy) * k;
   s.vz += (dz * speed - s.vz) * k;
+  // Low flight follows the ground: rising ground ahead lifts the flyer before it is reached, and the
+  // descent slows down onto the clearance.
+  let wish = dy * speed, vk = k;
+  const need = floorAt(ground, s.x, s.z) + P.clearance - s.y;
+  let lift = need / P.settle;
+  for (const t of LOOK_AHEAD) {
+    const up = (floorAt(ground, s.x + s.vx * t, s.z + s.vz * t) + P.clearance - s.y) / t;
+    if (up > 0 && up > lift) lift = up;
+  }
+  if (lift > wish) { wish = lift; vk = 1 - Math.exp(-dt / Math.min(P.ease, 0.07)); }
+  s.vy += (wish - s.vy) * vk;
   s.x += s.vx * dt;
   s.y += s.vy * dt;
   s.z += s.vz * dt;
 
-  // Soft limits: slide along the outer circle and the ceiling, never below the ground or water.
+  // Limits: slide along the outer circle and the ceiling, never into the ground or water.
   const size = num(ground.size);
-  if (size > 0) {
-    const R = size * P.radius, d = len2(s.x, s.z);
+  const R = flyRadius(ground, P);
+  if (R > 0) {
+    const d = len2(s.x, s.z);
     if (d > R) {
       const nx = s.x / d, nz = s.z / d;
       s.x = nx * R;
@@ -428,12 +570,18 @@ export function stepFly(s, input, dt, ground, P = FLY) {
       if (out > 0) { s.vx -= out * nx; s.vz -= out * nz; }
     }
   }
-  const ceiling = Math.max(size, P.ceiling);
+  const ceiling = num(ground.ceiling) || Math.max(size, P.ceiling);
   if (s.y > ceiling) { s.y = ceiling; if (s.vy > 0) s.vy = 0; }
-  const floor = floorAt(ground, s.x, s.z) + P.clearance;
+  // dt = 0 places a flyer: right onto the clearance.
+  const floor = floorAt(ground, s.x, s.z) + (dt > 0 ? P.hardClearance : P.clearance);
   if (s.y < floor) { s.y = floor; if (s.vy < 0) s.vy = 0; }
   s.speed = len2(s.vx, s.vz);
   return s;
+}
+
+/** Horizontal distance from the origin (m) that flyers and the orbit camera stay within; 0 = unlimited. */
+export function flyRadius(ground, P = FLY) {
+  return num(ground.flyRadius) || num(ground.size) * P.radius;
 }
 
 /** New base fly speed after a wheel event (deltaMode 0 = pixels, 1 = lines, 2 = pages). Up = faster. */
@@ -478,6 +626,28 @@ export function pickGround(ox, oy, oz, dx, dy, dz, ground, out = { x: 0, y: 0, z
   }
   out.x = ox + dx * P.fallback; out.z = oz + dz * P.fallback; out.y = floorAt(ground, out.x, out.z);
   out.hit = false; out.distance = len3(out.x - ox, out.y - oy, out.z - oz);
+  return out;
+}
+
+/**
+ * Point to orbit around for a camera at o looking along d: the ground under the view ray, at most `reach`
+ * metres away. A ray that meets no ground (the horizon, the sky) gives a point ON the ray, so aiming the
+ * camera at the result never turns the view.
+ */
+export function orbitPivot(ox, oy, oz, dx, dy, dz, ground, reach, out = { x: 0, y: 0, z: 0, hit: false, distance: 0 }) {
+  const len = len3(dx, dy, dz);
+  if (!(len > 1e-12)) { dx = 0; dy = 0; dz = -1; } else { dx /= len; dy /= len; dz /= len; }
+  pickGround(ox, oy, oz, dx, dy, dz, ground, out, { ...PICK, maxDistance: reach });
+  let t = out.distance;
+  if (out.hit && t >= 1.5) return out;
+  if (out.hit) t = 1.5; // right in front of the lens
+  else {
+    const above = Math.max(0, oy - floorAt(ground, ox, oz));
+    t = clamp(dy < -1e-3 ? above / -dy : 3 * above, 60, 600);
+    t = Math.min(t, reach);
+  }
+  out.x = ox + dx * t; out.y = oy + dy * t; out.z = oz + dz * t;
+  out.distance = t;
   return out;
 }
 

@@ -286,7 +286,7 @@ test('fly: keeps clear of ground and water; radius and ceiling limits', () => {
   const s = createFlyState(-20, 30, 0);
   for (let i = 0; i < 300; i++) {
     stepFly(s, { up: -1, forward: 0.3, yaw: EAST, speed: 40 }, DT, water);
-    assert.ok(s.y >= floorAt(water, s.x, s.z) + FLY.clearance - 1e-9, `clear at x = ${s.x}`);
+    assert.ok(s.y >= floorAt(water, s.x, s.z) + FLY.hardClearance - 1e-9, `clear at x = ${s.x}`);
   }
   near(s.y, 3 + 1.5, 1e-9, 'resting 1.5 m above the ground');
   const over = createFlyState(-30, 10, 0);
