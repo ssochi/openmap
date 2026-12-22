@@ -140,15 +140,27 @@ uniform float uRockSlope, uSnowLine;
 uniform vec2 uRockStyle;
 uniform sampler2D uRockFields; // RG: strata warp (16 bits), B: fine strata warp (terrainBake.js)
 varying vec3 vOmPos;
-varying vec3 vOmNormal;
 varying vec2 vOmUv;
+#ifndef OM_TERRAIN_NORMALMAP
+varying vec3 vOmNormal;
+#endif
 #ifdef OM_TERRAIN_NORMALMAP
-// Hook for the terrain LOD: shading normals from a texture instead of the (coarse) vertex normals.
-uniform sampler2D uTerrainNormalMap;  // RG = normal.xz * 0.5 + 0.5 at map-local xz
+// Terrain LOD (TerrainChunks.js): shading normals from a texture, as detailed on far coarse pieces as near.
+uniform sampler2D uTerrainNormalMap;  // RG16F normal.xz at map-local xz
 uniform vec4 uTerrainNormalParams;    // x: uv per metre, y: uv offset (as uGroundFieldsParams)
-vec3 omTerrainNormal(vec2 xz) {
-  vec2 n = texture(uTerrainNormalMap, xz * uTerrainNormalParams.x + uTerrainNormalParams.y).rg * 2.0 - 1.0;
-  return normalize(vec3(n.x, sqrt(max(0.0, 1.0 - dot(n, n))), n.y));
+varying float vOmCoarse;              // 0: drawn at full resolution, 1: coarser
+vec3 omTerrainNormal(vec3 p) {
+  vec2 xz = texture(uTerrainNormalMap, p.xz * uTerrainNormalParams.x + uTerrainNormalParams.y).rg;
+  vec3 n = normalize(vec3(xz.x, sqrt(max(0.0, 1.0 - dot(xz, xz))), xz.y));
+  vec3 g = cross(dFdy(p), dFdx(p)); // outside the branch: derivatives are undefined inside
+  if (vOmCoarse > 0.0) {
+    // A coarse cliff is wider than the real one, so part of its face lies over texels of the flat ground
+    // next to it (grass on the cliff): where the surface is much steeper than the texture says, use its own.
+    g = normalize(g.y < 0.0 ? -g : g);
+    float side = smoothstep(0.8, 0.4, (cameraPosition.y - p.y) / distance(cameraPosition, p)); // from above xz is exact
+    n = normalize(mix(n, g, vOmCoarse * side * smoothstep(0.06, 0.2, n.y - g.y)));
+  }
+  return n;
 }
 vec3 omTerrainN; // written by the colour block, read after normal_fragment_maps
 #endif
@@ -180,7 +192,7 @@ const TERRAIN_COLOR = /* glsl */ `
   vec4 splat = texture2D(uSplat, vOmUv);
   vec3 wp = vOmPos;
 #ifdef OM_TERRAIN_NORMALMAP
-  omTerrainN = omTerrainNormal(wp.xz);
+  omTerrainN = omTerrainNormal(wp);
   vec3 wn = omTerrainN;
 #else
   vec3 wn = normalize(vOmNormal);
@@ -276,7 +288,7 @@ const TERRAIN_COLOR = /* glsl */ `
 }
 `;
 
-// Lighting normal from the terrain normal map (hook for the terrain LOD; the mesh is translated, never rotated).
+// Lighting normal from the terrain normal map (terrain LOD; the mesh is never rotated).
 const TERRAIN_NORMAL = /* glsl */ `
 #include <normal_fragment_maps>
 #ifdef OM_TERRAIN_NORMALMAP
@@ -328,22 +340,34 @@ export function ensureRockFields(uniforms, terrain = null) {
   return uniforms.uRockFields.value;
 }
 
+// Vertex stage: a mesh from Terrain.toGeometry(), or the pieces of a TerrainLod.
+const VERTEX_MESH = [
+  ['#include <common>', '#include <common>\nvarying vec3 vOmPos;\nvarying vec3 vOmNormal;\nvarying vec2 vOmUv;'],
+  ['#include <begin_vertex>', '#include <begin_vertex>\nvOmPos = position;\nvOmNormal = normal;\nvOmUv = uv;'],
+];
+const vertexLod = (lod) => [
+  ['#include <common>', `#include <common>\nvarying vec3 vOmPos;\nvarying vec2 vOmUv;\nvarying float vOmCoarse;\n${lod.vertexGLSL}`],
+  ['#include <beginnormal_vertex>', 'vec3 objectNormal = vec3(0.0, 1.0, 0.0); // the fragment stage reads the normal texture'],
+  ['#include <begin_vertex>', `vec2 omTexel;
+vec3 transformed = omTerrainVertex(position, omTexel, vOmCoarse);
+vOmPos = vOmLocal = transformed;
+vOmUv = (omTexel + 0.5) / (uLodGrid.z + 1.0); // texel centres of the data textures`],
+];
+
 /**
  * Lit material for the terrain mesh. `uniforms` come from createGroundUniforms() with uTerrainSize /
- * uTerrainRes set (or pass { terrain }). The program follows the shader tier of render/tier.js at compile time.
+ * uTerrainRes set (or pass { terrain }). `lod`: the TerrainLod whose pieces it draws (without it: the mesh of
+ * Terrain.toGeometry()). The program follows the shader tier of render/tier.js at compile time.
  */
-export function createTerrainMaterial(uniforms, { terrain = null } = {}) {
+export function createTerrainMaterial(uniforms, { terrain = null, lod = null } = {}) {
   ensureGroundFields(uniforms, terrain);
   ensureRockFields(uniforms, terrain);
   const mat = new MeshToonMaterial({ color: 0xffffff });
   applyLighting(mat, {
     key: 'om-terrain',
-    uniforms,
+    uniforms: lod ? { ...uniforms, ...lod.uniforms } : uniforms,
     lit: { bands: 2, softness: 0.2, mid: 0.66, noise: 0.05, rim: 0.15, detail: 'none', shadowTint: 0.4 },
-    vertex: [
-      ['#include <common>', '#include <common>\nvarying vec3 vOmPos;\nvarying vec3 vOmNormal;\nvarying vec2 vOmUv;'],
-      ['#include <begin_vertex>', '#include <begin_vertex>\nvOmPos = position;\nvOmNormal = normal;\nvOmUv = uv;'],
-    ],
+    vertex: lod ? vertexLod(lod) : VERTEX_MESH,
     fragment: [
       ['#include <common>', `#include <common>\n${TERRAIN_PARS}`],
       ['#include <color_fragment>', TERRAIN_COLOR],
@@ -353,13 +377,13 @@ export function createTerrainMaterial(uniforms, { terrain = null } = {}) {
   const lit = mat.onBeforeCompile;
   mat.onBeforeCompile = (shader, renderer) => {
     lit(shader, renderer);
-    const defs = defineLines({ ...shaderDefines(), ...groundDefines(uniforms) });
+    const defs = defineLines({ ...shaderDefines(), ...groundDefines(uniforms), ...(lod ? { OM_TERRAIN_NORMALMAP: '' } : {}) });
     // Mobile: a clean terminator (the light wobble is a 3D value noise per fragment).
     const fs = shader.fragmentShader.replace(/float wobble = [^;]*;/, (s) => `\n#ifdef OM_MOBILE\nfloat wobble = 0.0;\n#else\n${s}\n#endif\n`);
     shader.vertexShader = defs + shader.vertexShader;
     shader.fragmentShader = defs + fs;
   };
-  mat.customProgramCacheKey = () => `om-terrain|${shaderKey()}|${groundHashMode(uniforms.uTerrainSize.value)}`;
+  mat.customProgramCacheKey = () => `om-terrain|${shaderKey()}|${groundHashMode(uniforms.uTerrainSize.value)}${lod ? '|lod' : ''}`;
   return mat;
 }
 
