@@ -145,7 +145,8 @@ function legs(s, m, B, level) {
   const { hip, knee, ankle, k, g } = m, L = s.legs, sides = [L.stripe || m.fine ? 10 : 9, 7, 5][level], w = k ** 0.6 * (L.wide ?? 1) * g ** 0.6, crotch = hip.y - 0.045 * k, what = L.surface ?? CLOTH;
   const end = m.chin * (L.end ?? 0.098), bare = end > ankle + 0.06, calf = lerp(knee, end, 0.5), q = L.cuff ?? 1;
   const pel = [[0, hip.y + 0.03 * k, 0, 0.11 * w, 0.08 * w], [0, crotch, 0, 0.12 * w, 0.088 * w], [0, crotch - 0.03, 0, 0.07 * w, 0.06 * w]];
-  if (!level && !bare && !m.long) B(made(what, tube(pel.map(([x, y, z, a, b]) => [x, y, z, Math.min(a, 0.13 * k * g), b]), shade(L.color, 0.45), { sides: 6, caps: [false, true] })), null);
+  const coat = shade(s.top?.color ?? L.color, 0.12); // who sits pushes hips and thighs out through the back of the shirt: there they are cloth of the shirt
+  if (!level && !bare && !m.long) B(made(what, tube(pel.map(([x, y, z, a, b]) => [x, y, z, Math.min(a, 0.13 * k * g), b]), coat, { sides: 6, caps: [false, true] })), null);
   const soft = 0.05 * k;
   for (const [side, x] of [['L', 1], ['R', -1]]) {
     const bone = (p) => (p.y < knee + soft ? [`knee${side}`, smoothstep(knee + soft, knee - soft, p.y)] : [`leg${side}`, smoothstep(hip.y + 0.05 * k, hip.y - 0.02 * k, p.y)]);
@@ -162,6 +163,7 @@ function legs(s, m, B, level) {
       return 0.0052 * Math.cos((e - 0.018) * 90) * Math.exp(-(((e - 0.015) / 0.05) ** 2)) * (0.7 - 0.3 * Math.cos(a)) + (bare ? 0 : 0.0045 * Math.cos(g * 135) * Math.exp(-((g / 0.035) ** 2)) * (0.85 + 0.35 * Math.cos(a + x * 0.8)));
     }, around = (p) => Math.atan2(p.x - X(p.y), p.z);
     const leg = tube(use, ({ p, s: si, f, i }) => {
+      if (!bare && !m.long && p.z < 0 && p.y > crotch - 0.004) return coat;
       const top = L.dust && p.y < end + 0.05 ? L.dust : L.color, d = level ? 0 : crease(p, around(p));
       return wash(top, 0.3 * smoothstep(0.1, 1, si * x) - 0.42 * smoothstep(0.1, -0.9, si * x) - 0.22 * smoothstep(knee, end, p.y) + clamp(d * 62, -0.4, 0.3) - 0.4 * smoothstep(crotch - 0.03, crotch + 0.02, p.y) * (p.y > crotch - 0.03 ? 1 : 0));
     }, { sides, p: 2.15, turn: level === 1 ? 0 : 0.5, caps: [bare || level === 2, true], shape: level ? null : (p, f) => { const d = crease(p, f.a) * (f.i ? 1 : 0); p.x += f.s * d; p.z += f.c * d; } });

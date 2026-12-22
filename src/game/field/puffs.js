@@ -80,7 +80,7 @@ void main() {
   /** Behind a wheel: k = how much of it. */
   tyre(x, y, z, vx, vz, k, kind) {
     const { r } = this, color = kind === 'grass' ? GRASS : kind === 'stone' ? STONE : EARTH;
-    this.one(x + r.range(-0.12, 0.12), y + (kind === 'grass' ? 0.3 : 0.08), z + r.range(-0.12, 0.12), vx + r.range(-0.5, 0.5), r.range(0.5, 1) * k, vz + r.range(-0.5, 0.5), 0.5, r.range(0.34, 0.56) * k, r.range(0.5, 0.8), color, 0.62, 1);
+    this.one(x + r.range(-0.12, 0.12), y + (kind === 'grass' ? 0.3 : 0.08), z + r.range(-0.12, 0.12), vx + r.range(-0.5, 0.5), r.range(0.5, 1) * k, vz + r.range(-0.5, 0.5), 0.5, r.range(0.34, 0.56) * k, r.range(0.5, 0.8), color, kind === 'stone' ? 0.26 : 0.6, 1);
   }
 
   /** Out of an exhaust. */
@@ -103,12 +103,12 @@ void main() {
     }
   }
 
-  /** Somebody appears or vanishes. */
-  pop(x, y, z, size = 0.5) {
+  /** Somebody appears or vanishes; soft 1: a haze. */
+  pop(x, y, z, size = 0.5, soft = 0) {
     const { r } = this;
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * 6.283 + r();
-      this.one(x + Math.sin(a) * size * 0.4, y + size * r.range(0.2, 1), z + Math.cos(a) * size * 0.4, Math.sin(a) * 1.1, r.range(0.2, 0.9), Math.cos(a) * 1.1, 0.4, size * r.range(0.4, 0.7), r.range(0.35, 0.55), STONE, 0.65);
+      this.one(x + Math.sin(a) * size * 0.4, y + size * r.range(0.2, 1), z + Math.cos(a) * size * 0.4, Math.sin(a) * 1.1, r.range(0.2, 0.9), Math.cos(a) * 1.1, 0.4, size * r.range(0.4, 0.7), r.range(0.35, 0.55), STONE, 0.65, soft);
     }
   }
 

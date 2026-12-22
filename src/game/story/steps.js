@@ -206,8 +206,10 @@ export const PLAY = {
     // On the way to the parcel Lao Ni has something: whoever hurries past his shop is called back.
     if (!s.flags.bike) {
       const ni = s.folk.get('laoni').actor, left = () => s.step !== 'parcel' || !!s.flags.bike;
+      let been = false; // in the town; who leaves it on another side has missed him as well
+      const out = () => { const here = inTown(player.x, player.z); been ||= here && player.z > 0; return been && !here; };
       s.role('laoni', () => wheels(s, 'bike', false));
-      s.until(() => left() || s.flags.licence || s.near(ni, 9) || (inTown(player.x, player.z) && player.x < ni.x + 6)).then(() => { if (!left() && !s.flags.licence) return s.scene(() => wheels(s, 'bike', true)); return undefined; }).then(() => s.role('laoni', null)).catch((e) => s.trouble(e));
+      s.until(() => left() || s.flags.licence || s.near(ni, 9) || out() || (inTown(player.x, player.z) && player.x < ni.x + 6)).then(() => { if (!left() && !s.flags.licence) return s.scene(() => wheels(s, 'bike', true)); return undefined; }).then(() => s.role('laoni', null)).catch((e) => s.trouble(e));
     }
     if (!inTown(player.x, player.z)) { await s.until(() => s.flags.licence || inTown(player.x, player.z)); s.note('town'); game.setHour(Math.max(game.hour, 11.5), 16); }
     await s.until(() => s.flags.licence);

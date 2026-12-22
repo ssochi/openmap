@@ -15,6 +15,7 @@ import { CameraRig } from './field/camera.js';
 import { Companion } from './field/companion.js';
 import { Wild } from './field/wild.js';
 import { Ride } from './field/ride.js';
+import { Beam } from './field/beam.js';
 import { Wind } from './field/wind.js';
 import { BattleStage } from './battle/stage.js';
 import { Story } from './story/story.js';
@@ -125,6 +126,7 @@ async function boot() {
   game.companion = new Companion(game);
   game.wild = new Wild(game);
   game.wind = new Wind(engine.scene);
+  game.beam = new Beam(engine.scene);
   game.ride = new Ride(game);
   game.stage = new BattleStage(game);
   game.story = new Story(game);

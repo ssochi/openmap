@@ -61,8 +61,8 @@ void main() {
       this.next[slot] = petal ? (i + 1) % PETALS : PETALS + ((i + 1 - PETALS) % (COUNT - PETALS));
       const o = list[i], far = r.range(0.35, 0.8) * speed + 3, side = r.range(1.4, 3.6) * (r.chance(0.5) ? 1 : -1);
       o.x = x + s * far + c * side; o.z = z + c * far - s * side; o.y = y + r.range(0.5, petal ? 2.6 : 3.4);
-      o.t = 0; o.life = petal ? 1.5 : 0.55; o.long = petal ? 0.045 : r.range(1.1, 2.4); o.wide = petal ? 0.036 : 0.02;
-      o.spin = r.range(3, 8); o.phase = r.range(0, 6); o.a = petal ? 0.95 : 0.34 + 0.4 * k; o.s = s; o.c = c;
+      o.t = 0; o.life = petal ? 1.5 : 0.55; o.long = petal ? 0.045 : r.range(1.1, 2.4); o.wide = petal ? 0.036 : 0.026;
+      o.spin = r.range(3, 8); o.phase = r.range(0, 6); o.a = petal ? 0.95 : 0.5 + 0.4 * k; o.s = s; o.c = c;
       const q = petal ? r.pick(TINTS) : AIR;
       for (let n = 0; n < 4; n++) q.toArray(tint, (i * 4 + n) * 4);
     }

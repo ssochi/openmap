@@ -13,6 +13,7 @@ import { onBone, makeRig, hull } from '../../assets/animals-kit.js';
 import { writeTransform } from '../../world/wildlifePoses.js';
 import { BODY, defineActor } from '../actors.js';
 import { TAU, ball, brick, clamp, flow, hoop, lerp, made, mix, pad, roundBox, shade, skin, smoothstep, strand, tube, vert, wash } from './people/kit.js';
+import { leanOut } from './yao/ride.js';
 
 const { sin, cos, abs, max, min, PI } = Math;
 
@@ -487,12 +488,13 @@ for (const k of ['bike', 'moto']) VEHICLES[k].guests = Object.fromEntries(Object
 export function seatGuest(vehicle, guest) {
   const V = VEHICLES[vehicle.kind], g = V.guests[guest.kind];
   if (!g) return false;
-  const [x, y, z] = V.guest, [dx, dy, dz] = g.at ?? [0, 0, 0], p = world(vehicle, x + dx, y + dy - (vehicle.susp ?? 0) * (vehicle.kind === 'moto' ? 1 : 0), z + dz);
+  const out = vehicle.kind === 'bike' ? leanOut(guest, guest.along?.v ?? 0) : 0;
+  const [x, y, z] = V.guest, [dx, dy, dz] = g.at ?? [0, 0, 0], p = world(vehicle, x + dx + out * 0.11, y + dy + abs(out) * 0.05 - (vehicle.susp ?? 0) * (vehicle.kind === 'moto' ? 1 : 0), z + dz);
   guest.x = p.x; guest.y = p.y; guest.z = p.z;
   guest.yaw = guest.heading = vehicle.yaw + (g.turn ?? 0);
   guest.scale = g.scale ?? 1;
   const r = (guest.ride ??= {});
-  r.way = (vehicle.roll ?? 0) * V.wheel; r.roll = rollOf(vehicle); r.pitch = vehicle.pitch ?? 0; r.bump = vehicle.bump ?? 0;
+  r.way = (vehicle.roll ?? 0) * V.wheel; r.roll = rollOf(vehicle); r.pitch = vehicle.pitch ?? 0; r.bump = vehicle.bump ?? 0; r.out = out;
   return true;
 }
 

@@ -17,7 +17,7 @@ import { clamp, damp, turnTo, wrap } from './steer.js';
  */
 export const RIDE = Object.freeze({
   bike: { top: 8.2, fast: 10.5, off: 0.88, town: 1, accel: 6.5, roll: 1.5, drag: 0.2, brake: 11, grip: 9.5, turn: 3.4, ease: 0.09, climb: 0.7, hop: 3.5, lean: 0.44, body: [[0, 0.6], [0, -0.5], [0, 0.05]] },
-  moto: { top: 13, fast: 17, off: 0.765, town: 0.8, accel: 8, roll: 1.8, drag: 0.14, brake: 12, grip: 11.5, turn: 2.5, ease: 0.15, climb: 0.45, hop: 2.4, lean: 0.13, body: [[0, 0.7], [0, -0.6], [0, 0.05], [-0.82, -0.1]] },
+  moto: { top: 13, fast: 17, off: 0.765, town: 0.8, accel: 8, roll: 1.8, drag: 0.14, brake: 12, grip: 11.5, turn: 2.5, ease: 0.15, climb: 0.45, hop: 2.4, lean: 0.13, body: [[0, 0.7], [0, -0.6], [0, 0.05], [-0.82, -0.1], [-0.46, 0.42]] }, // the last one: no post gets in between wheel and tub
 });
 /** Deepest water one rides through (m); steepest ground (tangent). */
 export const DEEP = 0.45;
@@ -27,6 +27,7 @@ const OPEN = 0.5, SHUT = 0.42; // s: from the slip to the saddle, and back
 const STEP = 0.2; // m between two looks at what is solid
 const FALL = 20; // m/s^2
 const SAME = 4; // s before the same words again
+const HAUL = 0.36; // s he takes to lift it round a post
 const KINDS = ['bike', 'moto'];
 const { sin, cos, abs, min, max, sqrt, hypot, atan2, PI } = Math;
 const _p = { x: 0, z: 0 }, _q = { x: 0, z: 0 };
@@ -46,6 +47,7 @@ export class Ride {
     this.air = false;
     this.time = 9; // s since it got on
     this.stuck = this.steep = 0; // s
+    this.pull = null; // he lifts it round something: { from, to: [x, z, yaw], t }
     this.bumpIn = this.tick = this.dust = this.puff = this.feelIn = 0;
     this.hold = { bias: 0, cap: Infinity }; // what the feelers found
     this.running = false;
@@ -125,6 +127,7 @@ export class Ride {
     this.y = game.ground.heightAt(this.x, this.z);
     this.vy = this.rate = this.lean = this.pitch = this.steer = this.susp = this.suspV = this.bump = 0;
     this.stuck = this.steep = this.time = this.feelIn = 0;
+    this.pull = null;
     this.air = this.round = false;
     this.atX = this.x; this.atZ = this.z;
     this.hold.bias = 0; this.hold.cap = Infinity;
@@ -265,6 +268,7 @@ export class Ride {
   /** Its button, and the air around him. */
   show(dt, field) {
     const { game } = this, { choice } = this, now = this.kind ?? choice, other = now === 'bike' ? 'moto' : 'bike';
+    game.beam?.update(this.kind ? (game.actors.dark ?? 0) * clamp(this.time / OPEN - 0.6, 0, 1) * (this.kind === 'moto' ? 1 : 0.6) : 0, game.ground, this.x + sin(this.yaw) * this.speed * dt, this.z + cos(this.yaw) * this.speed * dt, this.yaw + this.steer * 0.25, this.kind === 'moto' ? 4.4 : 3);
     game.input.setRide?.(now, now && this.owned(other) ? other : null, !!this.kind);
     if (game.wind && game.camera) game.wind.update(dt, game.camera, this.kind && field && !this.calm ? clamp((this.speed - 7.5) / 7, 0, 1) : 0, this.x, this.y, this.z, this.yaw, this.speed);
   }
@@ -273,7 +277,8 @@ export class Ride {
     const { game, spec, kind, hold } = this, { input, player: p, ground, rig } = game, own = p.control !== false && input.enabled !== false;
     this.time += dt;
     const mx = own ? input.move.x : 0, my = own ? input.move.y : 0, mag = min(1, hypot(mx, my)), v0 = this.speed;
-    const want = mag > 0.05 ? rig.yaw + atan2(-mx, my) : this.yaw;
+    const want = mag > 0.05 ? this.ahead(rig) + atan2(-mx, my) : this.yaw;
+    if (this.pull) { this.haul(dt); return; }
     if ((this.feelIn -= dt) <= 0) { this.feelIn = 0.08; if (v0 > 2.5 && mag > 0.05) this.feel(want, spec); else { hold.bias = 0; hold.cap = Infinity; } }
     const off = wrap(want + hold.bias - this.yaw), side = abs(off);
     const kindOf = ground.surfaceAt(this.x, this.z), depth = ground.depthAt(this.x, this.z), town = inTown(this.x, this.z);
@@ -284,7 +289,7 @@ export class Ride {
     let goal = mag < 0.05 || back ? 0 : min(hold.cap, most * mag * clamp(0.22 + 0.78 * cos(side * 0.8), 0.18, 1));
     if (this.round = side > (this.round ? 0.9 : 2) && v0 < 4) goal = min(goal, 2.2); // on the spot, nearly
     // The bars.
-    const quick = min(spec.turn, spec.grip / max(v0, 0.1)), rate = back || mag < 0.05 ? 0 : clamp(off * 4.5, -quick, quick);
+    const quick = min(spec.turn, spec.grip / max(v0, 0.1)), rate = back || mag < 0.05 ? 0 : clamp(off * (4.6 - 2 * min(1, v0 / 9)), -quick, quick);
     this.rate += (rate - this.rate) * damp(dt, spec.ease);
     this.yaw = wrap(this.yaw + this.rate * dt);
     // Legs, throttle, brakes.
@@ -299,11 +304,69 @@ export class Ride {
     this.speed = v;
     this.travel(dt, v, mag);
     if (!this.kind) return;
+    // Hardly from the spot although he wants to: every half second he looks for a way round.
+    this.wedged = mag > 0.3 && this.went < dt * 0.9 && !this.air && this.time > OPEN ? (this.wedged ?? 0) + dt : max(0, (this.wedged ?? 0) - dt * 3);
+    if (this.wedged > 0.4) { this.wedged = 0; if (this.lift(want, spec)) return; }
     this.height(dt, own && input.pressed?.('jump'));
     this.lookOut(dt, mag, grade);
     if (!this.kind) return;
     this.body(dt, back ? 1 : v > v0 + 0.01 ? -0.6 : 0);
     this.trace(dt, goal, grade, depth, kindOf, mag);
+  }
+
+  /**
+   * What "forward" means. The stick counts from the lens, as on foot; but the lens comes round slowly, and whoever lets go
+   * of A and holds W would swing back to where it still looks. So straight on is where the nose points by then, unless a
+   * hand has just turned the view or the stick asks for something else.
+   */
+  ahead(rig) {
+    const { move, looking } = this.game.input, off = wrap(this.yaw - rig.yaw), tilt = abs(atan2(-move.x, move.y));
+    if (!(rig.hold > 1) || looking || this.speed < 2) return rig.yaw;
+    return rig.yaw + off * 0.85 * clamp((0.5 - tilt) / 0.35, 0, 1) * clamp((1.25 - abs(off)) / 0.35, 0, 1);
+  }
+
+  /** Does the whole body fit here, on ground as high as this? */
+  fits(spec, x, z, yaw) {
+    const { ground } = this.game, s = sin(yaw), c = cos(yaw);
+    if (this.refused(x, z) || abs(ground.heightAt(x, z) - this.y) > 0.6) return false;
+    for (const [u, v] of spec.body) { const a = x + c * u + s * v, b = z - s * u + c * v; if (this.free(a, b) && hypot(_p.x - a, _p.z - b) > 0.03) return false; }
+    return true;
+  }
+
+  /** Wedged at a post or in a corner though the way he wants to go is open: he lifts it round. False if there is no place. */
+  lift(want, spec) {
+    let best = null, least = Infinity;
+    for (const d of [0.25, 0.5, 0.8, 1.15, 1.6]) for (let i = 0; i < 12; i++) {
+      const a = want + (i / 12) * PI * 2, x = this.x + sin(a) * d, z = this.z + cos(a) * d, back = 1 - cos(a - want);
+      for (const t of [0, 0.4, -0.4]) {
+        const yaw = want + t, cost = d + back * 0.25 + abs(t) * 0.5 + abs(wrap(yaw - this.yaw)) * 0.1;
+        if (cost >= least || !this.fits(spec, x, z, yaw)) continue;
+        let far = 0; // and from there it goes on
+        while (far < 4 && this.fits(spec, x + sin(yaw) * (far + 1) * 0.35, z + cos(yaw) * (far + 1) * 0.35, yaw)) far++;
+        if (far < 4) continue;
+        least = cost; best = [x, z, this.yaw + wrap(yaw - this.yaw)];
+      }
+    }
+    if (!best) return false;
+    this.pull = { from: [this.x, this.z, this.yaw], to: best, t: 0 };
+    this.speed = this.rate = 0;
+    this.suspV += 0.4;
+    return true;
+  }
+  haul(dt) {
+    const { pull: h, game } = this, t = h.t = min(1, h.t + dt / HAUL), k = ease(t), [x, z, yaw] = h.from;
+    this.x = x + (h.to[0] - x) * k; this.z = z + (h.to[1] - z) * k; this.yaw = yaw + (h.to[2] - yaw) * k;
+    this.went = 0;
+    this.y = game.ground.heightAt(this.x, this.z) + sin(PI * t) * 0.16;
+    this.pitch += (0 - this.pitch) * damp(dt, 0.1);
+    this.body(dt, 0);
+    if (t < 1) return;
+    this.pull = null;
+    this.yaw = wrap(this.yaw);
+    this.stuck = this.wedged = 0; this.atX = this.x; this.atZ = this.z;
+    this.speed = 1.2;
+    this.suspV += 0.6;
+    game.audio?.sfx?.('land', { x: this.x, y: this.y, z: this.z, gain: 0.5, pitch: 1.1 });
   }
 
   /** Along its nose in short steps, out of everything solid. */
@@ -387,7 +450,7 @@ export class Ride {
     if (no) { this.dismount(no); return; }
     this.steep = this.steep > 0 && mag > 0.1 && grade > STEEP * 0.75 ? this.steep : max(0, this.steep - dt * 0.5);
     if (this.steep > 0.25 || (!this.air && abs(grade) > STEEP * 1.3)) this.dismount('steep');
-    else if (this.stuck > 2.2) this.dismount('narrow');
+    else if (this.stuck > 3) this.dismount('narrow');
   }
 
   /** What one sees of it: springs, lean, bars. */
@@ -400,7 +463,7 @@ export class Ride {
     const bend = atan2(v * this.rate, 9.8), wobble = sin(this.time * 17) * this.bump * (this.kind === 'bike' ? 0.16 : 0.05);
     const slow = this.kind === 'bike' ? clamp(1 - v / 2.5, 0, 1) * clamp(v / 0.5, 0, 1) * sin(this.time * 4.6) * 0.05 : 0; // hardly moving one wobbles
     this.lean += (clamp(bend * (this.kind === 'bike' ? 0.95 : 0.22), -spec.lean, spec.lean) + wobble + slow - this.lean) * damp(dt, 0.09);
-    const bars = clamp(atan2(this.rate * VEHICLES[this.kind].length * 0.62, max(v, 1.2)) * 2.1, -1, 1);
+    const bars = clamp(atan2(this.rate * VEHICLES[this.kind].length * 0.62, max(v, 1.6)) * 1.8, -0.8, 0.8);
     this.steer += (bars + wobble * 2.5 - this.steer) * damp(dt, 0.06);
     this.brake = (this.brake ?? 0) + (brake * 0.045 - (this.brake ?? 0)) * damp(dt, 0.1); // it nods when it brakes
   }
@@ -473,13 +536,13 @@ export class Ride {
       slip.visible = t < 1;
       slip.x = this.x + s * out + c * 0.28 * (1 - t); slip.z = this.z + c * out - s * 0.28 * (1 - t); slip.y = this.y + 1 + 0.75 * sin(PI * t * 0.8) - 0.75 * t;
       slip.yaw = slip.heading = this.yaw + t * 9; slip.pitch = sin(t * 12) * 0.8; slip.lean = cos(t * 10) * 0.6; slip.fade = 0.6 + 0.8 * t;
-      if (t >= 1) game.puffs?.pop(this.x, this.y + 0.1, this.z, this.kind === 'moto' ? 0.8 : 0.6);
+      if (t >= 1) game.puffs?.pop(this.x, this.y + 0.1, this.z, this.kind === 'moto' ? 0.9 : 0.7, 0.8);
     }
     if (!away) return;
     const t = away.t += dt / SHUT, { actor: a } = away;
     if (t < 0.5) a.fold = 1 - ease(t / 0.5); else if (a.visible) {
       a.visible = false;
-      game.puffs?.pop(a.x, a.y + 0.15, a.z, 0.5);
+      game.puffs?.pop(a.x, a.y + 0.15, a.z, 0.6, 0.8);
       away.x = a.x; away.y = a.y + 0.5; away.z = a.z;
     }
     if (t >= 0.5 && !this.kind) { // and back up his sleeve

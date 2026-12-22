@@ -121,7 +121,7 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
   const motor = () => {
     const out = synth.gain(0), pan = ctx.createStereoPanner?.() ?? synth.gain(1), soft = synth.filter('lowpass', 900, 0.5, out);
     out.connect(pan); pan.connect(buses.sfx);
-    const body = [[92, 5, 1], [205, 6, 0.75], [520, 5, 0.4]].map(([f, q, v]) => synth.filter('bandpass', f, q, synth.gain(v, soft)));
+    const body = [[88, 3, 0.62], [205, 4, 1], [520, 3.2, 0.85], [1150, 2.5, 0.35]].map(([f, q, v]) => synth.filter('bandpass', f, q, synth.gain(v, soft)));
     const loop = (type, f, v) => { const o = ctx.createOscillator(), g = synth.gain(v); o.type = type; o.frequency.value = f; o.connect(g); for (const b of body) g.connect(b); o.start(); return o; };
     const beat = loop('sawtooth', 12, 1), half = loop('sawtooth', 6, 0.7), breath = synth.gain(0, soft), air = ctx.createBufferSource();
     air.buffer = synth.pink; air.loop = true; air.connect(breath); air.start();
@@ -130,13 +130,13 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
   const stepMotor = () => {
     const { k, rev, load } = ride, h = heard(ride.at, 9), t = ctx.currentTime;
     if (!ride.nodes) { if (!(k > 0)) return; ride.nodes = motor(); }
-    const n = ride.nodes, f = 10.5 + 30 * rev + 3 * load;
+    const n = ride.nodes, f = 9.5 + 15 * rev + 2.5 * load;
     ride.k += (ride.to - k) * 0.12;
-    n.out.gain.setTargetAtTime((0.5 + 0.22 * rev + 0.4 * load) * k * h.gain * 0.62, t, 0.05);
+    n.out.gain.setTargetAtTime((0.62 + 0.3 * rev + 0.32 * load) * k * h.gain * 0.64, t, 0.05);
     n.beat.frequency.setTargetAtTime(f, t, 0.09); n.half.frequency.setTargetAtTime(f / 2, t, 0.09);
-    n.body[1].frequency.setTargetAtTime(190 + 120 * rev, t, 0.1); n.body[2].frequency.setTargetAtTime(480 + 420 * rev, t, 0.1);
-    n.soft.frequency.setTargetAtTime(700 + 900 * load + 500 * rev, t, 0.1);
-    n.breath.gain.setTargetAtTime(0.05 + 0.16 * load + 0.1 * rev, t, 0.1);
+    n.body[1].frequency.setTargetAtTime(190 + 90 * rev, t, 0.1); n.body[2].frequency.setTargetAtTime(480 + 420 * rev, t, 0.1);
+    n.soft.frequency.setTargetAtTime(950 + 900 * load + 700 * rev, t, 0.1);
+    n.breath.gain.setTargetAtTime(0.03 + 0.1 * load + 0.06 * rev, t, 0.1);
     n.pan.pan?.setTargetAtTime(h.pan, t, 0.1);
   };
 

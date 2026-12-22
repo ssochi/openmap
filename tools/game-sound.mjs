@@ -5,6 +5,7 @@
 //   node tools/game-sound.mjs [music sfx pitch live] [--only town,battle] [--out out/sound] [--seconds 60] [--pass 0]
 //     music  whole pieces: loudness, peak, octaves; <name>.png and <name>.wav in --out
 //     sfx    every effect: peak and loudness of its loudest 100 ms, all of them on one sheet
+//     ride   the motorcycle standing, pulling away, flat out and rolling out, with the music of the town and without
 //     live   the real createAudio() on a fake clock: starts, cross-fades, effects, radio, hum
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -149,6 +150,29 @@ try {
     for (const k of ['town', 'battle', 'hit', 'again', 'radio', 'hum', 'all']) console.log(`live ${k.padEnd(7)} rms ${r[k].rms.toFixed(1)}  loudest ${r[k].loud.toFixed(1)}  peak ${r[k].peak.toFixed(1)}  step ${r[k].jump.toFixed(2)}`);
     console.log(`update ${r.cost.toFixed(2)} ms on average, ${r.worst.toFixed(1)} ms at worst`);
     if (r.all.peak > -0.5) fail('clips');
+  }
+
+  if (what.includes('ride')) {
+    const r = await page.evaluate(async () => {
+      const { A, stats, picture, wav, rate } = window.T, out = {};
+      for (const music of [false, true]) {
+        const long = 15, ctx = new OfflineAudioContext(2, rate * long, rate), camera = { matrixWorld: { elements: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1.7, 4, 1] } };
+        Object.defineProperty(ctx, 'state', { value: 'running' });
+        const audio = A.createAudio({ createContext: () => ctx, doc: null, win: null }), rev = (t) => (t < 3 ? 0 : t < 6 ? (t - 3) / 3 : t < 9 ? 1 : Math.max(0, 1 - (t - 9) / 3)), at = { x: 0, y: 0, z: 0 };
+        audio.start(); if (music) audio.music('town');
+        const step = () => { const t = ctx.currentTime; if (t < 13) audio.engine(1, { ...at, rev: rev(t), load: t < 3 || t > 9 ? 0 : t < 6 ? 0.9 : 0.4 }); audio.update(0.05, camera); };
+        step();
+        for (let t = 0.05; t < long; t += 0.05) ctx.suspend(t).then(() => { step(); return ctx.resume(); });
+        const buf = await ctx.startRendering(), small = new OfflineAudioContext(2, buf.length, rate), src = small.createBufferSource();
+        src.buffer = buf;
+        let node = src; for (let i = 0; i < 2; i++) { const cut = small.createBiquadFilter(); cut.type = 'highpass'; cut.frequency.value = 450; node.connect(cut); node = cut; }
+        node.connect(small.destination); src.start();
+        const thin = await small.startRendering(), parts = { stands: [1, 3], pulls: [4, 6], flat: [7, 9], rolls: [10, 12], gone: [14, 15] };
+        out[music ? 'with music' : 'alone'] = { parts: Object.entries(parts).map(([n, [a, b]]) => [n, stats(buf, a, b), stats(thin, a, b).rms]), png: picture(buf, { marks: Object.entries(parts).map(([n, [a]]) => [a, n]) }), wav: await wav(buf) };
+      }
+      return out;
+    });
+    for (const [k, q] of Object.entries(r)) { save(`ride-${k.split(' ')[0]}.png`, q.png); save(`ride-${k.split(' ')[0]}.wav`, q.wav); for (const [n, m, thin] of q.parts) { console.log(`ride ${k.padEnd(10)} ${n.padEnd(6)} rms ${m.rms.toFixed(1)}  loudest ${m.loud.toFixed(1)}  peak ${m.peak.toFixed(1)}  on a phone ${thin.toFixed(1)}`); if (m.peak > -0.5) fail('clips'); } }
   }
 } finally { await browser.close(); await server.close(); }
 process.exit(failed ? 1 : 0);
