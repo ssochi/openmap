@@ -23,6 +23,7 @@ export function key(t, k) {
 }
 /** 0..1..0 bump of a slow, irregular habit: once every `every` seconds for `last` seconds; ~`share` of the turns are skipped. */
 export function habit(a, every, last, shift = 0, share = 0) {
+  if (a.mood === 'hurt' && last > 1) return 0; // nobody plays about while it hurts
   const t = a.time / every + a.seed * 7.3 + shift, n = floor(t), u = ((t - n) * every) / last;
   if (u >= 1 || (share && abs(sin(n * 12.9898 + a.seed * 78.2)) < share)) return 0;
   return u;

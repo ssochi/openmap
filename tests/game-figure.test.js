@@ -131,6 +131,14 @@ test('a hop is for those who are well', () => {
   assert.equal(figure.body.actor.mood, 'calm');
 });
 
+test('a hurt one hangs, and does not play about', () => {
+  const { figure, run } = world();
+  figure.open(); figure.show({ species: 'jieke', mood: 'hurt' });
+  for (let i = 0; i < 30; i++) { run(0.4); assert.ok(figure.body.actor.pose.every((v) => Math.abs(v) < 1.2)); assert.equal(figure.body.slump, 1); }
+  figure.show({ species: 'jieke' }); run(1.5);
+  assert.ok(figure.body.slump < 0.01);
+});
+
 test('over the live world the game goes on', () => {
   const { figure, log, run, engine } = world();
   figure.open({ backdrop: false }); figure.show({ species: 'zaobeng', floor: false }, { x: 0, y: 100, w: 390, h: 300 });

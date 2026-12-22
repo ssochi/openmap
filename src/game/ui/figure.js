@@ -50,7 +50,7 @@ export function restOf(kind, mood = 'calm') {
   const person = kind.startsWith('hero') || kind.startsWith('folk');
   if (mood === 'out') return person ? { anim: 'sad', face: 'sad', hops: false } : { anim: 'down', face: 'calm', hops: false };
   if (mood === 'sleepy') return person ? { anim: 'idle', face: 'closed', hops: false } : { anim: 'sleep', face: 'closed', hops: false };
-  if (mood === 'hurt') return { anim: 'idle', face: person ? 'sad' : 'hurt', hops: false };
+  if (mood === 'hurt') return { anim: 'idle', face: person ? 'sad' : 'hurt', slump: 1, hops: false };
   return { anim: 'idle', face: mood === 'happy' || mood === 'angry' ? mood : 'calm', hops: true };
 }
 
@@ -159,14 +159,14 @@ void main() {
   gl_FragColor = vec4(vec3(s), 1.0);
 }`;
 const FLOOR_VERT = 'varying vec2 vAt;\nuniform float uSize;\nvoid main() { vAt = position.xz; gl_Position = projectionMatrix * viewMatrix * vec4(position.x * uSize, 0.0, position.z * uSize, 1.0); }';
-const FLOOR_FRAG = `uniform sampler2D tShade; uniform vec3 uHue; uniform float uPool, uSeed; varying vec2 vAt;
+const FLOOR_FRAG = `uniform sampler2D tShade; uniform vec3 uHue; uniform float uPool; varying vec2 vAt;
 float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(fract(sin(i * 91.7) * 437.5), fract(sin((i + 1.0) * 91.7) * 437.5), f); }
 void main() {
   float r = length(vAt), a = atan(vAt.y, vAt.x);
   // A pool of light, and around it one turn of a brush that runs dry.
   float pool = (1.0 - smoothstep(0.1, 0.98, r)) * 0.36;
   float turn = fract(a / 6.2831853 + 0.32), dry = 1.0 - smoothstep(0.55, 0.96, turn), wide = 0.014 + 0.016 * n1(turn * 9.0 + 3.0) * dry;
-  float hair = n1(r * 420.0 + floor(turn * 40.0) * 0.0) * 0.6 + n1(turn * 60.0 + r * 160.0) * 0.6;
+  float hair = n1(r * 420.0) * 0.6 + n1(turn * 60.0 + r * 160.0) * 0.6;
   float px = fwidth(r), stroke = (1.0 - smoothstep(wide - px, wide + px, abs(r - 0.9 + 0.012 * sin(turn * 5.0)))) * smoothstep(0.0, 0.02, turn) * mix(smoothstep(0.35, 0.75, hair), 1.0, smoothstep(0.1, 0.8, dry)) * smoothstep(0.98, 0.8, turn);
   float shade = texture2D(tShade, vAt * 0.5 + 0.5).r * (1.0 - smoothstep(0.75, 1.0, r));
   shade = 1.0 - (1.0 - 0.96 * smoothstep(0.0, 0.7, shade)) * (1.0 - 0.2 * exp(-r * r * 9.0));
@@ -605,6 +605,7 @@ export class Figure {
     t.update(dt);
     if (b.hopIn && (b.hopIn -= dt) <= 0) { b.hopIn = 0; this.hop(); }
     if (b.hopping && (b.hopping -= dt) <= 0) { b.hopping = 0; a.mood = b.rest.face; }
+    b.slump = mix(b.slump ?? b.rest.slump ?? 0, b.rest.slump ?? 0, 1 - exp(-dt * 7));
     b.nudge = max(0, (b.nudge ?? 0) - dt * 1.8);
     a.yaw = a.heading = t.at + sin(b.nudge * 14) * b.nudge * 0.1;
     // The eyes stay with whoever looks at it, as far as a neck goes.
@@ -657,9 +658,11 @@ export class Figure {
 
   figure(renderer, out, w, h) {
     const b = this.body, a = b.actor, s = this.studio, r = this.rect, scale = renderer.domElement.width / w;
-    const k = b.size * a.fade, q = sqrt(1 / a.body.squash), m = s.body.matrix.elements;
+    // A hurt one hangs a little and breathes hard.
+    const slump = b.slump ?? 0, flat = a.body.squash * (1 - slump * (b.kind.startsWith('hero') ? 0 : 0.06 + 0.018 * sin(this.time * 7)));
+    const k = b.size * a.fade, q = sqrt(1 / flat), m = s.body.matrix.elements;
     s.pose.fromArray(a.pose);
-    writeTransform(m, 0, 0, a.body.lift * k, 0, a.yaw, 0, 1, 0, a.body.pitch, a.body.roll, k * q, k * a.body.squash, k * q);
+    writeTransform(m, 0, 0, a.body.lift * k, 0, a.yaw, 0, 1, 0, a.body.pitch + slump * 0.05, a.body.roll, k * q, k * flat, k * q);
     s.unseen.value = ease(b.veil);
     s.light.uTime.value = this.time;
     const aspect = r.w / r.h, view = viewHeight(b.high, b.wide, aspect);
