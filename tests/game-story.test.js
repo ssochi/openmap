@@ -10,6 +10,7 @@ import { HALL, PEOPLE, SPOTS } from '../src/game/data/places.js';
 import { TALISMANS } from '../src/game/data/talismans.js';
 import { YAO } from '../src/game/data/yao.js';
 import { createStore, decode, encode, mend, newState } from '../src/game/story/save.js';
+import { createYao } from '../src/game/battle/rules.js';
 import { Story } from '../src/game/story/story.js';
 
 const shelf = () => { const m = new Map(); return { localStorage: { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) } }; };
@@ -269,6 +270,50 @@ test('codes and stores keep a game, and refuse what is none', () => {
   assert.equal(later.load(), null);
   assert.equal(later.setting('text'), 1.2);
   assert.equal(createStore({ name: 'daoshi:{broken', get localStorage() { throw new Error('sandbox'); } }).load(), null);
+});
+
+test('the record of an artifact: found at the title, offered during a game, written once in a while', async () => {
+  const state = (time, step = 'parcel') => { const s = newState('dong'); s.step = step; s.party = [createYao('zaobeng', 7)]; s.time = time; return s; };
+  const page = (code, o = {}) => {
+    const writes = [], doc = { get: async () => { if (o.fails) throw new Error('offline'); return { exists: code !== undefined, data: () => ({ code }), metadata: { fromCache: !!o.cached } }; }, set: async (v) => { writes.push(v.code); } };
+    return { writes, win: { name: '', get localStorage() { throw new Error('sandbox'); }, claude: { use: async (n) => ({ db: { doc: (path) => { assert.equal(path, 'data/users/u1/daoshi'); return doc; } }, user: { id: async () => 'u1' } })[n] ?? null } } };
+  };
+  let clock = 0;
+  const now = () => clock, idle = async () => { for (let i = 0; i < 20; i++) await null; };
+  // Before anything was played: it is simply there.
+  let p = page(encode(state(900))), store = createStore(p.win, now), told = 0;
+  store.onArrive = () => { told++; };
+  assert.equal(store.lasting, false);
+  await store.ready;
+  assert.deepEqual([told, store.load().time, store.lasting, store.found], [1, 900, true, null]);
+  store.save(state(910)); await idle();
+  store.save(state(930)); await idle();
+  assert.equal(p.writes.length, 1, 'autosaves of one step wait');
+  store.flush(); await idle();
+  assert.equal(decode(p.writes[1]).time, 930);
+  store.save(state(940, 'radio')); await idle();
+  assert.equal(p.writes.length, 3, 'a new step goes at once');
+  store.clear(); await idle();
+  assert.equal(p.writes[3], null);
+  // A new game was already on: both are kept until somebody has chosen.
+  for (const take of [true, false]) {
+    p = page(encode(state(900))); store = createStore(p.win, now);
+    store.save(state(5, 'bridge'));
+    await store.ready; await idle();
+    assert.equal(store.found.time, 900);
+    store.save(state(25, 'bridge')); await idle();
+    assert.equal(p.writes.length, 0);
+    store.answer(take); await idle();
+    assert.equal(store.load().time, take ? 900 : 25);
+    if (!take) assert.equal(decode(p.writes[0]).time, 25);
+  }
+  // Nothing there, no answer, no such thing: the game does not notice.
+  for (const [q, wrote] of [[page(undefined), 1], [page(undefined, { cached: true }), 0], [page('junk'), 1], [page(null, { fails: true }), 0], [{ win: { name: '', claude: { use: async () => null } }, writes: [] }, 0], [{ win: { name: '' }, writes: [] }, 0]]) {
+    store = createStore(q.win, now);
+    store.save(state(5));
+    await store.ready; await idle();
+    assert.deepEqual([q.writes.length, store.found, store.load().time], [wrote, null, 5]);
+  }
 });
 
 // ------------------------------------------------------------------ words

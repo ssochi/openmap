@@ -226,7 +226,7 @@ export class Menu {
     if (mode === 'clear') {
       return h('div.code', {}, h('p', { text: '从头开始会忘掉现在的伙伴、符和印，找不回来。' }), h('div.row', {}, h('button.b.bad', { type: 'button', onclick: () => { store?.clear?.(); this.saving = null; restart(); }, text: '忘掉，从头开始' }), back));
     }
-    return h('div.row', { style: 'margin-top:0' }, h('button.b', { type: 'button', onclick: to('out'), text: '带走进度' }), h('button.b', { type: 'button', onclick: to('in'), text: '读入进度' }), h('button.b', { type: 'button', onclick: to('clear'), text: '从头开始' }));
+    return h('div', {}, store?.lasting === false && h('p.dim', { style: 'font-size:.88em;margin:0 0 8px', text: '这个页面关掉就忘。歇之前抄走一段进度码，下次在开头读进来。' }), h('div.row', { style: 'margin-top:0' }, h('button.b', { type: 'button', onclick: to('out'), text: '带走进度' }), h('button.b', { type: 'button', onclick: to('in'), text: '读入进度' }), h('button.b', { type: 'button', onclick: to('clear'), text: '从头开始' })));
   }
 }
 

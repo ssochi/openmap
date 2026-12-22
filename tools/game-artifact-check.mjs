@@ -1,53 +1,68 @@
 #!/usr/bin/env node
 // Opens the packaged game (out/daoshi/index.html) the way claude.ai shows an artifact: a sandboxed frame without
-// storage, a strict CSP, three.js answered from node_modules, every other request refused. Boots it on a computer and
-// on a phone, starts a new game, lets it run, and fails on any error, CSP violation or stray request.
+// storage, a strict CSP, three.js answered from node_modules, every other request refused (tools/game-page.mjs). Boots it
+// on a computer and on a phone, starts a new game with real taps, walks, loses and finds the graphics card, reloads and goes
+// on from what was kept. Fails on any error, CSP violation or stray request, and over the budgets.
 //   node tools/game-artifact-check.mjs [--dir out/daoshi] [--phone | --desktop]
-import { mkdirSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { mkdirSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { launch, openGame } from './game-page.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2), at = args.indexOf('--dir'), dir = resolve(at < 0 ? 'out/daoshi' : args[at + 1]);
-const html = readFileSync(join(dir, 'index.html'));
-const CSP = "default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; worker-src blob:";
-const bad = [], browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-webgl'] });
+const BUDGET = { phone: { draws: 110, triangles: 0.5e6 }, desktop: { draws: 350, triangles: 2e6 } }, SIZE = 15 * 1048576;
+const bad = [], browser = await launch();
 mkdirSync(join(dir, 'check'), { recursive: true });
+if (statSync(join(dir, 'index.html')).size > SIZE) bad.push('the page is over 15 MB');
 
-async function run(name, viewport, touch) {
+async function run(name, width, height, touch) {
   const t0 = Date.now(), say = (s) => console.log(`${name}: ${s} (${((Date.now() - t0) / 1000).toFixed(0)} s)`), fail = (s) => { bad.push(`${name}: ${s}`); console.log(`${name}: FAIL ${s}`); };
-  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: touch ? 2 : 1 });
-  const page = await context.newPage();
-  page.on('pageerror', (e) => fail(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') fail(m.text().slice(0, 400)); });
-  await context.route('**/*', (route) => {
-    const url = route.request().url(), three = /^https:\/\/cdn\.jsdelivr\.net\/npm\/three@[^/]+\/(.+)$/.exec(url);
-    if (url === 'https://claude.test/') return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body style="margin:0"><iframe sandbox="allow-scripts allow-pointer-lock allow-popups" src="https://artifact.test/" style="border:0;width:100vw;height:100vh;display:block"></iframe>' });
-    if (url === 'https://artifact.test/') return route.fulfill({ contentType: 'text/html', body: html, headers: { 'content-security-policy': CSP } });
-    if (three) return route.fulfill({ contentType: 'text/javascript', headers: { 'access-control-allow-origin': '*' }, body: readFileSync(join('node_modules/three', three[1])) });
-    if (/favicon/.test(url)) return route.abort();
-    fail(`request to ${url}`);
-    return route.abort();
-  });
-  await page.goto('https://claude.test/');
-  const frame = page.frames().find((f) => f.url().includes('artifact.test')) ?? (await page.waitForEvent('frameattached'));
-  await frame.waitForFunction(() => window.__game?.ready || window.__game?.errors.length, null, { timeout: 200000 });
+  const g = await openGame(browser, { packed: dir, width, height, touch, scale: touch ? 2 : 1, onError: fail }), picture = (what) => g.shot(join(dir, 'check', `${name}-${what}.png`));
+  const until = async (what, fn, seconds = 30) => { for (let t = 0; t < seconds; t += 0.5) { if (await g.game(fn)) return true; await g.step(0.5); } fail(`${what}: not within ${seconds} s`); return false; };
+  await g.ready();
   say('ready');
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: join(dir, 'check', `${name}-title.png`) });
-  await frame.evaluate(() => window.__game.story.jump('bridge'));
-  await frame.waitForFunction(() => window.__game.mode === 'field', null, { timeout: 60000 });
-  const from = await frame.evaluate(() => window.__game.time);
-  await frame.waitForFunction((t) => window.__game.time > t + 1.5, from, { timeout: 120000 });
-  await page.screenshot({ path: join(dir, 'check', `${name}-field.png`) });
-  const info = await frame.evaluate(() => { const g = window.__game; return { mode: g.mode, level: g.engine.quality, scale: g.engine.drs.scale, draws: g.engine.draws, triangles: g.engine.triangles, programs: g.engine.renderer.info.programs.length, errors: g.errors.map((e) => e.message) }; });
+  await g.step(1);
+  await picture('title');
+  if (await g.game((o) => !!o.audio.context)) fail('sound before the first tap');
+  if (!(await g.touch.press('下山去'))) fail('no button to begin with');
+  await g.step(0.5);
+  if (!(await g.touch.press('阿芒，下山'))) fail('no hero to choose');
+  await until('the call', () => !!document.querySelector('.say'));
+  await g.game((o) => { o.story.jump('bridge'); });
+  await until('walking', (o) => o.mode === 'field');
+  await g.step(1);
+  const from = await g.game((o) => [o.player.x, o.player.z]);
+  if (touch) { await g.touch.drag([width * 0.24, height * 0.76], [width * 0.24, height * 0.76 - 55], { hold: true, id: 1 }); await g.step(1); await g.touch.up(1); } else { await g.page.keyboard.down('KeyW'); await g.step(1); await g.page.keyboard.up('KeyW'); }
+  const to = await g.game((o) => [o.player.x, o.player.z]);
+  if (Math.hypot(to[0] - from[0], to[1] - from[1]) < 1) fail('the hero does not walk');
+  await picture('field');
+  const info = await g.game((o) => ({ level: o.engine.quality, draws: o.engine.draws, triangles: o.engine.triangles, programs: o.engine.renderer.info.programs.length, packed: Object.keys(globalThis.__OPENMAP_ASSETS ?? {}).length === 0 }));
   say(JSON.stringify(info));
-  for (const e of info.errors) fail(e);
-  await context.close();
+  for (const k of ['draws', 'triangles']) if (info[k] > BUDGET[name][k]) fail(`${info[k]} ${k}, at most ${BUDGET[name][k]}`);
+  if (await g.evaluate(() => { globalThis.__lose = window.__game.engine.renderer.getContext().getExtension('WEBGL_lose_context'); __lose?.loseContext(); return !!globalThis.__lose; })) {
+    await g.page.waitForTimeout(400);
+    if (!(await g.evaluate(() => !!document.querySelector('.nap')))) fail('a lost picture is not explained');
+    await g.evaluate(() => __lose.restoreContext());
+    await g.page.waitForTimeout(400);
+    await g.step(0.5);
+    if (await g.evaluate(() => window.__game.engine.lost || !!document.querySelector('.fatal'))) fail('the picture did not come back');
+    await picture('back');
+  }
+  for (const e of await g.game((o) => o.errors.map((x) => x.message))) fail(e);
+  // The frame is loaded again: what was kept in it is offered.
+  await g.game((o) => { o.story.save(); });
+  await g.evaluate(() => { location.reload(); });
+  await g.page.waitForTimeout(1500);
+  await g.ready();
+  await g.step(1);
+  await picture('again');
+  if (!(await g.touch.press('继续'))) fail('the progress is gone after a reload');
+  await until('going on', (o) => o.mode === 'field' && o.state.step === 'bridge');
+  say('went on after a reload');
+  await g.close();
 }
 try {
-  if (!args.includes('--phone')) await run('desktop', { width: 1280, height: 720 }, false);
-  if (!args.includes('--desktop')) await run('phone', { width: 390, height: 844 }, true);
+  if (!args.includes('--phone')) await run('desktop', 1280, 720, false);
+  if (!args.includes('--desktop')) await run('phone', 390, 844, true);
 } catch (e) { bad.push(e.message); console.log('FAIL', e.message.slice(0, 800)); } finally { await browser.close(); }
 console.log(bad.length ? `${bad.length} problem(s)` : 'all good');
 process.exit(bad.length ? 1 : 0);
