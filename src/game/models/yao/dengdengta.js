@@ -1,30 +1,46 @@
 // 等等獭: a big grey-green otter dressed in lotus leaves, one for a cape and one for an umbrella. Runs upright and waves:
 // wait for me! When it is hit it hides behind the leaf.
 import { makeRig } from '../../../assets/animals-kit.js';
+import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { PAIR, blob, cheek, clamp, face, faceBones, limb, lod, mix, skin, smoothstep, spot, turned, twice } from './kit.js';
+import { PAIR, blob, cheek, clamp, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, stroke, tufts, turned, twice, visage } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
-const FUR = '#86b0ac', DARK = '#4f7d86', CREAM = '#fff0d6', LEAF = '#6fbf55', VEIN = '#b9e58a', EDGE = '#3f9150', UNDER = '#a9dd8c', STEM = '#6aa84f', PINK = '#ff9fae';
+const FUR = '#7fb0b0', DARK = '#3f6f80', DEEP = '#2c5063', CREAM = '#ffe8c4', LEAF = '#62b552', VEIN = '#c4ea96', EDGE = '#2f8450', UNDER = '#a5d987', PINK = '#ff9fae', PAW = '#d9a888';
+const SLEEK = 'skin', WAX = 'skin'; // a faint, wide sheen and light that bleeds through; anything glossier looks like plastic
 
-/** A lotus leaf round the y axis: dished, wavy, veins from the middle. */
-const lotus = (level, R, y, dish, cut, petals) => turned([[1, 0], [1, 0.34], [1, 0.72], [1, 1]].slice(level === 2 ? 1 : 0), {
-  sides: lod(level, 26, 10), rings: 0,
-  shape: (p, { a, t }) => {
-    const r = level === 2 ? [1, 0.6, 0.0][Math.round(t * 2)] : [1, 0.72, 0.3, 0][Math.round(t * 3)], notch = cut * Math.exp(-((Math.abs(a) - 0) ** 2) / 0.03);
-    const w = R * r * (1 + (r === 1 ? 0.05 * Math.cos(a * petals) - notch : 0));
-    p.set(Math.sin(a) * w, y + dish * (1 - r ** 2.2) + (r === 1 ? 0.016 * Math.sin(a * petals) : 0), Math.cos(a) * w);
-  },
-  paint: (p, { a }) => { const q = Math.hypot(p.x, p.z) / R, v = Math.cos(a * 13) > 0.55 ? 1 : 0; return mix(mix(mix(VEIN, LEAF, smoothstep(0.02, 0.4, q)), EDGE, smoothstep(0.75, 1, q)), VEIN, 0.55 * v * (1 - q) + (q < 0.1 ? 0.6 : 0)); },
-});
+/**
+ * A lotus leaf round the y axis as one closed skin: dished, its veins raised, the edge waving and rolled over, paler below.
+ *   rows    [[r 0..1, lift, side: 1 = upper, -1 = lower face], ...] from one end of the skin to the other
+ *   place   (a, r, vein 0..1) -> [distance from the axis, height] at angle a
+ */
+function leafSkin(level, { rows, sides, veins, place }) {
+  const pale = (a) => (level ? 0 : smoothstep(0.55, 1, Math.cos(a * veins)));
+  return turned(rows.map((_, i) => [1, i]), {
+    sides, rings: 0,
+    shape: (p, { a, t }) => { const [r, lift] = rows[Math.round(t * (rows.length - 1))], [w, y] = place(a, r, pale(a)); p.set(Math.sin(a) * w, y + lift, Math.cos(a) * w); },
+    paint: (p, { a, t }) => {
+      const [r, , side] = rows[Math.round(t * (rows.length - 1))];
+      if (side < 0) return mix(mix(UNDER, VEIN, 0.6 * pale(a)), LEAF, 0.35 * smoothstep(0.5, 1, r));
+      const base = mix(mix('#8fd069', LEAF, smoothstep(0.05, 0.45, r)), EDGE, 0.85 * smoothstep(0.6, 0.97, r));
+      return mix(mix(base, VEIN, pale(a) * (0.85 - 0.6 * r)), '#a9dd7c', r > 0.99 ? 0.75 : 0);
+    },
+  });
+}
 
 function build(level) {
-  const parts = [];
+  const parts = [], add = (surface, mesh, bone) => { parts.push([made(surface, mesh), bone]); return mesh; }, r = rng(8);
   const coat = (p) => {
-    const belly = smoothstep(1.08, 0.7, Math.hypot(p.x / 0.105, (p.y - 0.2) / 0.17)) * smoothstep(0, 0.07, p.z), jaw = smoothstep(1.12, 0.72, Math.hypot(p.x / 0.13, (p.y - 0.475) / 0.075)) * smoothstep(0, 0.07, p.z);
-    return mix(mix(FUR, DARK, 0.8 * smoothstep(0.02, -0.11, p.z) + 0.5 * smoothstep(0.58, 0.66, p.y) + 0.35 * smoothstep(0.14, 0.05, p.y)), CREAM, Math.max(belly, jaw));
+    const belly = smoothstep(1.12, 0.62, Math.hypot(p.x / 0.13, (p.y - 0.2) / 0.175)) * smoothstep(0, 0.08, p.z), jaw = smoothstep(1.16, 0.7, Math.hypot(p.x / 0.13, (p.y - 0.47) / 0.078)) * smoothstep(0, 0.08, p.z);
+    const c = mix(mix(FUR, DARK, clamp(0.85 * smoothstep(0.05, -0.11, p.z) + 0.6 * smoothstep(0.56, 0.665, p.y) + 0.4 * smoothstep(0.15, 0.05, p.y))), DEEP, 0.55 * smoothstep(0.6, 0.68, p.y) * smoothstep(0.1, -0.05, p.z));
+    return mix(mix(c, '#f3cf9e', belly * 0.92), CREAM, jaw);
   };
-  const body = turned([[0, 0.045], [0.1, 0.05], [0.158, 0.12], [0.156, 0.21], [0.128, 0.3], [0.122, 0.365], [0.162, 0.45], [0.178, 0.54], [0.148, 0.635], [0.08, 0.675], [0, 0.685]], { sides: lod(level, 20, 8), rings: lod(level, 14, 7), sz: 0.95, paint: coat });
+  const body = turned([[0, 0.045], [0.1, 0.05], [0.158, 0.12], [0.156, 0.21], [0.128, 0.3], [0.122, 0.365], [0.162, 0.45], [0.18, 0.54], [0.158, 0.625], [0.1, 0.673], [0.045, 0.685], [0, 0.687]], {
+    sides: [30, 17, 8][level], rings: [19, 13, 7][level], sz: 0.95, paint: coat,
+    // Full cheeks, a soft belly.
+    shape: (p) => { const c = smoothstep(0.08, 0, Math.abs(p.y - 0.485)) * smoothstep(0.05, 0.14, Math.abs(p.x)); p.x *= 1 + 0.08 * c; if (p.z > 0) p.z += 0.016 * smoothstep(0.1, 0, Math.abs(p.y - 0.17)); },
+  });
+  plump(level, body);
   const hit = skin(body);
   const eyes = [1, -1].map((s) => spot(hit, { yaw: s * 31, y: 0.55 })), mouth = spot(hit, { y: 0.455 });
   const hand = [-0.235, 0.47, 0.11], top = [-0.11, 0.835, 0.02];
@@ -40,32 +56,64 @@ function build(level) {
     leaf: { parent: 'armR', pivot: hand, axis: 'x', channel: 3 },
     ...faceBones('head', { eyes, mouth }),
   });
-  parts.push([body, (p) => (p.y > 0.34 ? ['head', smoothstep(0.35, 0.45, p.y)] : ['torso', 1])]);
+  // Sleek, wet fur: no nap, a soft sheen.
+  add(SLEEK, body, (p) => (p.y > 0.34 ? ['head', smoothstep(0.35, 0.45, p.y)] : ['torso', 1]));
 
-  // Cape: a leaf with a hole for the neck.
-  parts.push([turned(level === 2 ? [[0.12, 0.415], [0.2, 0.3]] : [[0.112, 0.418], [0.142, 0.398], [0.178, 0.345], [0.205, 0.285]], {
-    sides: lod(level, 22, 9), rings: 0, sz: 0.94, shape: (p, { a, t }) => { const low = p.y < 0.3 ? 1 : 0; p.y += low * 0.022 * Math.cos(a * 8); },
-    paint: (p, { a, t }) => mix(mix(EDGE, LEAF, smoothstep(0, 0.35, t)), VEIN, smoothstep(0.75, 1, t) + (Math.cos(a * 11) > 0.6 ? 0.35 : 0)),
-  }), 'torso']);
+  // Cape: a leaf with a hole for the neck, falling in folds to a rolled hem.
+  const fold = (a, k) => k * (Math.cos(a * 7 + 0.4) + 0.35 * Math.cos(a * 4 + 1));
+  add(WAX, leafSkin(level, {
+    veins: 14, sides: [49, 20, 9][level],
+    rows: [[[0.0, 0, 1], [0.1, 0.007, 1], [0.35, 0, 1], [0.7, 0, 1], [0.96, 0.003, 1], [1, -0.006, 1], [0.95, -0.012, -1], [0.6, -0.011, -1]], [[0, 0, 1], [0.35, 0, 1], [0.95, 0, 1], [0.9, -0.012, -1]], [[0, 0, 1], [1, 0, 1]]][level],
+    place: (a, q, v) => [0.114 + 0.097 * q ** 0.85 + fold(a, 0.011 * q * q) + 0.0015 * v, 0.418 - 0.125 * q ** 1.35 - 0.05 * q * q * (0.5 - 0.5 * Math.cos(a * 7 + 0.4)) * 0.6 - 0.012 * Math.cos(a) * q],
+  }), 'torso');
 
-  // Umbrella.
-  const leaf = lotus(level, 0.335, 0, 0.09, 0.14, 7), place = (m) => m.rotateZ(0.12).rotateX(-0.08).translate(...top);
-  parts.push([place(leaf), 'leaf']);
-  if (level < 2) parts.push([place(turned([[0.305, 0.002], [0.17, 0.045], [0, 0.074]], { sides: lod(level, 13, 8), rings: 0, paint: (p) => mix(UNDER, VEIN, smoothstep(0.2, 0, Math.hypot(p.x, p.z))) })), 'leaf']);
-  parts.push([limb([[hand[0] + 0.02, 0.37, 0.12, 0.014], [hand[0], hand[1], hand[2], 0.015], [-0.195, 0.66, 0.075, 0.015], [top[0], top[1] + 0.065, top[2], 0.017]], { sides: lod(level, 6, 3), rings: lod(level, 5, 2), caps: 1, paint: (t) => mix('#8fc963', STEM, t) }), 'leaf']);
+  // Umbrella: a big leaf on its own stem, with a dimple over the stem.
+  const R = 0.335, place = (m) => m.rotateZ(0.12).rotateX(-0.08).translate(...top);
+  const rise = (a, q) => 0.088 * (1 - q ** 2.1) - 0.022 * Math.exp(-((q / 0.13) ** 2)) + 0.022 * q ** 4 * Math.sin(a * 5 + 0.5) + 0.012 * q ** 5 * Math.sin(a * 3 + 2);
+  const wide = (a, q) => R * q * (1 + q * q * (0.035 * Math.cos(a * 5) + 0.02 * Math.cos(a * 9 + 1) - 0.15 * Math.exp(-((Math.atan2(Math.sin(a - 0.5), Math.cos(a - 0.5)) / 0.16) ** 2))));
+  add(WAX, place(leafSkin(level, {
+    veins: 13, sides: [52, 22, 9][level],
+    rows: [[[0, -0.012, -1], [0.55, -0.01, -1], [0.96, -0.009, -1], [1, 0.002, 1], [0.965, 0.011, 1], [0.88, 0.003, 1], [0.6, 0, 1], [0.24, 0, 1], [0.08, 0, 1], [0, 0, 1]], [[0, -0.012, -1], [0.7, -0.01, -1], [1, 0, 1], [0.86, 0.004, 1], [0.45, 0, 1], [0, 0, 1]], [[1, 0, 1], [0.55, 0, 1], [0, 0, 1]]][level],
+    place: (a, q, v) => [Math.max(1e-4, wide(a, q)), rise(a, q) + 0.003 * v * smoothstep(0.02, 0.2, q) * (1 - q)],
+  })), 'leaf');
+  add(SLEEK, limb([[hand[0] + 0.02, 0.365, 0.12, 0.015], [hand[0], hand[1], hand[2], 0.0145], [-0.2, 0.66, 0.075, 0.0135], [-0.142, 0.79, 0.04, 0.0145], [top[0] - 0.004, top[1] + 0.062, top[2], 0.024]], { sides: [8, 5, 3][level], rings: [12, 5, 2][level], caps: level ? 1 : 2, both: true, end: 0.6, paint: (t, p, c) => mix(mix('#c9e59a', '#6cae52', smoothstep(0, 0.14, t)), UNDER, 0.6 * smoothstep(0.8, 1, t) + 0.15 * c) }), 'leaf');
+  // Rain has pearled on the leaf.
+  if (level === 0) for (const [a, q, s] of [[0.75, 0.55, 0.017], [1.25, 0.66, 0.01]]) add('glass', place(blob([Math.sin(a) * wide(a, q), rise(a, q) + s * 0.35, Math.cos(a) * wide(a, q)], [s, s * 0.72, s], { sides: 9, rings: 5, paint: (p) => mix('#57b36a', '#c9f5c8', smoothstep(0.1, 0.9, p.y / s)) })), 'leaf');
 
-  const muzzle = blob([0, 0.49, 0.152], [0.068, 0.042, 0.042], { sides: lod(level, 12, 6), rings: lod(level, 6, 3), paint: (p) => mix('#f0d3ae', CREAM, smoothstep(-0.03, 0.01, p.y)) });
-  parts.push([muzzle, 'head'], [blob([0, 0.517, 0.187], [0.026, 0.018, 0.016], { sides: lod(level, 8, 4), rings: lod(level, 4, 2), paint: (p) => mix('#3a2a34', '#7a5a62', smoothstep(0, 0.016, p.y)) }), 'head']);
+  // The snout: two soft puffs, a chin, a broad wet nose, a few whiskers.
+  const lip = (p) => mix('#efc999', CREAM, smoothstep(-0.03, 0.012, p.y));
+  if (level === 2) add('velvet', blob([0, 0.49, 0.152], [0.068, 0.042, 0.042], { sides: 6, rings: 3, paint: lip }), 'head');
+  else for (const s of [1, -1]) add('velvet', graft(blob([s * 0.03, 0.488, 0.158], [0.043, 0.035, 0.037], { sides: level ? 8 : 15, rings: level ? 5 : 8, paint: lip }), body, 0.014), 'head');
+  add('wet', blob([0, 0.519, 0.19], [0.029, 0.019, 0.017], { sides: [16, 7, 4][level], rings: [9, 4, 2][level], paint: (p) => mix('#33222c', '#7d5a64', smoothstep(-0.004, 0.018, p.y)), shape: (p) => { p.x *= 1 + 0.25 * smoothstep(-0.01, 0.012, p.y); } }), 'head');
   for (const [n, s] of PAIR) {
-    parts.push([blob([s * 0.138, 0.63, -0.02], [0.04, 0.04, 0.024], { sides: lod(level, 9, 4), rings: lod(level, 5, 3), paint: (p) => mix(DARK, PINK, smoothstep(0.006, 0.018, p.z) * smoothstep(0.03, 0.01, Math.hypot(p.x, p.y))) }), 'ear']);
-    parts.push([limb([[s * 0.085, 0.045, -0.04, 0.046], [s * 0.095, 0.036, 0.05, 0.048], [s * 0.1, 0.03, 0.12, 0.043]], { sides: lod(level, 9, 4), rings: lod(level, 3, 1), caps: level ? 1 : 2, both: true, flat: 0.75, face: [0, 1, 0], paint: (t) => mix(DARK, '#e9b98f', smoothstep(0.45, 0.9, t) * 0.75) }), `foot${n}`]);
-    if (level < 2) parts.push([cheek(spot(hit, { yaw: s * 50, y: 0.485 }), 0.031, '#ff9a86', coat, level, 0.8), 'head']);
+    if (level === 0) for (const k of [0, 1, 2]) add('hair', limb([[s * 0.052, 0.496 - k * 0.012, 0.178, 0.002], [s * 0.105, 0.502 - k * 0.022, 0.178, 0.0017], [s * 0.15, 0.49 - k * 0.032, 0.155, 0.0006]], { sides: 3, rings: 5, caps: 1, paint: '#f3e6cc' }), 'head');
+    add('velvet', graft(blob([s * 0.135, 0.632, -0.02], [0.041, 0.041, 0.026], { sides: [11, 7, 4][level], rings: [7, 5, 3][level], paint: (p) => mix(DARK, PINK, smoothstep(0.006, 0.02, p.z) * smoothstep(0.031, 0.02, Math.hypot(p.x, p.y))), shape: (p) => { if (level < 2 && p.z > 0) p.z -= 0.02 * smoothstep(0.03, 0.0, Math.hypot(p.x, p.y)); } }), body, 0.014), 'ear');
+    // Webbed feet: a sole with three round toes.
+    add(SLEEK, graft(limb([[s * 0.075, 0.075, -0.035, 0.056], [s * 0.088, 0.045, 0.005, 0.05], [s * 0.096, 0.034, 0.06, 0.047], [s * 0.1, 0.03, 0.105, 0.044]], { sides: [13, 7, 4][level], rings: [7, 3, 1][level], caps: [2, 1, 1][level], both: true, flat: 0.72, face: [0, 1, 0], paint: (t) => mix(DARK, PAW, smoothstep(0.4, 0.8, t)) }), body, 0.03), `foot${n}`);
+    if (level === 0) for (const k of [-1, 0, 1]) add(SLEEK, limb([[s * 0.1 + k * 0.022, 0.032, 0.1, 0.02], [s * 0.101 + k * 0.032, 0.025, 0.143 - Math.abs(k) * 0.008, 0.0175]], { sides: 7, rings: 1, caps: 2, both: true, paint: (t) => mix(PAW, '#f0c4a4', t) }), `foot${n}`);
+    if (level < 2) add('velvet', cheek(spot(hit, { yaw: s * 50, y: 0.485 }), 0.032, '#ff9a86', coat, level, 0.8), 'head');
   }
-  const arm = (rows) => limb(rows, { sides: lod(level, 8, 4), rings: lod(level, 5, 2), caps: level ? 1 : 2, paint: (t) => mix(FUR, DARK, smoothstep(0.55, 0.85, t)) });
-  parts.push([arm([[0.105, 0.36, 0.02, 0.042], [0.185, 0.31, 0.05, 0.038], [0.235, 0.25, 0.09, 0.042]]), 'armL']);
-  parts.push([arm([[-0.105, 0.36, 0.02, 0.042], [-0.19, 0.365, 0.07, 0.038], [hand[0], hand[1] - 0.02, hand[2], 0.042]]), 'armR']);
-  parts.push([limb([[0, 0.12, -0.1, 0.075], [0, 0.07, -0.21, 0.066], [0, 0.05, -0.33, 0.05], [0.01, 0.075, -0.43, 0.022]], { sides: lod(level, 9, 4), rings: lod(level, 6, 2), caps: 1, flat: 0.7, face: [0, 1, 0], paint: (t) => mix(DARK, '#2f4f5f', t) }), 'tail']);
-  parts.push(...face(level, { eyes, mouth, rx: 0.04, ry: 0.052, iris: '#2f8f9a', home: 'head', smile: [0.03, 0.013], open: [0.036, 0.036] }));
+  // Arms with a wrist and stubby fingers.
+  const arm = (rows, bone, tips) => {
+    add(SLEEK, graft(limb(rows, { sides: [12, 7, 4][level], rings: [8, 5, 2][level], caps: [2, 1, 1][level], paint: (t) => mix(FUR, DARK, smoothstep(0.45, 0.85, t)) }), body, 0.03), bone);
+    if (level === 0) for (const [from, to] of tips) add(SLEEK, limb([[...from, 0.017], [...to, 0.0135]], { sides: 6, rings: 1, caps: 2, both: true, paint: (t) => mix(DARK, DEEP, t) }), bone);
+  };
+  arm([[0.085, 0.355, 0.015, 0.05], [0.148, 0.335, 0.035, 0.042], [0.198, 0.297, 0.062, 0.036], [0.237, 0.25, 0.09, 0.042]], 'armL', [[[0.225, 0.235, 0.115], [0.228, 0.205, 0.13]], [[0.25, 0.23, 0.105], [0.259, 0.2, 0.116]], [[0.213, 0.255, 0.115], [0.198, 0.245, 0.142]]]);
+  arm([[-0.085, 0.355, 0.015, 0.05], [-0.15, 0.352, 0.04, 0.042], [-0.205, 0.385, 0.08, 0.037], [hand[0], hand[1] - 0.02, hand[2], 0.042]], 'armR', [[[hand[0] - 0.022, 0.45, 0.13], [hand[0] + 0.004, 0.452, 0.15]], [[hand[0] - 0.022, 0.478, 0.127], [hand[0] + 0.004, 0.482, 0.147]], [[hand[0] + 0.028, 0.468, 0.113], [hand[0] + 0.018, 0.478, 0.14]]]);
+  add(SLEEK, graft(limb([[0, 0.15, -0.07, 0.1], [0, 0.105, -0.15, 0.082], [0, 0.066, -0.24, 0.064], [0.004, 0.053, -0.33, 0.049], [0.01, 0.07, -0.41, 0.03], [0.014, 0.092, -0.45, 0.013]], { sides: [15, 8, 4][level], rings: [10, 6, 2][level], caps: level ? 1 : 2, flat: 0.72, face: [0, 1, 0], paint: (t, p, c) => mix(mix(DARK, DEEP, smoothstep(0.2, 1, t)), '#5c93a0', 0.3 * smoothstep(0.2, 1, c)) }), body, 0.05), 'tail');
+
+  if (level < 2) {
+    // Fur that the rain has gathered into points: the crown, the cheeks, the rump, the tip of the tail.
+    const wetFur = [], tuft = (yaw, y, dir, len, w, more = {}) => { const at = onSkin(hit, yaw, y); if (at) wetFur.push({ ...at, dir, len: len * r.range(0.9, 1.1), w: w * (level ? 1.35 : 1), lift: 0.2, fall: 0.1, tone: r(), ...more }); };
+    for (const [yaw, y, len, lean] of level ? [[0, 0.65, 0.13, 0.5]] : [[-24, 0.628, 0.1, 0.1], [22, 0.62, 0.115, 0.95], [-8, 0.635, 0.14, 0.4], [8, 0.63, 0.15, 0.7]]) tuft(yaw, y, [lean * 0.7, 1, 0], len, 0.036, { lift: 0.42, fall: -0.1, side: lean * 0.8, rise: 0.5 });
+    for (const s of [1, -1]) for (const [yaw, y, len] of level ? [[72, 0.475, 0.1]] : [[66, 0.505, 0.08], [71, 0.475, 0.1], [76, 0.445, 0.08]]) tuft(s * yaw, y, [s * 0.4, -0.6, -0.8], len, 0.028, { lift: 0.3, side: s * 0.2 });
+    for (const m of tufts(level, hit, wetFur, (t, tone, p) => mix(coat(p), p.y > 0.58 ? DARK : FUR, smoothstep(0.1, 1, t) * (0.5 + 0.4 * tone)), { soft: 0.6, flat: 0.6 })) add(SLEEK, m, 'head');
+  }
+  if (level < 2) {
+    const line = (points) => parts.push([stroke(mouth, points, 0.008, '#3a2024', { lift: 0.004, steps: level ? 3 : 7 }), 'head']);
+    line([[-0.034, 0.008], [-0.018, -0.006], [0, -0.01], [0.018, -0.006], [0.034, 0.008]]);
+  }
+  parts.push(...visage(level, { eyes, mouth, rx: 0.04, ry: 0.052, iris: '#2f8f9a', home: 'head', smile: [0, 0], open: [0.036, 0.036] }));
   return { rig, parts };
 }
 
