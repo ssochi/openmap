@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { TAU, clamp, color, lerp, smoothstep } from '../../../modeler/math.js';
 
-export { clamp, lerp, smoothstep, TAU };
+export { clamp, color, lerp, smoothstep, TAU };
 export const mix = (a, b, t) => color(a).clone().lerp(color(b), clamp(t));
 /** Colour darkened (k < 1) or lightened (k > 1, towards a warm white). */
 export const tone = (c, k) => (k <= 1 ? color(c).clone().multiplyScalar(k) : color(c).clone().lerp(color('#fff6e4'), k - 1));

@@ -7,7 +7,7 @@ import { Vector3 } from 'three';
 import { merge } from '../../../modeler/index.js';
 import { onBone } from '../../../assets/animals-kit.js';
 import { CH, LID_GAIN, PROP_FIT, personRig } from './rig.js';
-import { CLOTH, TAU, brick, clamp, lerp, made, mix, pad, roundBox, shade, skin, slip, smoothTable, smoothstep, strand, tone, tube, vert, wash } from './kit.js';
+import { CLOTH, TAU, brick, clamp, color, lerp, made, mix, pad, roundBox, shade, skin, slip, smoothTable, smoothstep, strand, tone, tube, vert, wash } from './kit.js';
 import { faceOf, head } from './face.js';
 
 /** Size of a head against the measures in face.js: a little larger than life, so that faces read from afar. */
@@ -150,7 +150,7 @@ function legs(s, m, B, level) {
   const end = m.chin * (L.end ?? 0.098), bare = end > ankle + 0.06, calf = lerp(knee, end, 0.5), q = L.cuff ?? 1;
   const pel = [[0, hip.y + 0.03 * k, 0, 0.11 * w, 0.08 * w], [0, crotch, 0, 0.12 * w, 0.088 * w], [0, crotch - 0.03, 0, 0.07 * w, 0.06 * w]];
   if (!level && !bare && !m.long) B(made(what, tube(pel.map(([x, y, z, a, b]) => [x, y, z, Math.min(a, 0.13 * k * g), b]), shade(L.color, 0.45), { sides: 6, caps: [false, true] })), null);
-  const soft = 0.05 * k;
+  const soft = 0.05 * k, pale = 1 - 0.55 * smoothstep(0.45, 0.8, color(L.color).g); // painted shade looks like dirt on white trousers
   for (const [side, x] of [['L', 1], ['R', -1]]) {
     const bone = (p) => (p.y < knee + soft ? [`knee${side}`, smoothstep(knee + soft, knee - soft, p.y)] : [`leg${side}`, smoothstep(hip.y + 0.05 * k, hip.y - 0.02 * k, p.y)]);
     const X = (y) => x * (hip.x + (hip.y - y) * 0.036), row = (y, r, rz = r * 1.06, z = 0, i = 0) => [X(y), y, z, r * w, rz * w, rz * w, i];
@@ -167,7 +167,7 @@ function legs(s, m, B, level) {
     }, around = (p) => Math.atan2(p.x - X(p.y), p.z);
     const leg = tube(use, ({ p, s: si, f, i }) => {
       const top = L.dust && p.y < end + 0.05 ? L.dust : L.color, d = level ? 0 : crease(p, around(p));
-      return wash(top, 0.3 * smoothstep(0.1, 1, si * x) - 0.42 * smoothstep(0.1, -0.9, si * x) - 0.22 * smoothstep(knee, end, p.y) + clamp(d * 62, -0.4, 0.3) - 0.4 * smoothstep(crotch - 0.03, crotch + 0.02, p.y) * (p.y > crotch - 0.03 ? 1 : 0));
+      return wash(top, 0.3 * smoothstep(0.1, 1, si * x) - pale * (0.42 * smoothstep(0.1, -0.9, si * x) + 0.22 * smoothstep(knee, end, p.y) - clamp(d * 62, -0.4, 0.3)) - pale * 0.4 * smoothstep(crotch - 0.03, crotch + 0.02, p.y) * (p.y > crotch - 0.03 ? 1 : 0));
     }, { sides, p: 2.15, turn: level === 1 ? 0 : 0.5, caps: [bare || level === 2, true], shape: level ? null : (p, f) => { const d = crease(p, f.a) * (f.i ? 1 : 0); p.x += f.s * d; p.z += f.c * d; } });
     B(made(what, stripe(leg, level < 2 && L.stripe, x)), bone);
     if (!bare && !level) { // ribbed cuff with thickness
@@ -253,7 +253,7 @@ function arms(s, m, B, level) {
       cut = W - 0.004;
       const y2 = lerp(E, W, 0.45), band = top.trim, h = 0.03 * k;
       tubeOf([...start, ...(level ? [] : bend.slice(0, 2).map((d) => at(E + d * k, 0.0575, 0.066, -0.008))), at(E - 0.02 * k, 0.0595, 0.071, -0.014), at(y2, 0.066, 0.085, -0.026), at(W + h, 0.074, 0.101, -0.04)], sleeve, { shape, caps: [false, false] });
-      const edge = band ?? col, rim = [at(W + h + 0.002, 0.0735, 0.1005, -0.04), at(W + h, 0.077, 0.1045, -0.0405), at(W + 0.003, 0.08, 0.1085, -0.044), at(cut, 0.0775, 0.1055, -0.0445), at(W + 0.004, 0.0715, 0.099, -0.044), at(W + h, 0.067, 0.094, -0.04), at(y2, 0.044, 0.05, -0.014)].filter((_, i) => !level || i % 2 === 0 || i === 3);
+      const edge = band ?? col, rim = [at(W + h + 0.002, 0.0735, 0.1005, -0.04), at(W + h, 0.077, 0.1045, -0.0405), at(W + 0.003, 0.08, 0.1085, -0.044), at(cut, 0.0775, 0.1055, -0.0445), at(W + 0.004, level ? 0.056 : 0.0715, level ? 0.083 : 0.099, -0.044), at(W + h, 0.067, 0.094, -0.04), at(y2, 0.044, 0.05, -0.014)].filter((_, i) => !level || i % 2 === 0 || i === 3);
       tubeOf(rim, ({ i, s: si }) => { const j = level ? [0, 2, 3, 4, 6][i] : i; return j < 4 ? wash(edge, [-0.3, 0.3, 0.05, -0.2][j] - 0.25 * smoothstep(0, -1, si * x)) : shade(top.lining ?? col, [0.12, 0.35, 0.9][j - 4]); }, { shape, caps: [false, true] });
     } else if (kind === 'short') {
       cut = lerp(S, E, 0.74);
@@ -308,7 +308,9 @@ function hidden(s, m, B, level) {
   };
   // The hand points down in the model. The brush lies across it: tip towards -z and down, tail towards the thumb.
   const d = new Vector3(0.12, -0.42, -0.9).normalize(), at = (l, y = 0) => [hx + 0.006 + d.x * l, hy - 0.022 + d.y * l + y, hz + 0.012 + d.z * l];
-  put(made('wood', strand([at(-0.13), at(0.055), at(0.075)], 0.0088, 0.0088, [1, 0, 0], (t) => (t < 0.7 ? '#b9502f' : '#8a5a34'), { sides: 4 })), 'brush');
+  // The heroes' brush ends in the seal: a small red stone, so that one tool draws the talisman and stamps it.
+  const w = s.fine ? [0.019, 0.019, 0.0088, 0.0088] : [0.0088, 0.0088, 0.0088], shaft = (t) => w[Math.round(t * (w.length - 1))];
+  put(made('wood', strand(s.fine ? [at(-0.155), at(-0.115), at(-0.108), at(0.075)] : [at(-0.13), at(0.055), at(0.075)], shaft, shaft, [1, 0, 0], (t) => (s.fine ? (t < 0.5 ? '#c8402f' : '#8a5a34') : t < 0.7 ? '#b9502f' : '#8a5a34'), { sides: 4 })), 'brush');
   put(made('velvet', strand([at(0.07), at(0.1), at(0.125), at(0.158)], (t) => [0.009, 0.0155, 0.012, 0.0012][Math.round(t * 3)], (t) => [0.009, 0.0155, 0.012, 0.0012][Math.round(t * 3)], [1, 0, 0], (t) => (t > 0.4 ? '#d2452f' : '#f6ecd8'), { sides: 5, caps: [false, false] })), 'brush');
   put(made('paint', roundBox([hx + 0.028, hy - 0.035, hz + 0.004], [0.012, 0.15, 0.074], s.phone ?? '#2f3a44', { sides: 6, rings: 3, p: 9 })), 'phone');
   put(made('glass', brick([hx + 0.0215, hy - 0.035, hz + 0.004], [0.002, 0.134, 0.064], '#9fd4e6')), 'phone');

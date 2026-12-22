@@ -196,6 +196,7 @@ const MASS = { top: [BOTH, [[0, 0.1, 0.3], [0.5, 1, 1], [1, 0.1, 0.3]], [[0.5, 0
 function mass(ctx, o, { list, at, lift, depth = 0.013, narrow = 0.3, thick = 0.024, steps, closed = false, bend = 0, bone = 'head', soft = 0.45, hollow = true, part = (f) => smoothstep(0, 0.45, f) }) {
   const { B, level, m, face, s } = ctx, hu = m.hu, paint = dye(o.color, o.light, ...(o.ring ?? GLOW)), inside = new Set();
   const cols = list.flatMap((L, i) => MASS[L.over ?? 'top'][level].map(([u, h, r]) => ({ L, u, h, r, i })));
+  if (level && !closed) { cols.unshift({ L: list[0], u: 0, h: 0, r: 0.4, i: 0 }); cols.push({ L: list[list.length - 1], u: 1, h: 0, r: 0.4, i: list.length - 1 }); } // the coarse locks begin in their middle
   const rows = (steps ?? [[0, 0.14, 0.3, 0.46, 0.62, 0.8, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level]);
   const place = (c, f, inner = 0) => {
     const { L } = c, tip = smoothstep(0.55, 1, f), u = 0.5 + (c.u - 0.5) * (1 - narrow * tip * (L.narrow ?? 1)), g = f * f * (1.5 - 0.5 * f);
@@ -250,17 +251,16 @@ function topknot(ctx, o, { pin, ribbon, r = 0.096, bow = true, tails = [0.5, 0.6
   // A thick pin, its round end up on her right.
   const d = [0.165, 0.045, 0.02], rows = level ? [[-1, 0.012], [1, 0.009]] : [[-1.06, 0.006], [-1.02, 0.0165], [-0.93, 0.0205], [-0.85, 0.0165], [-0.8, 0.0105], [0.86, 0.0085], [1, 0.0045]];
   if (level < 2) B(made('wood', strand(rows.map(([u]) => [u * d[0] * hu, c[1] - u * d[1] * hu, c[2] + u * d[2] * hu]), (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, (t) => rows[Math.round(t * (rows.length - 1))][1] * hu, [0, 0, 1], (t) => wash(pin, t < 0.6 ? 0.35 : -0.05), { sides: level ? 4 : 6 })), 'head');
-  if (level === 2) return;
   // The knot of the ribbon behind, two loops and two broad tails that swing.
   const kz = c[2] - 0.079 * hu, k = [0, y + 0.004 * hu, kz], col = (w) => (t, q) => wash(ribbon, w(t) - 0.4 * q);
-  B(made(CLOTH, ball([k[0], k[1], k[2] - 0.006 * hu], [0.021 * hu, 0.022 * hu, 0.017 * hu], ({ t }) => wash(ribbon, 0.5 * t - 0.2), { sides: level ? 5 : 8, rings: level ? 3 : 4 })), 'head');
-  if (bow && !level) for (const x of [1, -1]) {
-    const loop = flow([[0.004, 0, 0], [0.046, 0.034, -0.016], [0.092, 0.034, -0.016], [0.106, 0.004, -0.006], [0.08, -0.016, 0.004], [0.036, -0.008, 0.008], [0.004, 0, 0.006]], 9).map(([a, b, q]) => [x * a * hu, k[1] + b * hu, k[2] + (q - 0.004) * hu]);
-    B(made(CLOTH, tape(loop, (t) => (0.011 + 0.017 * Math.sin(t * Math.PI)) * hu, [0, 0.25, -1], (t, q) => wash(ribbon, 0.3 * Math.cos(t * TAU) - 0.05 - 0.45 * q), { thick: 0.0035 * hu })), sway, 0.35);
+  if (level < 2) B(made(CLOTH, ball([k[0], k[1], k[2] - 0.006 * hu], [0.021 * hu, 0.022 * hu, 0.017 * hu], ({ t }) => wash(ribbon, 0.5 * t - 0.2), { sides: level ? 5 : 8, rings: level ? 3 : 4 })), 'head');
+  if (bow) for (const x of [1, -1]) {
+    const loop = flow([[0.004, 0, 0], [0.046, 0.034, -0.016], [0.092, 0.034, -0.016], [0.106, 0.004, -0.006], [0.08, -0.016, 0.004], [0.036, -0.008, 0.008], [0.004, 0, 0.006]], [8, 6, 4][level]).map(([a, b, q]) => [x * a * hu, k[1] + b * hu, k[2] + (q - 0.004) * hu]);
+    B(made(CLOTH, tape(loop, (t) => (0.011 + 0.017 * Math.sin(t * Math.PI)) * hu, [0, 0.25, -1], (t, q) => wash(ribbon, 0.3 * Math.cos(t * TAU) - 0.05 - 0.45 * q), { thick: (0.0035 + level * 0.004) * hu })), sway, 0.35);
   }
   const Z = (t, l) => face.at(Math.PI, Math.max(t, 0.3), l * hu).z;
   for (const [i, x] of [-1, 1].entries()) {
-    const len = tails[i], T = (f) => 1.0 - f * len, path = flow([[x * 0.004, k[1] / hu, k[2] / hu], [x * 0.034, (m.chin + T(0.2) * m.hh) / hu, Z(0.86, 0.085) / hu], [x * 0.052, (m.chin + T(0.5) * m.hh) / hu, Z(0.68, 0.076) / hu], [x * 0.05, (m.chin + T(0.78) * m.hh) / hu, Z(0.5, 0.09) / hu], [x * 0.074, (m.chin + T(1) * m.hh) / hu, Z(0.4, 0.108) / hu]].map((p) => p.map((v) => v * hu)), level ? 4 : 8);
+    const len = tails[i], T = (f) => 1.0 - f * len, path = flow([[x * 0.004, k[1] / hu, k[2] / hu], [x * 0.034, (m.chin + T(0.2) * m.hh) / hu, Z(0.86, 0.085) / hu], [x * 0.052, (m.chin + T(0.5) * m.hh) / hu, Z(0.68, 0.076) / hu], [x * 0.05, (m.chin + T(0.78) * m.hh) / hu, Z(0.5, 0.09) / hu], [x * 0.074, (m.chin + T(1) * m.hh) / hu, Z(0.4, 0.108) / hu]].map((p) => p.map((v) => v * hu)), [8, 4, 3][level]);
     B(made(CLOTH, tape(path, (t) => hu * lerp(0.0085, 0.032, smoothstep(0, 0.75, t)), (p, t) => new Vector3(0.55 * x * Math.cos(t * 5), 0.15, -1), (t, q) => wash(ribbon, 0.26 * Math.sin(t * 6.5 + x) + 0.08 - 0.5 * q), { thick: (0.003 + level * 0.004) * hu, slant: 0.55 * x })), sway === 'head' ? 'head' : (p) => ['sway', smoothstep(k[1] - 0.02, k[1] - 0.5 * m.hh, p.y)]);
   }
 }

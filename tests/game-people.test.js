@@ -178,3 +178,12 @@ test('the heads of hair of the heroes are few closed shapes: a clean outline fro
 test('the heroes keep the brush in the hand when they bring the drawn talisman down', () => {
   for (const id of ['hero-mang', 'hero-dong']) for (const anim of ['draw', 'stamp']) assert.equal(Math.floor(pose(id, actor({ anim, animTime: 0.4, duration: DURATION[anim], time: 0.5 }))[CH.lid] / LID_TURN + 1e-6), 1, `${id} ${anim}`);
 });
+
+test('the bound hem of the wide sleeve shows its outer side: inside out it draws black', () => {
+  for (const id of ['hero-mang', 'chu', 'zhuyunshou']) for (const level of [0, 1]) {
+    const { mesh } = model(id, level), m = measure(CAST[id]), n = new Vector3(), c = new Vector3(), up = 0.03 * m.k;
+    // The outermost faces beside the hem of the right sleeve look away from the arm.
+    const hem = mesh.faces.map((f) => ({ x: f.center(c).x, y: c.y, out: f.areaNormal(n).normalize().x })).filter((f) => Math.abs(f.y - m.wristY - up / 2) < up && Math.abs(f.out) > 0.5).sort((a, b) => a.x - b.x);
+    assert.ok(hem.length && hem[0].out < 0, `${id}/${level}: ${JSON.stringify(hem.slice(0, 3))}`);
+  }
+});

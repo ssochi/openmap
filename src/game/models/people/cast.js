@@ -45,7 +45,7 @@ export const CAST = {
   // Parcel station: blue work clothes, cap, bar-code scanner.
   xiaoyu: {
     busy: true, hat: true, height: 1.64, head: 1.06, skin: '#fbd6b6', smile: 0.9, smirk: 0.5, hair: ponytail('#3a2a26', { tie: '#f0a03c', fringed: false, y: 0.48, len: 0.17 }), eyes: { color: '#4f3a2c', flick: 1.2 }, brows: { w: 0.9, h: 0.85 },
-    top: { color: '#3f78bd', hem: 0.54, cuff: '#2d5a94', rib: '#2d5a94' }, legs: { color: '#2c3a55', end: 0.095 }, shoes: sneakers('#e9e6de', '#3f78bd'),
+    top: { color: '#4a86cc', sleeveColor: '#2f5f9e', hem: 0.54, cuff: '#f0a03c', rib: '#2d5a94' }, legs: { color: '#2c3a55', end: 0.095 }, shoes: sneakers('#e9e6de', '#3f78bd'),
     wear: [shirtCollar('#2d5a94'), zip('#d9e4ee'), strap('#f0a03c', 1, { w: 0.017, end: 1.75, lift: 0.024 }), pouch('#f0a03c', -1.05, 0.61, { trim: '#c9741c' }), cap('#3f78bd', { edge: 0.73, back: 0.55, lift: 0.028, trim: '#2d5a94', brim: 0.09, badge: '#f0a03c' }), scanner()],
     posture: { elbowL: 1.1, armL: 0.1 }, habit: 'wrist',
   },
