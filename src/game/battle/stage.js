@@ -786,6 +786,7 @@ export class BattleStage {
     fx.burst('scrap', b, 10, { speed: [0.5, 1.6], up: 1.2, colors: ['#f6d77a', '#e8c25a'], size: [0.04, 0.09], life: [0.6, 1], gravity: 4, drag: 1.5, spin: 6 });
     fx.dust(foe, 0.7);
     await this.go(foe, foe.home.x, foe.home.z, 0.2, { back: true, hop: 0.2, yaw: foe.home.yaw });
+    await this.wait(0.5); // time to read what it thinks of the slip
     foe.actor.mood = 'calm';
   }
 
