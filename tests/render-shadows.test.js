@@ -6,7 +6,7 @@ import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Environment } from '../src/render/environment.js';
 import { sceneUniforms } from '../src/render/scene.js';
 import * as clock from '../src/render/timeofday.js';
-import { FAR_REFIT, MOBILE_SHADOWS, NEAR_REFIT } from '../src/render/shadows.js';
+import { FAR_REFIT, MOBILE_SHADOWS, NEAR_END, NEAR_REFIT, nearShadow } from '../src/render/shadows.js';
 import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 
 const RAD = Math.PI / 180, FPS = 30;
@@ -299,6 +299,36 @@ test('desktop: the clock turns every shadow in time, a new world redraws them al
   const seen = new Set();
   for (let i = 0; i < 4; i++) for (const c of s.step({ x: s.eye.x + 0.01 })) seen.add(c);
   assert.deepEqual([...seen].sort(), [0, 1, 2]);
+});
+
+test('texel grid: a point of the world keeps its place between the texels while the camera moves (no swimming)', () => {
+  for (const s of [desktop(), phone()]) {
+    const p = new Vector3(4, ground(4, -9) + 1, -9), q = new Vector3(), n = s.shadow.count, size = s.shadow.mapSize.x;
+    const place = (i) => { q.copy(p).applyMatrix4(s.shadow.getMatrix(i)); return [(q.x * n * size) % 1, (q.y * size) % 1]; };
+    for (let i = 0; i < n; i++) {
+      const at = place(i);
+      for (let k = 0; k < 90; k++) {
+        s.step({ x: s.eye.x + 0.031, z: s.eye.z - 0.017, yaw: s.eye.yaw + 0.004 });
+        place(i).forEach((v, a) => { const d = Math.abs(v - at[a]); assert.ok(Math.min(d, 1 - d) < 0.02, `${n} cascades, ${i}: moved by ${d.toFixed(3)} texels in frame ${k}`); });
+      }
+      s.step({ x: 0, z: 0, yaw: 0 });
+    }
+  }
+});
+
+test('the first cascade is fine enough for a face: under 2 cm on the desktop, under 3.5 cm on a phone', () => {
+  const s = desktop({ fov: 50 }), [data] = s.shadow._cascadeData;
+  assert.ok(data.y <= NEAR_END && data.w < 0.02, `${data.y} m, ${data.w} m a texel`);
+  const [near] = phone({ fov: 68 }).shadow._cascadeData;
+  assert.ok(near.y === MOBILE_SHADOWS.near && near.w < 0.035, `${near.y} m, ${near.w} m a texel`);
+});
+
+test('desktop: somebody who moves close by gets a fresh first cascade with the next frame', () => {
+  const s = desktop();
+  const still = s.count(() => { for (let i = 0; i < 40; i++) s.step({ x: s.eye.x + 0.01 }); });
+  const lively = s.count(() => { for (let i = 0; i < 40; i++) { nearShadow.stale = true; s.step({ x: s.eye.x + 0.01 }); } });
+  assert.ok(still.drawn[0] <= 21 && lively.drawn[0] === 40 && lively.drawn[1] <= still.drawn[1] + 1, `${still.drawn} / ${lively.drawn}`);
+  assert.equal(nearShadow.stale, false);
 });
 
 test('desktop: a pass nobody scheduled draws every cascade', () => {

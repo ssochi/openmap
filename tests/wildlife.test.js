@@ -7,8 +7,9 @@ import { planWildlife } from '../src/world/wildlifePlan.js';
 import { STEP, flutter, LIVE, jump, JUMP, migrate, SOAR, soar } from '../src/world/wildlifeSim.js';
 import { BIRDS, QUADS, birdFlyPose, birdStandPose, cycleLength, quadPose, writeTransform } from '../src/world/wildlifePoses.js';
 import { animalModel, poseMesh, smallLifeModel } from '../src/assets/animals.js';
-import { MAX_BONES, creatureGeometry } from '../src/world/wildlifeRender.js';
+import { CreatureSpecies, MAX_BONES, creatureGeometry } from '../src/world/wildlifeRender.js';
 import { sceneUniforms } from '../src/render/scene.js';
+import { nearShadow } from '../src/render/shadows.js';
 
 const ANIMALS = ['grazer', 'hopper', 'prowler', 'wader', 'groundbird', 'soarer', 'songbird'];
 const BUDGET = { grazer: 1800, hopper: 1200, prowler: 1500, wader: 1100, groundbird: 900, soarer: 600, songbird: 800 };
@@ -216,6 +217,26 @@ test('the layer: records, levels, budgets and shadow casters', () => {
     w.dispose();
     assert.equal(casters.length, 0);
   }
+});
+
+test('computers: an animal casts from the level it is drawn in, and moving close by asks for a fresh first cascade', () => {
+  const s = new CreatureSpecies('grazer', { size: 1.4, far: 200, capacity: 8, casters: [1, 2] });
+  const frame = (x) => {
+    s.begin();
+    for (const d of [4, s.reach[0] + 1, s.reach[1] + 1]) { s.pose.fill(0, s.n * 16, s.n * 16 + 16); s.add(x + d, 0, 0, 1, d, true); }
+    s.commit();
+  };
+  frame(0);
+  for (const c of [0, 1]) s.cast(c, []);
+  assert.deepEqual(s.levels.map((l) => l.n), [1, 1, 1]);
+  assert.deepEqual(s.casters.map((c) => c.levels.map((l) => l.n)), [[1, 1, 1], [2, 1]]);
+  nearShadow.stale = false;
+  frame(0);
+  assert.equal(nearShadow.stale, false, 'nobody moved');
+  frame(0.05);
+  assert.equal(nearShadow.stale, true);
+  nearShadow.stale = false;
+  s.dispose();
 });
 
 test('a frozen clock is a frozen picture; the layer catches up in whole steps', () => {
