@@ -43,9 +43,11 @@ export default function build(map) {
     const u = (x - cx) * dx + (z - cz) * dz, v = (x - cx) * -dz + (z - cz) * dx + Math.sin(u * 0.3) * 1.6;
     return Math.max(0, 1 - (v / w) ** 2);
   };
-  map.scatter('flower.poppy', { area: { x: 6, z: 92, radius: 20 }, density: 1.1, spacing: 0.45, mask: drift(6, 92, 0.75, -0.66, 3.2), seed: 11 });
-  map.scatter('flower.poppy', { area: { x: 30, z: 58, radius: 22 }, density: 0.9, spacing: 0.5, mask: drift(30, 58, 0.9, -0.43, 3.6), seed: 12 });
-  map.scatter('flower.daisy', { area: { x: -12, z: 86, radius: 20 }, density: 1.1, spacing: 0.45, mask: drift(-12, 86, 0.5, -0.87, 3.4), seed: 13 });
+  map.scatter('flower.poppy', { area: { x: 6, z: 92, radius: 20 }, density: 3, spacing: 0.32, mask: drift(6, 92, 0.75, -0.66, 3.2), seed: 11 });
+  map.scatter('flower.poppy', { area: { x: 30, z: 58, radius: 22 }, density: 2.4, spacing: 0.36, mask: drift(30, 58, 0.9, -0.43, 3.6), seed: 12 });
+  map.scatter('flower.daisy', { area: { x: -12, z: 86, radius: 20 }, density: 2.6, spacing: 0.34, mask: drift(-12, 86, 0.5, -0.87, 3.4), seed: 13 });
+  map.scatter('flower.lavender', { area: { x: 14, z: 74, radius: 14 }, density: 2, spacing: 0.4, mask: drift(14, 74, 0.7, -0.71, 1.8), seed: 15 });
+  map.scatter(['bush.round', 'bush.heather'], { count: 14, area: { x: 44, z: 40, radius: 22 }, spacing: 3, grass: true, seed: 16 });
   map.scatter('flower.bluebell', { area: { x: 48, z: 34, radius: 14 }, density: 0.7, spacing: 0.5, seed: 14 });
   map.rocks({ density: 0.3, seed: 4 });
   map.place('rock.boulder', { x: -9.5, z: 94, scale: 2.1, seed: 5, sink: 0.5, rotation: 0.7 });

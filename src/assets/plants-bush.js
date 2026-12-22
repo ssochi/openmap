@@ -368,7 +368,7 @@ export function bushAsset(options = {}) {
 const BUSH_PARAMS = {
   height: 1.15, // nominal height in metres (the seed's habit makes it 0.6 to 1.6 times this)
   spread: 0.66, // radius of the main mass
-  leaves: ['#4a7656', '#76a259', '#b2d07c'], // shade (underside), mid, sunlit crown
+  leaves: ['#3f7a4a', '#70a84b', '#b3d668'], // shade (underside), mid, sunlit crown
   cards: 1, // leaf-card density (0 = smooth cores only)
   sway: 0.08, // wind weight at the top
 };
@@ -383,20 +383,20 @@ defineAsset('bush.round', {
 defineAsset('bush.berry', {
   description: 'Leafy shrub hung with drooping sprays of round berries (berry colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, height: 1.05, leaves: ['#416e54', '#669554', '#a3c674'], berry: '#d4453f', berries: 13, berrySize: 0.05 },
+  params: { ...BUSH_PARAMS, height: 1.05, leaves: ['#37714a', '#5f9a48', '#a3cc60'], berry: '#d4453f', berries: 13, berrySize: 0.05 },
   ...bushAsset({ deco: berries }),
 });
 
 defineAsset('bush.flowering', {
   description: 'Leafy shrub in bloom: trusses of five-petalled blossoms with pale eyes spread over the sunny side (colour is a param).',
   radius: 0.8,
-  params: { ...BUSH_PARAMS, leaves: ['#457257', '#6c9b58', '#aacb7a'], blossom: '#e2709f', eye: '#fff0b8', blossoms: 64, blossomSize: 0.048 },
+  params: { ...BUSH_PARAMS, leaves: ['#3b764c', '#66a14b', '#aad166'], blossom: '#e2709f', eye: '#fff0b8', blossoms: 64, blossomSize: 0.048 },
   ...bushAsset({ deco: blossoms }),
 });
 
 defineAsset('bush.hedge', {
   description: 'Clipped, flat-topped hedge block with softly bulging sides (width runs along X; line several up for a hedgerow).',
   radius: 0.9,
-  params: { ...BUSH_PARAMS, height: 1.0, width: 1.7, depth: 0.75, leaves: ['#437053', '#699754', '#a7c976'] },
+  params: { ...BUSH_PARAMS, height: 1.0, width: 1.7, depth: 0.75, leaves: ['#397349', '#639d48', '#a7cf62'] },
   ...bushAsset({ layout: hedgeLayout, coat: { cardSize: 0.3, tilt: 0.5, perArea: 34 } }),
 });

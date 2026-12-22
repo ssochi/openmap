@@ -22,7 +22,7 @@ defineAsset('fern', {
   params: {
     height: 0.62, // the seed varies it by about a fifth
     fronds: [7, 7],
-    colors: ['#4e7f53', '#7aa85c', '#b5d07e'], // base, mid, tips
+    colors: ['#417f48', '#72ac4e', '#b5d66c'], // base, mid, tips
   },
   ...farLevel((p, rng, level) => {
     const H = p.height * rng.range(0.82, 1.2), n = count(rng, p.fronds), young = 2, a0 = rng() * TAU, fronds = [];

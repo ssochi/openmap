@@ -178,7 +178,7 @@ defineAsset('flower.daisy', {
     petalTip: '#fffef8',
     petalBase: '#dfe3c9',
     center: '#eec04a',
-    head: 0.098, // flower-head diameter
+    head: 0.115, // flower-head diameter
     stem: ['#4c7a48', '#8bb068'],
     leaf: ['#4a7a4c', '#83ab62'],
   },
@@ -214,10 +214,10 @@ defineAsset('flower.poppy', {
   params: {
     height: 0.72, // the seed varies it by about a sixth
     flowers: [2, 3],
-    petal: ['#d64a30', '#f07650'], // base -> rim
+    petal: ['#cf2f1f', '#f0603a'], // base -> rim
     heart: '#3b2a2c',
     pod: '#a9b77e',
-    head: 0.09, // flower diameter
+    head: 0.125, // flower diameter
     stem: ['#4f7a4a', '#92b070'],
     leaf: ['#517f52', '#8bb06c'],
   },
@@ -317,7 +317,7 @@ defineAsset('flower.wild', {
     colors: ['#f4d25c', '#f7f4ea', '#88a5e4', '#f3a5bf', '#b8a0e2', '#fbf6e2'],
     eye: '#f6dc84',
     blossoms: [7, 8],
-    size: 0.068, // blossom diameter
+    size: 0.082, // blossom diameter
     stem: ['#4d7c48', '#8db169'],
     leaf: ['#4b7b4c', '#86ad63'],
   },

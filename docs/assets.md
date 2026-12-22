@@ -14,81 +14,112 @@
 | `tree.spruce` | Tall, narrow old spruce (~18 m) with a bare foot and hanging boughs, for mountain slopes and skylines. | 6.0 × 18.9 | 0.5 | 1590 | `height: 18`<br/>`spread: 2.3`<br/>`trunk: 0.32`<br/>`tiers: 12`<br/>`leaves: ["#1d443c","#336650","#76a266"]`<br/>`bark: ["#6a5548","#9a7f68"]`<br/>`snow: 0` |
 | `tree.dead` | Dead tree: thick weathered trunk with root flare, a broken top and heavy gnarled limbs ending in bare twigs. | 5.9 × 8.2 | 0.6 | 1272 | `height: 6.5`<br/>`trunk: 0.36`<br/>`bark: ["#55483f","#a99c8b"]` |
 
-### grass
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `grass.pampas` | Tall plume grass (~1.8 m): a fountain of long arching blades under feathery cream plumes that glow when back-lit. | 1.7 × 1.9 | 0.6 | 130 | `height: 1.8`<br/>`blades: [14,16]`<br/>`colors: ["#31592a","#7a9f45","#d3d08a"]`<br/>`plumes: [3,4]`<br/>`plume: ["#cfa97c","#f6e2b4"]` |
-
 ### flower
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `flower.foxglove` | Tall foxglove spire (~1.15 m): a one-sided column of hanging magenta bells with pale lips, over a leaf rosette. | 0.5 × 1.2 | 0.22 | 131 | `height: 1.15`<br/>`spires: [1,2]`<br/>`bells: 7`<br/>`bell: ["#a3187a","#ee62b8"]`<br/>`lip: "#ffc4e6"`<br/>`stem: ["#3d6f30","#8cab62"]`<br/>`leaf: ["#2d652b","#6ea445"]` |
-
-### plant
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `plant.clover` | Low carpet of clover (~0.15 m): overlapping three-part leaves with pale marks and a few white pompom blossoms. | 1.0 × 0.2 | 0.45 | 127 | `size: 0.42`<br/>`height: 0.13`<br/>`leaves: [12,14]`<br/>`colors: ["#2f7a2e","#66b83f"]`<br/>`mark: "#c9f09a"`<br/>`blossoms: [1,2]`<br/>`blossom: ["#f1c6dc","#fffdf6"]` |
+| `flower.daisy` | Clump of white daisies with golden eyes on thin curved stems, some half open (~0.65 m). | 0.3 × 0.7 | 0.18 | 103 | `height: 0.66`<br/>`flowers: [2,3]`<br/>`petals: 8`<br/>`petal: "#f6f5ee"`<br/>`petalTip: "#fffef8"`<br/>`petalBase: "#dfe3c9"`<br/>`center: "#eec04a"`<br/>`head: 0.115`<br/>`stem: ["#4c7a48","#8bb068"]`<br/>`leaf: ["#4a7a4c","#83ab62"]` |
+| `flower.poppy` | Field poppies: four broad silky petals in a soft orange-red bowl around a dark heart, with half-open flowers and nodding buds (~0.7 m). | 0.4 × 0.7 | 0.18 | 134 | `height: 0.72`<br/>`flowers: [2,3]`<br/>`petal: ["#cf2f1f","#f0603a"]`<br/>`heart: "#3b2a2c"`<br/>`pod: "#a9b77e"`<br/>`head: 0.125`<br/>`stem: ["#4f7a4a","#92b070"]`<br/>`leaf: ["#517f52","#8bb06c"]` |
+| `flower.bluebell` | Arched stems hung with rows of nodding blue bells that glow softly at dusk, over strap leaves (~0.6 m). | 0.6 × 0.6 | 0.18 | 141 | `height: 0.6`<br/>`stems: [2,3]`<br/>`bell: ["#5667c4","#97a8ee"]`<br/>`glow: "#3f56ff"`<br/>`glowIntensity: 0.22`<br/>`stem: ["#4a7a4a","#83aa66"]`<br/>`leaf: ["#48764c","#7da562"]` |
+| `flower.wild` | Loose spray of small white, yellow, blue and pink wildflowers on thin branching stems (~0.6 m). | 0.4 × 0.6 | 0.2 | 122 | `height: 0.63`<br/>`colors: ["#f4d25c","#f7f4ea","#88a5e4","#f3a5bf","#b8a0e2","#fbf6e2"]`<br/>`eye: "#f6dc84"`<br/>`blossoms: [7,8]`<br/>`size: 0.082`<br/>`stem: ["#4d7c48","#8db169"]`<br/>`leaf: ["#4b7b4c","#86ad63"]` |
+| `flower.foxglove` | Foxglove spire (~1.1 m): a one-sided column of hanging bells, large below and shrinking to buds at the tip, over a leaf rosette. | 0.5 × 1.0 | 0.22 | 142 | `height: 1.1`<br/>`spires: [1,2]`<br/>`bells: 8`<br/>`bell: ["#a8568f","#dc93bf"]`<br/>`lip: "#f3cfe0"`<br/>`stem: ["#557f4c","#9cb67a"]`<br/>`leaf: ["#4a784c","#85ab64"]` |
 
 ### bush
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `bush.thorn` | Dry thorn bush for arid ground (~0.9 m): tangled sun-bleached twigs with thorns and a sparse haze of small olive leaves. | 1.8 × 1.1 | 0.75 | 519 | `height: 0.9`<br/>`spread: 0.7`<br/>`branches: [7,9]`<br/>`bark: ["#3b2d23","#a8926f"]`<br/>`thorn: "#e3d3ad"`<br/>`leaves: ["#55632f","#a3ab57"]`<br/>`leafiness: 1` |
-| `bush.jungle` | Big-leaved jungle shrub (~1.3 m): huge glossy paddle leaves on arching stalks, young ones upright in the middle. | 2.1 × 1.3 | 0.9 | 330 | `height: 1.3`<br/>`leaves: [11,14]`<br/>`colors: ["#0f3a26","#1f7a35","#63bd45"]`<br/>`vein: "#c4ec8e"`<br/>`stalk: ["#2c5a2a","#5f9a3e"]`<br/>`margin: null` |
-| `bush.round` | Dense leafy shrub (~1.2 m) built from layered leaf clumps: bright crowns, cool shaded undersides. | 1.7 × 1.2 | 0.8 | 709 | `height: 1.15`<br/>`spread: 0.62`<br/>`leaves: ["#1d5231","#55a637","#bfe25c"]`<br/>`cards: 1`<br/>`sway: 0.08` |
-| `bush.berry` | Leafy shrub dotted with clusters of glossy berries that catch the light (berry colour is a param). | 1.6 × 1.0 | 0.8 | 1137 | `height: 1`<br/>`spread: 0.62`<br/>`leaves: ["#1a4a31","#438c37","#a2cf56"]`<br/>`cards: 0.9`<br/>`sway: 0.08`<br/>`berry: "#e0263f"`<br/>`berries: 10`<br/>`berrySize: 0.04` |
-| `bush.flowering` | Leafy shrub in full bloom, covered in many-petalled blossoms with pale eyes (colour is a param). | 1.5 × 1.1 | 0.8 | 869 | `height: 1.15`<br/>`spread: 0.62`<br/>`leaves: ["#1c4f33","#479038","#a2d056"]`<br/>`cards: 1`<br/>`sway: 0.08`<br/>`blossom: "#ff4f9e"`<br/>`eye: "#fff0b0"`<br/>`blossoms: 34`<br/>`blossomSize: 0.09` |
-| `bush.hedge` | Clipped, flat-topped hedge block of dense leaf clumps (width runs along X; line several up for a hedgerow). | 2.2 × 1.1 | 0.9 | 761 | `height: 1`<br/>`spread: 0.62`<br/>`leaves: ["#17482c","#3f8a35","#9fd155"]`<br/>`cards: 1`<br/>`sway: 0.08`<br/>`width: 1.7`<br/>`depth: 0.75` |
-
-### flower
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `flower.daisy` | Clump of tall white daisies with golden centres (~0.7 m, stands above meadow grass). | 0.4 × 0.8 | 0.18 | 114 | `height: 0.72`<br/>`flowers: [3,4]`<br/>`petals: 12`<br/>`petal: "#fdfdf6"`<br/>`petalTip: "#ffffff"`<br/>`petalBase: "#f1e9b4"`<br/>`center: "#f6b81c"`<br/>`head: 0.17`<br/>`stem: ["#3f7a2c","#86b84c"]`<br/>`leaf: ["#33702a","#6fa843"]` |
-| `flower.poppy` | Red field poppies: silky cup-shaped flowers with dark hearts on tall wiry stems (~0.75 m). | 0.4 × 0.9 | 0.18 | 139 | `height: 0.76`<br/>`flowers: [2,3]`<br/>`petal: ["#a80f22","#f2222b"]`<br/>`heart: "#1c1412"`<br/>`pod: "#7c8c46"`<br/>`head: 0.14`<br/>`stem: ["#44752d","#86ad52"]`<br/>`leaf: ["#44752f","#7ca35a"]` |
-| `flower.bluebell` | Arched stems hung with rows of nodding blue bells that glow softly at dusk (~0.65 m). | 0.5 × 0.6 | 0.18 | 150 | `height: 0.66`<br/>`stems: [2,3]`<br/>`bell: ["#2c3cc6","#7f8dff"]`<br/>`glow: "#3f56ff"`<br/>`glowIntensity: 0.35`<br/>`stem: ["#3a7434","#77a84e"]`<br/>`leaf: ["#2c672d","#5d9a45"]` |
-| `flower.wild` | Loose spray of small mixed-colour wildflowers on branching stems (~0.6 m). | 0.4 × 0.7 | 0.2 | 99 | `height: 0.62`<br/>`colors: ["#ffd02a","#ff6a9e","#ffffff","#a47aff","#ff8a2a"]`<br/>`eye: "#fff3a0"`<br/>`blossoms: [9,12]`<br/>`size: 0.1`<br/>`stem: ["#427f2f","#82b84e"]`<br/>`leaf: ["#36702b","#78b04a"]` |
-
-### fern
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `fern` | Rosette of arching, feathery fern fronds with fresh upright shoots in the middle (~0.7 m). | 1.4 × 0.6 | 0.45 | 102 | `height: 0.7`<br/>`fronds: [9,12]`<br/>`colors: ["#153c26","#2f7d31","#8ac646"]` |
+| `bush.round` | Leafy shrub of 3-7 big rounded clumps, sunlit on top and cool underneath; the seed picks the habit (domed, wide, tall, lopsided, twin-headed; 0.6-1.8 m). | 1.7 × 1.9 | 0.8 | 738 | `height: 1.15`<br/>`spread: 0.66`<br/>`leaves: ["#3f7a4a","#70a84b","#b3d668"]`<br/>`cards: 1`<br/>`sway: 0.08` |
+| `bush.berry` | Leafy shrub hung with drooping sprays of round berries (berry colour is a param). | 1.6 × 1.7 | 0.8 | 1382 | `height: 1.05`<br/>`spread: 0.66`<br/>`leaves: ["#37714a","#5f9a48","#a3cc60"]`<br/>`cards: 1`<br/>`sway: 0.08`<br/>`berry: "#d4453f"`<br/>`berries: 13`<br/>`berrySize: 0.05` |
+| `bush.flowering` | Leafy shrub in bloom: trusses of five-petalled blossoms with pale eyes spread over the sunny side (colour is a param). | 1.8 × 1.2 | 0.8 | 1244 | `height: 1.15`<br/>`spread: 0.66`<br/>`leaves: ["#3b764c","#66a14b","#aad166"]`<br/>`cards: 1`<br/>`sway: 0.08`<br/>`blossom: "#e2709f"`<br/>`eye: "#fff0b8"`<br/>`blossoms: 64`<br/>`blossomSize: 0.048` |
+| `bush.hedge` | Clipped, flat-topped hedge block with softly bulging sides (width runs along X; line several up for a hedgerow). | 2.0 × 1.1 | 0.9 | 510 | `height: 1`<br/>`spread: 0.66`<br/>`leaves: ["#397349","#639d48","#a7cf62"]`<br/>`cards: 1`<br/>`sway: 0.08`<br/>`width: 1.7`<br/>`depth: 0.75` |
 
 ### grass
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `grass.tuft` | Tall wild-grass clump: arching blades fading to straw at the tips, with nodding seed plumes (~0.9 m). | 1.0 × 1.1 | 0.22 | 135 | `height: 0.9`<br/>`blades: [14,18]`<br/>`colors: ["#2a5c22","#6aa23a","#d2dc7a"]`<br/>`seedHeads: [2,3]`<br/>`seedColor: "#e2d193"` |
-
-### reed
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `reed.cattail` | Lakeside reeds: long arching strap leaves around velvety brown cattail spikes (~1.7 m). | 1.3 × 1.7 | 0.25 | 145 | `height: 1.7`<br/>`leaves: [5,7]`<br/>`stems: [2,3]`<br/>`colors: ["#2f5f2a","#6b9e3e","#c3cd70"]`<br/>`head: ["#3f2616","#8a5a34"]` |
-
-### mushroom
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `mushroom.red` | Plump red toadstool with white warts, a bulbous foot and a youngster or two at its side. | 0.4 × 0.3 | 0.15 | 155 | `size: 0.26`<br/>`cap: ["#b3121a","#ff4530"]`<br/>`spots: "#fff8ea"`<br/>`stem: "#f6eeda"`<br/>`gills: "#eadcbc"`<br/>`count: [1,2]` |
-| `mushroom.brown` | Huddle of small brown woodland mushrooms of one species, caps tilting every which way. | 0.2 × 0.2 | 0.12 | 119 | `size: 0.16`<br/>`cap: ["#5f351c","#c08a52"]`<br/>`stem: "#efe3cb"`<br/>`gills: "#d8c3a0"`<br/>`count: [3,4]` |
-| `mushroom.glow` | Cluster of slender bell-capped mushrooms that glow and softly pulse in the dark (night accent, ~0.25 m). | 0.3 × 0.3 | 0.14 | 144 | `size: 0.26`<br/>`cap: ["#1f6f86","#6fd6d0"]`<br/>`stem: "#a9cfc8"`<br/>`gills: "#9fe8de"`<br/>`glow: "#25c8c0"`<br/>`glowIntensity: 0.45`<br/>`count: [3,4]` |
-
-### lily
-
-| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
-| --- | --- | --- | --- | --- | --- |
-| `lily.pad` | A few floating lily pads (notched, veined, glossy) with an optional water-lily blossom; lies on y = 0. | 1.0 × 0.1 | 0.5 | 110 | `pads: [3,4]`<br/>`size: 0.32`<br/>`colors: ["#3f8532","#86c653"]`<br/>`rim: "#a8574a"`<br/>`flower: 0.7`<br/>`petal: ["#fffafc","#ff8fbd"]`<br/>`center: "#ffd34a"` |
+| `grass.pampas` | Tall plume grass (~1.8 m): a fountain of long arching blades under feathery cream plumes that glow when back-lit. | 1.3 × 1.7 | 0.6 | 118 | `height: 1.8`<br/>`blades: [10,12]`<br/>`colors: ["#4c7450","#8ba862","#d0cf98"]`<br/>`plumes: [3,4]`<br/>`plume: ["#c9ad86","#f1e4c4"]` |
 
 ### plant
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `plant.broadleaf` | Low hosta-like plant: a rosette of big, glossy, folded leaves on arching stalks (~0.5 m). | 1.0 × 0.4 | 0.35 | 112 | `height: 0.5`<br/>`leaves: [7,9]`<br/>`colors: ["#143c22","#2a7a2f","#6cb843"]`<br/>`vein: "#c9ea8a"`<br/>`margin: null` |
+| `plant.clover` | Low carpet of clover (~0.15 m): overlapping three-part leaves with pale marks and a few white pompom blossoms. | 0.9 × 0.2 | 0.45 | 144 | `size: 0.4`<br/>`height: 0.13`<br/>`leaves: [12,13]`<br/>`colors: ["#4f8455","#8ab968"]`<br/>`mark: "#c4dfa2"`<br/>`blossoms: [2,3]`<br/>`blossom: ["#ecc4d2","#fdfaf2"]` |
+
+### bush
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `bush.thorn` | Dry thorn bush for arid ground (~0.9 m): tangled sun-bleached twigs with thorns and a sparse haze of small olive leaves. | 1.8 × 1.1 | 0.75 | 954 | `height: 0.9`<br/>`spread: 0.7`<br/>`branches: [6,8]`<br/>`bark: ["#75604f","#bcaa8d"]`<br/>`thorn: "#ddd0b2"`<br/>`leaves: ["#74804f","#aeb677"]`<br/>`leafiness: 1` |
+| `bush.jungle` | Big-leaved jungle shrub (~1.3 m): broad paddle leaves on arching stalks, young ones upright in the middle. | 1.8 × 1.0 | 0.9 | 420 | `height: 1.3`<br/>`leaves: [11,14]`<br/>`colors: ["#3a6a52","#559159","#97c375"]`<br/>`vein: "#bfe09c"`<br/>`stalk: ["#4b7650","#83ab66"]`<br/>`margin: null` |
+| `bush.heather` | Low cushion of heather (~0.45 m, 1 m wide): dense upright sprigs, green at the foot and crowded with small mauve flowers. | 1.0 × 0.5 | 0.55 | 607 | `height: 0.45`<br/>`spread: 0.55`<br/>`leaves: ["#4c7356","#6c945c","#94b06e"]`<br/>`bloom: ["#a878ab","#dcb2d4"]`<br/>`flowering: 0.85`<br/>`sprigs: 1`<br/>`sway: 0.05` |
+
+### plant
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `plant.tallgrass` | A drift of tall wild grass, 2-3 m across: loose ranks of leaning blades fading to straw, with a few seed plumes (place several side by side for a field). | 3.2 × 1.2 | 1.1 | 139 | `height: 0.95`<br/>`size: 1.25`<br/>`colors: ["#5b8a50","#9cbf69","#d6d699"]`<br/>`blades: 17`<br/>`tufts: 34`<br/>`plumes: [3,5]`<br/>`seedColor: "#dfcf9f"` |
+
+### ground
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `ground.litter` | Fallen leaves and a few twigs lying loosely on the forest floor (~1.2 m patch, casts no shadow). | 1.1 × 0.1 | 0.5 | 57 | `size: 0.58`<br/>`leaves: [12,14]`<br/>`twigs: [1,2]`<br/>`leafSize: 0.12`<br/>`colors: ["#b48e5f","#a27a57","#c4a670","#8f7f5a","#99a06c"]`<br/>`twig: "#77614d"` |
+
+### vine
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `vine.hanging` | Curtain of ivy-like vines (2.4 m tall, ~1.4 m wide) hanging down a wall, ledge or branch: its top edge is at `height`, the back is flat at z = 0 and it faces +Z. | 1.5 × 2.3 | 0.7 | 318 | `height: 2.4`<br/>`width: 1.4`<br/>`strands: [6,7]`<br/>`leafSize: 0.17`<br/>`colors: ["#456f56","#659459","#9bc073"]`<br/>`stem: "#6b7350"` |
+
+### plant
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `plant.thistle` | Thistle (~0.9 m): a branching stem with jagged grey-green leaves and purple brush heads on round spiny buds. | 0.5 × 0.9 | 0.22 | 150 | `height: 0.86`<br/>`heads: [3,3]`<br/>`bloom: ["#8d5aa0","#c993cf"]`<br/>`bud: ["#6b8f66","#9fb886"]`<br/>`head: 0.062`<br/>`stem: ["#557a58","#9ab389"]`<br/>`leaf: ["#557f61","#a3be8f"]` |
+
+### flower
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `flower.lavender` | Lavender clump (~0.6 m): a fan of thin stems with slender violet flower spikes over grey-green leaves; plant it in drifts. | 0.4 × 0.6 | 0.24 | 134 | `height: 0.6`<br/>`spikes: [9,11]`<br/>`bloom: ["#7a6cb8","#b3a2e0"]`<br/>`stem: ["#688a68","#9db58c"]`<br/>`leaf: ["#5f8468","#a0b98c"]` |
+
+### fern
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `fern` | Rosette of arching fern fronds: paired leaflets tapering to the tip, fresh upright shoots in the middle (~0.6 m). | 1.5 × 0.6 | 0.45 | 140 | `height: 0.62`<br/>`fronds: [7,7]`<br/>`colors: ["#417f48","#72ac4e","#b5d66c"]` |
+
+### grass
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `grass.tuft` | Clump of tall wild grass: arching blades fading to straw at the tips, with nodding seed plumes (~0.85 m). | 1.1 × 0.9 | 0.22 | 104 | `height: 0.85`<br/>`blades: [22,26]`<br/>`colors: ["#4c7746","#86a95a","#cbcf8e"]`<br/>`seedHeads: [2,3]`<br/>`seedColor: "#dccb98"` |
+
+### reed
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `reed.cattail` | Lakeside reeds: long arching strap leaves around velvety brown cattail spikes (~1.7 m). | 1.1 × 1.9 | 0.25 | 90 | `height: 1.7`<br/>`leaves: [7,9]`<br/>`stems: [2,3]`<br/>`colors: ["#48724a","#7fa45c","#c3cb8a"]`<br/>`head: ["#5a4030","#a07a56"]` |
+
+### mushroom
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `mushroom.red` | Plump toadstool with a rounded red cap, pale warts and a bulbous foot, a youngster or two at its side. | 0.3 × 0.2 | 0.15 | 152 | `size: 0.24`<br/>`cap: ["#ac3329","#d95a3e"]`<br/>`spots: "#fbf3e2"`<br/>`stem: "#f3ead6"`<br/>`gills: "#e6dac0"`<br/>`count: [1,2]` |
+| `mushroom.brown` | Huddle of small brown woodland mushrooms of one species with smooth rounded caps, tilting every which way. | 0.2 × 0.1 | 0.12 | 126 | `size: 0.15`<br/>`cap: ["#85604a","#cda47a"]`<br/>`stem: "#ece0c9"`<br/>`gills: "#d6c4a6"`<br/>`count: [3,4]` |
+| `mushroom.glow` | Cluster of slender bell-capped mushrooms that glow and softly pulse in the dark (night accent, ~0.25 m). | 0.4 × 0.2 | 0.14 | 152 | `size: 0.25`<br/>`cap: ["#6f9aa6","#c3dcd8"]`<br/>`stem: "#c6dcd4"`<br/>`gills: "#b9e6dc"`<br/>`glow: "#25c8c0"`<br/>`glowIntensity: 0.2`<br/>`count: [3,4]` |
+
+### lily
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `lily.pad` | A few floating lily pads (round, notched, veined) with an optional many-petalled water lily; lies on y = 0. | 1.1 × 0.1 | 0.5 | 76 | `pads: [3,5]`<br/>`size: 0.32`<br/>`colors: ["#4a7f5a","#8cb972"]`<br/>`rim: "#b07f66"`<br/>`flower: 0.7`<br/>`petal: ["#fffaf6","#f3a9c4"]`<br/>`center: "#f2cf62"` |
+
+### plant
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `plant.broadleaf` | Low hosta-like plant: a rosette of broad, folded, softly veined leaves on arching stalks (~0.45 m). | 0.9 × 0.3 | 0.35 | 135 | `height: 0.46`<br/>`leaves: [8,9]`<br/>`colors: ["#4c7d56","#70a35a","#aece7b"]`<br/>`vein: "#c3dc9c"`<br/>`margin: null` |
 
 ### rock
 
