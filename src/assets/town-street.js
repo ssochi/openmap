@@ -79,7 +79,7 @@ define('town.busStop', {
     k.box(PAINT, [0, 2.56, -0.04], [w + 0.4, 0.14, 1.68], '#f7f5ea', { faces: 'xXyYzZ', r: 0.05 }); k.box(PAINT, [0, 2.62, 0.808], [w + 0.44, 0.4, 0.05], p.color, { faces: 'xXYzZ', r: 0.015 });
     if (!L) { frame(k, PAINT, (u, v, o) => [u, 2.62 + v, 0.833 + o], -w / 2 - 0.17, w / 2 + 0.17, -0.155, 0.155, 0.035, -0.01, 0.025, mix(p.color, '#fff3cf', 0.5), { inner: 0, bevel: 0.01 }); k.box(GLASS, [0, 2.47, 0.05], [w * 0.7, 0.05, 0.16], '#fff6dc', { faces: 'xXyzZ' }); }
     for (const s of [1, -1]) { // glass wall between the posts, the sky on it
-      const at = (u, v, o) => [s * u, v, -0.66 + s * o], glass = [mix(PANE[0], PANE[1], 0.5), mul(PANE[1], 1.1)], cut = L ? [-2.3, 2.3] : [-2.3, -0.72, 0.8, 2.3].map((x) => x * s).sort((a, b) => a - b);
+      const at = (u, v, o) => [s * u, v, -0.66 + s * o], glass = [mix(PANE[0], PANE[1], 0.75), mix(PANE[1], '#ffffff', 0.35)], cut = L ? [-2.3, 2.3] : [-2.3, -0.72, 0.8, 2.3].map((x) => x * s).sort((a, b) => a - b);
       for (let i = 0; i + 1 < cut.length; i++) pane(k, at, cut[i], cut[i + 1], 0.35, 2.3, 0.01, glass);
     }
     if (L < 2) { for (const x of [-1.95, -0.72, 0.8, 2]) k.beam(PAINT, [x, 0.3, -0.64], [x, 2.45, -0.64], 0.05, 0.05, { colors: c, end: null }); if (!L) for (const y of [0.33, 2.32]) k.beam(PAINT, [-w / 2 + 0.12, y, -0.65], [w / 2 - 0.12, y, -0.65], 0.06, 0.06, { colors: c, end: null }); }
@@ -552,6 +552,7 @@ define('town.tub', {
       const T = [P(a0, RR[2], Y[2]), P(a1, RR[2], Y[2]), P(a1, R * 0.93, Y[2] - 0.012), P(a0, R * 0.93, Y[2] - 0.012)]; k.face(WOOD, T.reverse(), mul(c, 1.16)); k.face(WOOD, [P(a0, R * 0.93, Y[2] - 0.012), P(a1, R * 0.93, Y[2] - 0.012), P(a1, R * 0.9, 0.34), P(a0, R * 0.9, 0.34)].reverse(), [mul(c, 0.62), mul(c, 0.62), mul(c, 0.95), mul(c, 0.95)]);
       if (tall) { k.rod(WOOD, [P((a0 + a1) / 2 - 0.09, R * 1.02, 0.565), P((a0 + a1) / 2 + 0.09, R * 1.02, 0.565)], 0.022, 0.022, { sides: 6, colors: ['#7a5232', '#7a5232'], end: '#5d3d25' }); }
     }
+    if (!L) k.turn(WOOD, [[R * 0.862, -0.05], [R * 0.98, 0.455]], n, (i) => mul(wood, [0.4, 0.55][i]), { cap: false }); // behind the joints
     const water = (r, y, c) => k.face(GLAZE, Array.from({ length: n }, (_, i) => [Math.cos((-i / n) * TAU) * r, y, Math.sin((-i / n) * TAU) * r]), mul(c, 1));
     water(R * 0.93, 0.38, '#7cc4c0'); if (!L) { water(R * 0.8, 0.383, '#93d5cc'); water(R * 0.5, 0.386, '#b0e4d6'); }
     if (L > 1) return;

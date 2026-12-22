@@ -250,7 +250,7 @@ define('town.hallFront', {
   signs: (p) => [{ id: 'hall-big', at: [0, 4.62, p.d / 2 + 0.94], w: 6.6, h: 1.5, glow: 0.9 }, { id: 'motto-l', at: [-3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }, { id: 'motto-r', at: [3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }],
   anchors: (p) => ({ glow: [[-4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8], [4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8]] }),
   build(k, p) {
-    const { w, d, h } = p, L = k.level, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, white = weathered('#ffeccb', { top: h, seed: 4, foot: 1.1 });
+    const { w, d, h } = p, L = k.level, W = walls(w, d), F = W.front, e = w / 2, z = d / 2, white = weathered('#ffe0b0', { top: h, seed: 4, foot: 1.1 });
     for (const n of ['front', 'back', 'left', 'right']) wall(k, WALL, W[n], -W[n].half, W[n].half, -0.6, h, white, { step: 2.4 });
     const ridge = h + 2.05, hz = z + 0.7;
     for (const s of [-1, 1]) { const P = (q, v) => [s * e, v, s > 0 ? -q : q]; k.face(WALL, [P(-z, h), P(z, h), P(0, ridge - 0.25)], mul(CREAM, 1)); }
