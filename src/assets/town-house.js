@@ -3,8 +3,8 @@
 // temple. The front looks towards +Z, the ground is y = 0, the foot reaches 0.7 m below. The ground floor is a list of
 // bays (shopBays): recesses whose back wall is painted by the sign layer (houseSigns), so every shop has goods in it.
 import {
-  BRASS, BUSH, CLAY, CONCRETE, GLASS, GLAZE, LEAF, LEAVES, METAL, PAINT, PANE, RUBBER, SLATE, STEEL, STONE, STRAW, TAU, WALL, WOOD,
-  belt, bricks, clamp, col, corner, cushion, define, drum, frame, lerp, mended, mix, mul, panel, plan, rect, run, shadeRows, skin, smoothstep, tiles, wall, walls, weathered, wrap,
+  BRASS, CLAY, CONCRETE, GLASS, GLAZE, LEAF, LEAVES, METAL, PAINT, PANE, RUBBER, SLATE, STEEL, STONE, STRAW, TAU, WALL, WOOD,
+  belt, bricks, clamp, col, corner, cushion, define, drum, frame, lerp, mended, mix, mul, panel, plan, rect, run, shadeRows, skin, tiles, wall, walls, weathered, wrap,
 } from './town-kit.js';
 import { Vector3 } from 'three';
 import { awning, balustrade, flowerBox, lantern, pane, pipe, potted, railing, reveal, ribbed, shrub, shutter, swanLamp, tileRun, tiledRoof, vent, vine, washing, window_ } from './town-parts.js';
@@ -112,7 +112,7 @@ function sideWindows(S, W, at) {
   if (p.mural && at === W.right) return out;
   for (let i = 0; i < p.floors; i++) {
     const y = i ? G + (i - 1) * U : 0, f = at === W.left ? 1 : -1; // towards the front
-    if (back) for (const u of [-h * 0.5, h * 0.5]) out.push({ u, v: y + 1.72, w: 1.2, h: 1.2, floor: i });
+    if (back) for (const u of [-h * 0.5, h * 0.5]) out.push({ u, v: y + 1.72, w: 1.2, h: 1.2, floor: i, hood: i === 1 });
     else if (i) out.push({ u: f * h * 0.42, v: y + 1.72, w: 1.4, h: 1.36, floor: i, hood: 1 }, { u: -f * h * 0.38, v: y + 1.72, w: 0.92, h: 1.36, floor: i, hood: i % 2 });
     else if (at === W.right || !p.stairs) out.push({ u: f * h * 0.42, v: 2.35, w: 1.4, h: 0.72, floor: 0, transom: 1 });
   }
@@ -124,7 +124,7 @@ const DADO = 1.1; // height of the painted foot of the side walls
 function tileHouse(k, params) {
   const S = houseShape(params), { p, G, U, top, parapet, face } = S, L = k.level, crown = top + parapet;
   const ov = p.mural || p.stairs ? 0 : OVER, W = walls(p.w, p.d), Wu = walls(p.w + ov * 2, p.d + OVER * 2), e = p.w / 2, z = p.d / 2, eu = e + ov, zu = z + OVER, r = L ? 0 : ROUND;
-  p.trim = '#' + mix(p.trim, '#ffdc9c', 0.2).getHexString(); // white in the shade turns blue: a drop of ochre in it
+  p.trim = '#' + mix(p.trim, '#ffd68c', 0.27).getHexString(); // white in the shade turns blue: a drop of ochre in it
   Object.assign(S, { W, Wu, eu, zu, crown });
   const side = col(p.side), foot = mix(p.accent, p.side, 0.4), front = col(p.wall), pale = mix(p.trim, p.side, 0.25);
   k.warp = S.warp;
@@ -132,15 +132,18 @@ function tileHouse(k, params) {
   const high = [...floors.map((v) => ({ v: v - 0.1, reach: 0.6, dark: 0.24 })), { v: crown - 0.36, reach: 1.1, dark: 0.32 }];
 
   // Side and back walls: a painted foot, pale plaster, windows that sit deep in it.
+  const tones = {};
   ['left', 'right', 'back'].forEach((name, n) => {
     const at = W[name], up = Wu[name], q = sideWindows(S, W, at), sills = (l) => l.map((s) => ({ u0: s.u - s.w / 2 - 0.13, u1: s.u + s.w / 2 + 0.13, v: s.v - s.h / 2 - 0.12, reach: 0.55, dark: 0.2 }));
     const g = q.filter((s) => !s.floor), f = q.filter((s) => s.floor), hg = [...under, ...sills(g)], hu = [...high, ...sills(f)];
-    const low = weathered(foot, { top: 1.6, seed: n + 1, foot: 0.8, hang: hg }), mid = weathered(side, { top: crown * 0.8, seed: n + 4, foot: 0, hang: hg }), hi = weathered(side, { top: crown, seed: n + 4, foot: 0, hang: hu }), step = L || name === 'back' ? 2.8 : p.floors > 2 ? 2.2 : 1.7;
+    const low = weathered(foot, { top: 1.6, seed: n + 1, foot: 0.8, hang: hg }), mid = weathered(side, { top: crown * 0.8, seed: n + 4, foot: 0, hang: hg }), hi = weathered(side, { top: crown, seed: n + 4, foot: 0, hang: hu }), step = L || p.floors > 2 ? 2.2 : name === 'back' ? 1.9 : 1.7;
+    tones[name] = [(u, v) => (v < DADO ? low : mid)(u, v), hi];
     if (L > 1) { skin(k, WALL, at, -at.half, at.half, -0.7, G, (u, v) => (v < 1 ? mul(mix(foot, side, 0.5), 0.88) : mid(u, v - 0.4))); skin(k, WALL, up, -up.half, up.half, G, crown, (u, v) => hi(u, v)); return; }
     skin(k, WALL, at, -at.half + r, at.half - r, -0.7, G - 0.04, (u, v) => (v < DADO ? low : mid)(u, v), { holes: g.map(hole), vs: [0, 0.8, DADO - 0.05, DADO + 0.05, ...shadeRows(hg.slice(0, 1))], step });
     skin(k, WALL, up, -up.half + r, up.half - r, G, crown, hi, { holes: f.map(hole), vs: shadeRows(high), step });
-    if (!L) for (const [w, h, v0, v1, fn, vs] of [[e, z, -0.7, G - 0.04, (v) => (v < DADO ? low : mid)(at.half, v), [0, 0.8, DADO - 0.05, DADO + 0.05, G - 0.6]], [eu, zu, G, crown, (v) => hi(up.half, v), shadeRows(high)]]) {
-      if (n === 2) for (const s of [-1, 1]) corner(k, WALL, s * (w - r), -h + r, r, s > 0 ? -Math.PI / 2 : -Math.PI, v0, v1, fn, vs);
+    if (!L && n === 2) for (const s of [-1, 1]) for (const [f, w, h, v0, v1, vs] of [[0, e, z, -0.7, G - 0.04, [0, 0.8, DADO - 0.05, DADO + 0.05, G - 0.6]], [1, eu, zu, G, crown, shadeRows(high)]]) {
+      const back = (v) => tones.back[f](-s * w, v), flank = (v) => tones[s > 0 ? 'right' : 'left'][f](s * h, v);
+      corner(k, WALL, s * (w - r), -h + r, r, s > 0 ? -Math.PI / 2 : -Math.PI, v0, v1, (v, i) => (i === 1 ? mix(back(v), flank(v), 0.5) : (i === 0) === (s > 0) ? back(v) : flank(v)), vs);
     }
     plainSide(k, S, name, q);
   });
@@ -211,7 +214,7 @@ function groundFront(k, S, W) {
 
 /** One recess of the ground floor. */
 function bay(k, S, F, b) {
-  const { p } = S, L = k.level, u0 = b.x - b.w / 2, u1 = b.x + b.w / 2, D = -b.deep, open = b.kind === 'open', inner = open ? '#e9dcc0' : p.frame;
+  const { p } = S, L = k.level, u0 = b.x - b.w / 2, u1 = b.x + b.w / 2, D = -b.deep, open = b.kind === 'open', inner = open ? mix(p.wall, '#eec07c', 0.4) : mix(p.wall, '#f3d9a8', 0.4);
   const back = { open: ['#b98f62', '#e6c998'], glass: [mul(PANE[0], 0.8), PANE[1]], locker: ['#2f8f8a', '#3aa79f'], door: [mul(p.accent, 0.5), mul(p.accent, 0.62)], shutter: [mul(p.shutter, 0.84), p.shutter] }[b.kind];
   rect(k, b.kind === 'shutter' || b.kind === 'locker' || b.kind === 'door' ? PAINT : GLASS, F, u0, u1, b.v0, b.v1, D, back[0], back[1]);
   k.least = 0.62;
@@ -328,7 +331,7 @@ function shopFront(k, S, F) {
 
 /** Tower of n bamboo steamers under a woven lid. */
 export function steamers(k, n, r = 0.3) {
-  const L = k.level, sides = k.pick(10, 6, 4), c = '#e0b878';
+  const L = k.level, sides = k.pick(9, 6, 4), c = '#e0b878';
   if (L) { k.turn(STRAW, [[r, 0], [r, n * 0.15], [r * 0.4, n * 0.15 + 0.08]], sides, (i) => mul(c, [0.75, 1.02, 1.08][i])); return; }
   for (let i = 0; i < n; i++) k.turn(STRAW, [[r * 0.98, 0], [r, 0.115], [r * 0.92, 0.15]].map(([a, b]) => [a, b + i * 0.15]), sides, (q) => mul(c, [0.8, 1.08, 0.66][q]), { cap: false });
   const y = n * 0.15;
@@ -394,7 +397,7 @@ function upperFloor(k, S, i) {
     if (kind === 'b') { balcony(k, S, F, b, i); return; }
     // A shallow panel under the window, a hood over it, now and then flowers or shutters.
     const q = rng(), room = (b.span - b.w) / 2 > 0.56, flowers = q < 0.5, inside = q > 0.93 ? 'cat' : INSIDE[Math.floor(rng() * INSIDE.length + i + j) % INSIDE.length];
-    if (!L) { const a = x - b.w / 2 + 0.05, c = x + b.w / 2 - 0.05; rect(k, WALL, F, a, c, y + 0.24, y + 0.76, 0.006, mul(mix(p.accent, p.wall, 0.35), 0.95), mix(p.accent, p.wall, 0.35)); frame(k, WALL, F, a, c, y + 0.24, y + 0.76, 0.05, 0, 0.04, p.trim, { inner: 0.008, bevel: 0.02 }); } else if (L < 2) rect(k, WALL, F, x - b.w / 2, x + b.w / 2, y + 0.2, y + 0.78, 0.02, mix(p.accent, p.wall, 0.35));
+    if (!L) { const a = x - b.w / 2 + 0.05, c = x + b.w / 2 - 0.05; rect(k, WALL, F, a, c, y + 0.24, y + 0.76, 0.006, mul(mix(p.accent, '#ffffff', 0.3), 0.93), mix(p.accent, '#ffffff', 0.34)); frame(k, WALL, F, a, c, y + 0.24, y + 0.76, 0.05, 0, 0.04, p.trim, { inner: 0.008, bevel: 0.02 }); } else if (L < 2) rect(k, WALL, F, x - b.w / 2, x + b.w / 2, y + 0.2, y + 0.78, 0.02, mix(p.accent, '#ffffff', 0.32));
     window_(k, F, b.u, b.v, b.w, b.h, { frame: face.sash, set: 0.15, wall: p.wall, bars: [b.w > 1.9 ? 2 : 1, 1], hood: p.trim, flowers, sill: p.trim, inside, shutters: room && face.shutters });
   });
 }
@@ -412,8 +415,8 @@ function balcony(k, S, F, b, floor) {
     }
     const what = (floor + (rng() < 0.5 ? 1 : 0)) % 3;
     if (floor > 1) k.level = Math.max(1, near); // nobody stands close to these
-    if ((what < 2 || p.shop === 'inn') && (floor < 2 || !near)) washing(k, F(a0 + 0.15, y + U - 0.5, 0.75), F(a1 - 0.15, y + U - 0.5, 0.75), { n: k.pick(4, 3, 1), drop: 0.8 });
-    if (what > 0) flowerBox(k, (u, v, o) => F(u, v, o + out - 0.02), x - w * 0.3, x + w * 0.3, y + (face.rail ? 0.2 : 0.42), 0.3);
+    if ((what < 2 || p.shop === 'inn') && (floor < 2 || !near)) washing(k, F(a0 + 0.15, y + U - 0.5, 0.75), F(a1 - 0.15, y + U - 0.5, 0.75), { n: k.pick(4, 2, 1), drop: 0.8 });
+    if (what > 0) (floor < 2 || !near) && flowerBox(k, (u, v, o) => F(u, v, o + out - 0.02), x - w * 0.3, x + w * 0.3, y + (face.rail ? 0.2 : 0.42), 0.3);
     else potted(k, F(a1 - 0.45, y + 0.06, 0.5), 'tree', 0.95);
     k.level = near;
   });
@@ -423,7 +426,7 @@ function balcony(k, S, F, b, floor) {
 export function aircon(k, at, u, v) {
   panel(k, PAINT, at, u - 0.43, u + 0.43, v, v + 0.6, 0.08, 0.42, '#f1efe6', k.level ? 'fu' : 'fudlr', 0.04);
   if (k.level) return;
-  const disc = (r, o, c, n = 11) => k.face(PAINT, Array.from({ length: n }, (_, i) => at(u - 0.12 + Math.cos((i / n) * TAU) * r, v + 0.3 + Math.sin((i / n) * TAU) * r, o)), mul(c, 1));
+  const disc = (r, o, c, n = 10) => k.face(PAINT, Array.from({ length: n }, (_, i) => at(u - 0.12 + Math.cos((i / n) * TAU) * r, v + 0.3 + Math.sin((i / n) * TAU) * r, o)), mul(c, 1));
   disc(0.25, 0.423, '#dfe3df'); disc(0.225, 0.427, '#4f6066');
   for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU + 0.3, q = (r, t) => at(u - 0.12 + Math.cos(a + t) * r, v + 0.3 + Math.sin(a + t) * r, 0.431); k.face(PAINT, [q(0.05, 0), q(0.21, -0.12), q(0.21, 0.42), q(0.05, 0.7)], [mul('#8f9ea3', 1), mul('#8f9ea3', 1), mul('#6d7d83', 1), mul('#6d7d83', 1)]); }
   disc(0.06, 0.436, '#dfe5e4', 8);
@@ -439,7 +442,8 @@ function plainSide(k, S, name, list) {
   list.forEach((q, i) => {
     const inside = q.transom ? '' : INSIDE[(i * 3 + (back ? 1 : 0) + p.floors + Math.floor(rng() * 2)) % INSIDE.length], plain = back || q.floor > 1;
     window_(k, q.floor ? up : at, q.u, q.v, q.w, q.h, { frame: face.sash, set: 0.15, wall: p.side, inside, sill: p.trim, hood: q.hood ? p.trim : null, bars: [1, q.transom ? 0 : 1], ...(plain && inside === 'open' ? { inside: 'curtain' } : {}), shutters: !back && q.floor === 1 && q.w > 1 ? face.shutters : null });
-    if (q.floor && !back && q.w > 1 && (q.floor + (f > 0 ? 1 : 0)) % 2) aircon(k, up, q.u - Math.sign(q.u) * 0.15, q.v - 1.68);
+    if (back && q.floor === 1 && q.u > 0 && p.floors === 2) aircon(k, up, q.u - 0.1, q.v - 1.68);
+    if (q.floor && !back && q.w > 1 && (p.floors !== 3 || q.floor < 2) && (q.floor + (f > 0 ? 1 : 0)) % 2) aircon(k, up, q.u - Math.sign(q.u) * 0.15, q.v - 1.68);
   });
   if (L > 1) return;
   // Down pipe with a funnel at the back corner.
@@ -452,7 +456,7 @@ function plainSide(k, S, name, list) {
   if (back) {
     vent(k, at, 0, 2.55, 0.5, 0.36);
     if (!L) { panel(k, PAINT, at, 0.62, 1.12, 1.25, 1.9, 0, 0.16, '#c9d2cf'); rect(k, GLASS, at, 0.72, 1.02, 1.55, 1.77, 0.165, PANE[0], PANE[1]); }
-        if (p.floors !== 3) vine(k, at, -h + 1.2, 0.1, top * 0.7, 1.25, { avoid: list.map((q) => { const [a, b, c, d] = hole(q); return [a - 0.12, b + 0.12, c - 0.2, d + 0.08]; }), size: 0.36 });
+    if (p.floors !== 3) vine(k, at, -h + 1.2, 0.1, top * 0.7, 1.25, { avoid: list.map((q) => { const [a, b, c, d] = hole(q); return [a - 0.12, b + 0.12, c - 0.2, d + 0.08]; }), size: 0.36 });
     return;
   }
   // Between the pipe and the front: a meter box with its conduit, bricks where the plaster fell, a mended place.
@@ -478,7 +482,7 @@ function crest(k, S) {
     const out = 0.62, w = eu + 0.3, y = (u, s) => crown + 0.16 + 0.42 * (1 - s) + 0.14 * Math.abs(u / w) ** 3, P = (u, s, up = 0) => F(u, y(u, s) + up, lerp(-0.42, out, s)), c = [mul(p.accent, 0.72), mul(p.accent, 0.98)], n = k.pick(4, 2, 1);
     for (let i = 0; i < n; i++) { const a = lerp(-w, w, i / n), b = lerp(-w, w, (i + 1) / n); k.face(CLAY, [P(a, 1), P(b, 1), P(b, 0), P(a, 0)], [c[1], c[1], c[0], c[0]]); if (L < 2) { k.face(WALL, [P(a, 0.1, -0.16), P(b, 0.1, -0.16), P(b, 1, -0.1), P(a, 1, -0.1)], mul(p.trim, 0.62)); k.face(WALL, [P(a, 1, -0.1), P(b, 1, -0.1), P(b, 1, 0), P(a, 1, 0)], mul(p.trim, 0.94)); } k.face(CLAY, [P(b, 0, -0.5), P(a, 0, -0.5), P(a, 0), P(b, 0)], c[0]); }
     if (L > 1) return;
-    const m = k.pick(Math.round((w * 2) / 0.45), 9);
+    const m = k.pick(Math.round((w * 2) / 0.5), 9);
     for (let i = 0; i <= m; i++) { const u = lerp(-w + 0.08, w - 0.08, i / m); tileRun(k, [P(u, 1.03, 0.02), P(u, 0, 0.02)], [1, 0, 0], k.pick(0.09, 0.13), mul(p.accent, k.rng.range(0.9, 1.08)), { disc: 1 }); }
     for (let i = 0; i < k.pick(4, 2); i++) { const N = k.pick(4, 2), a = lerp(-w, w, i / N), b = lerp(-w, w, (i + 1) / N); k.beam(CLAY, P(a, 0, 0.08), P(b, 0, 0.08), 0.2, 0.22, { colors: c, end: c[1], r: 0.05 }); }
     for (const s of [-1, 1]) { const f = [P(s * w, 1, -0.1), P(s * w, 0.1, -0.16), P(s * w, 0, 0.1), P(s * w, 1, 0.02)]; k.face(WALL, s > 0 ? f : f.reverse(), mul(p.trim, 0.9)); }
@@ -539,7 +543,7 @@ function roofTerrace(k, S) {
     if (p.garden > 1) { // pergola with a gourd vine
       const x0 = -e + 0.6, x1 = e * 0.05, z0 = z - 3, z1 = z - 0.5, y = top + 2.15;
       if (L < 2) for (const x of [x0, x1]) for (const q of [z0, z1]) k.beam(WOOD, [x, top, q], [x, y, q], 0.1, 0.1, { colors: ['#a9764a', '#c99a63'], end: null });
-      for (let i = 0; i < k.pick(4, 3, 1); i++) { const s = L > 1 ? [x1 - x0, 0.5, z1 - z0] : [rng.range(1.1, 1.6), rng.range(0.4, 0.55), rng.range(0.9, 1.3)]; shrub(k, L > 1 ? [(x0 + x1) / 2, y - 0.1, (z0 + z1) / 2] : [lerp(x0, x1, rng()), y - 0.14, lerp(z0, z1, rng())], s, LEAVES[i % 3], { leaves: 8, size: 0.24, sides: 8 }); }
+      for (let i = 0; i < k.pick(4, 2, 1); i++) { const s = L > 1 ? [x1 - x0, 0.5, z1 - z0] : [rng.range(1.1, 1.6), rng.range(0.4, 0.55), rng.range(0.9, 1.3)]; shrub(k, L > 1 ? [(x0 + x1) / 2, y - 0.1, (z0 + z1) / 2] : [lerp(x0, x1, rng()), y - 0.14, lerp(z0, z1, rng())], s, LEAVES[i % 3], { leaves: 8, size: 0.24, sides: 8 }); }
     }
   }
   k.level = L;
@@ -607,7 +611,7 @@ function gableWall(k, at, half, y, paint, holes = []) {
 
 function oldHouse(k, params) {
   const S = houseShape(params), { p, G, U, top } = S, L = k.level, { rng } = k, e = p.w / 2, z = p.d / 2, W = walls(p.w, p.d), F = W.front;
-  const over = 0.85, eave = top + 0.08, rise = (z + over) * 0.56, ridge = eave + rise, white = col(p.wall), c = TIMBER(p), stepped = p.gable === 'stepped';
+  const over = 0.85, eave = top + 0.08, rise = (z + over) * 0.56, ridge = eave + rise, white = mix(p.wall, '#ffcf86', 0.2), c = TIMBER(p), stepped = p.gable === 'stepped';
   const gableY = (q) => ridge - rise * (Math.abs(q) / (z + over)) - 0.12, head = gableY(z) + 0.05; // up to the roof behind the eaves
   // Plaster box with gables.
   const n = Math.max(3, Math.round(p.w / 2.9)) | 1, step = p.w / n, tea = p.shop === 'tea', red = tea ? '#a8452f' : mul(p.timber, 1.25);
@@ -622,7 +626,8 @@ function oldHouse(k, params) {
   }
   const gw = { v: p.floors > 1 ? G + (top - G) * 0.52 : 1.78, w: Math.min(1.1, z * 0.45 - 0.55), h: p.floors > 1 ? 1.2 : 1.0 }, sw = [-1, 1].map((s) => ({ u: s * z * 0.45, v: top - 0.9, w: 0.7, h: 0.8 }));
   for (const [i, at] of [W.left, W.right].entries()) gableWall(k, at, z, gableY, weathered(white, { top: ridge, seed: 6 + i }), (stepped ? sw : [{ ...gw, u: z * 0.225 * (i ? -1 : 1) }]).map(hole));
-  for (const at of [F, W.back, W.left, W.right]) if (L < 2) { if (!L) fieldStones(k, at, -at.half - 0.07, at.half + 0.07, -0.2, at === F ? 0.46 : 0.74, at === W.back ? 2.1 : 1.45); else panel(k, STONE, at, -at.half - 0.07, at.half + 0.07, -0.7, at === F ? 0.46 : 0.74, 0, 0.1, '#b0a897', 'fulr'); }
+  const gap = step / 2 - 0.16; // the skirting stops at the door
+  for (const [at, a, b] of [[F, -e - 0.07, -gap], [F, gap, e + 0.07], ...[W.back, W.left, W.right].map((w) => [w, -w.half - 0.07, w.half + 0.07])]) if (L < 2) { if (!L) fieldStones(k, at, a, b, -0.2, at === F ? 0.46 : 0.74, at === W.back ? 2.1 : p.gallery ? 1.75 : 1.45); else panel(k, STONE, at, a, b, -0.7, at === F ? 0.46 : 0.74, 0, 0.1, '#b0a897', 'fulr'); }
   tiledRoof(k, { hx: e + (stepped ? -0.1 : 0.6), hz: z + over, eave, ridge, colors: p.roofTiles, ends: !stepped, lift: stepped ? 0 : 0.28, timber: mix(p.timber, '#a9764a', 0.35) });
   if (stepped) steppedGables(k, p, { e, z, ridge, rise, over, white });
   else if (L < 2) for (const at of [W.left, W.right]) { // exposed frame in the gable
@@ -721,9 +726,10 @@ function fields(k, at, p, { cols, rows, y, white, hole }) {
 
 /** Foot of a wall laid of field stones of many sizes, with a dressed course on top. */
 function fieldStones(k, at, u0, u1, v0, v1, most = 1.15) {
-  const { rng } = k, o = 0.12, tones = ['#b9ae9a', '#a8a08f', '#c6bba4', '#9d9a90'];
+  const { rng } = k, o = 0.12, tones = ['#c2b398', '#b0a48d', '#cfc0a2', '#a89f8e'];
   rect(k, STONE, at, u0, u1, -0.7, v1 - 0.08, 0.05, '#6f685c', '#7d7567');
-  panel(k, STONE, at, u0 - 0.02, u1 + 0.02, v1 - 0.12, v1, 0, o + 0.05, '#c9c0ad', 'fudlr', 0.025);
+  panel(k, STONE, at, u0 - 0.02, u1 + 0.02, v1 - 0.12, v1, 0, o + 0.01, '#d3c7ae', 'fudlr', 0.03);
+  k.least = 0.74;
   for (let u = u0; u < u1 - 0.05;) {
     const left = u1 - u, w = left < most + 0.15 ? left : rng.range(most * 0.62, most * 1.05), split = v1 > 0.6 && rng() < 0.5 ? lerp(v0, v1 - 0.12, rng.range(0.42, 0.62)) : null;
     for (const [a, b, l, r] of split === null ? [[v0, v1 - 0.12, 0, 1]] : rng() < 0.4 && w > 0.8 ? [[v0, split, 0, 1], [split, v1 - 0.12, 0, 0.5], [split, v1 - 0.12, 0.5, 1]] : [[v0, split, 0, 1], [split, v1 - 0.12, 0, 1]]) {
@@ -734,6 +740,7 @@ function fieldStones(k, at, u0, u1, v0, v1, most = 1.15) {
     }
     u += w;
   }
+  k.least = 0;
 }
 
 /** Open wooden gallery along the upper floor, on posts, with lanterns under it. */
@@ -746,7 +753,7 @@ function gallery(k, S, F, step, n) {
   if (L < 2) for (const s of [-1, 1]) railing(k, F(s * (e - 0.1), G, 0), F(s * (e - 0.1), G, out - 0.08), 0.92, { ...rail, step: 0.4, thick: 0.06 });
   if (L < 2) for (let i = 0; i <= n; i++) {
     const x = lerp(-e + 0.12, e - 0.12, i / n), q = z + out - 0.1;
-    k.rod(WOOD, [[x, 0.1, q], [x, top + 0.05, q]], 0.11, 0.1, { sides: 8, colors: [c[0], c[1]], caps: [false, false] });
+    k.rod(WOOD, [[x, 0.1, q], [x, top + 0.05, q]], 0.11, 0.1, { sides: 7, colors: [c[0], c[1]], caps: [false, false] });
     if (L) continue;
     k.at([x, 0, q], {}, () => k.turn(STONE, [[0.2, -0.1], [0.21, 0.08], [0.17, 0.16], [0.1, 0.18]], 9, (j) => mul('#c4beb0', [0.7, 1.02, 1.1, 0.85][j]), { cap: false }));
     for (const s of [-1, 1]) if ((i || s > 0) && (i < n || s < 0)) k.beam(WOOD, [x, top - 0.5, q], [x + s * 0.42, top - 0.06, q], 0.07, 0.09, { colors: c, end: null }); // braces
@@ -769,16 +776,16 @@ function oldYard(k, S, F) {
       k.at([x, y, z + o], {}, () => {
         if (L) { for (let j = 0; j < 2; j++) k.ball(CLAY, [0, -0.36 - j * 0.28, 0], [0.24, 0.36, 0.24], chilli ? '#d8402c' : '#f2b83a', { sides: 5 }); return; }
         k.rod(STRAW, [[0, 0.05, 0], [0, -0.75, 0]], 0.01, 0.01, { sides: 3, colors: ['#a87c44', '#d9ae6a'], caps: [false, false] });
-        for (let j = 0; j < (chilli ? 7 : 4); j++) { // each cob, each pod
-          const a = j * 2.4, v = -0.06 - (j / (chilli ? 7 : 4)) * 0.7, r = chilli ? 0.07 : 0.065;
+        for (let j = 0; j < (chilli ? 5 : 4); j++) { // each cob, each pod
+          const a = j * 2.4, v = -0.06 - (j / (chilli ? 5 : 4)) * 0.7, r = chilli ? 0.07 : 0.065;
           if (chilli) k.face(LEAF, [[Math.sin(a) * 0.015, v, Math.cos(a) * 0.015], [Math.sin(a + 0.35) * r, v - 0.05, Math.cos(a + 0.35) * r], [Math.sin(a) * r * 1.5, v - 0.19, Math.cos(a) * r * 1.5], [Math.sin(a - 0.35) * r, v - 0.05, Math.cos(a - 0.35) * r]], ['#6f8a3a', '#e8543a', '#c22f20', '#e8543a'].map(col));
-          else k.at([Math.sin(a) * r, v - 0.2, Math.cos(a) * r], { rx: Math.cos(a) * -0.25, rz: Math.sin(a) * 0.25 }, () => k.ball(CLAY, [0, 0, 0], [0.09, 0.2, 0.09], '#f0b236', { sides: 5, rows: 2, dark: 0.86 }));
+          else k.at([Math.sin(a) * r, v - 0.2, Math.cos(a) * r], { rx: Math.cos(a) * -0.25, rz: Math.sin(a) * 0.25 }, () => k.ball(CLAY, [0, 0, 0], [0.09, 0.2, 0.09], '#f0b236', { sides: 4, rows: 2, dark: 0.86 }));
         }
       });
     }
     for (const [x, s] of [[-2.6, 1], [-2.05, 0.8], [-3.05, 0.75]]) k.at([x, 0, z + 0.5], { s }, () => {
-      k.turn(GLAZE, L ? [[0.17, 0], [0.31, 0.3], [0.2, 0.6]] : [[0.17, 0], [0.28, 0.13], [0.315, 0.3], [0.27, 0.46], [0.18, 0.55], [0.23, 0.6]], k.pick(9, 6), (i) => mix('#5a3524', '#a4633e', L ? 0.5 : [0, 0.4, 1, 0.9, 0.35, 0.85][i]), { cap: false });
-      k.turn(GLAZE, L ? [[0.2, 0.58], [0.06, 0.68]] : [[0.215, 0.6], [0.15, 0.68], [0.045, 0.7], [0, 0.77]], k.pick(9, 6), '#5d3a2a');
+      k.turn(GLAZE, L ? [[0.17, 0], [0.31, 0.3], [0.2, 0.6]] : [[0.17, 0], [0.28, 0.13], [0.315, 0.3], [0.27, 0.46], [0.18, 0.55], [0.23, 0.6]], k.pick(8, 6), (i) => mix('#5a3524', '#a4633e', L ? 0.5 : [0, 0.4, 1, 0.9, 0.35, 0.85][i]), { cap: false });
+      k.turn(GLAZE, L ? [[0.2, 0.58], [0.06, 0.68]] : [[0.215, 0.6], [0.15, 0.68], [0.045, 0.7], [0, 0.77]], k.pick(8, 6), '#5d3a2a');
     });
     potted(k, [2.7, 0, z + 0.5], 'box', 1.1); potted(k, [3.45, 0, z + 0.45], 'pot', 1.1);
     if (!L) broom(k, [2.05, 0, z + 0.14]);

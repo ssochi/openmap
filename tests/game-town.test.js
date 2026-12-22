@@ -1,6 +1,7 @@
 // Models, roads, wires and signs of the modern town (src/assets/town*.js, src/game/town/).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Ray, Vector3 } from 'three';
 import { assetInfo, assetParts, listAssets } from '../src/assets/index.js';
 import { bridgeDeck } from '../src/assets/town-street.js';
 import { ARENA_ELEMENTS } from '../src/assets/town-hall.js';
@@ -167,4 +168,44 @@ test('wires hang between neighbours and reach every tiled house near a pole', ()
 test('lamps and steam come from the models', () => {
   assert.ok(lampsOf(map).length > 15);
   for (const s of steamOf(map)) for (const k of ['x', 'y', 'z', 'height', 'width', 'strength', 'life', 'tone']) assert.ok(Number.isFinite(s[k]), k);
+});
+
+const SHOPS = BUILDINGS.map((b) => HOUSES[b.id]).filter((h) => h.shop && h.style !== 'old');
+
+test('shops are built, not extruded: round corners, windows deep in the wall, plaster that changes its tone', () => {
+  assert.ok(SHOPS.length >= 6);
+  for (const h of SHOPS) {
+    const back = -h.d / 2;
+    let round = 0, deep = 0, light = 0, dark = 9;
+    for (const { geometry: g } of level('town.house', h, 0)) {
+      const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color;
+      for (let i = 0; i < p.count; i++) {
+        const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i), nx = Math.abs(n.getX(i)), nz = n.getZ(i);
+        if (y < 0 || y > 3.6 || z > back + 0.3) continue;
+        if (x > h.w / 2 - 0.2 && nx > 0.5 && nz < -0.5) round++;
+        if (x < h.w / 2 - 0.4 && nz < -0.9 && z > back + 0.1) deep++;
+        if (nz < -0.9 && Math.abs(z - back) < 0.02) { const l = c.getX(i) + c.getY(i) + c.getZ(i); light = Math.max(light, l); dark = Math.min(dark, l); }
+      }
+    }
+    assert.ok(round >= 6 && deep >= 8 && light / dark > 1.3, `${h.shop}: ${round} ${deep} ${light / dark}`);
+  }
+});
+
+test('the names of the shops can be read from the street: nothing of the house stands before them', () => {
+  const ray = new Ray(), a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+  for (const h of SHOPS) {
+    const sign = assetInfo('town.house').signs({ ...assetInfo('town.house').params, ...h }).find((s) => s.id === h.sign), parts = level('town.house', h, 0);
+    assert.ok(sign, h.shop);
+    let hidden = 0, all = 0;
+    for (const eye of [-3, 0, 3]) for (let i = 0; i < 9; i++) for (const v of [-0.25, 0, 0.25]) {
+      ray.origin.set(sign.at[0] + (i / 8 - 0.5) * sign.w * 0.42, sign.at[1] + v * sign.h, sign.at[2] + 0.02);
+      ray.direction.set(eye, 1.7, h.d / 2 + 8).sub(ray.origin).normalize();
+      all++;
+      if (parts.some(({ geometry: { index, attributes: { position: p } } }) => {
+        for (let k = 0, m = index ? index.count : p.count; k < m; k += 3) { const q = (j) => (index ? index.getX(k + j) : k + j); if (ray.intersectTriangle(a.fromBufferAttribute(p, q(0)), b.fromBufferAttribute(p, q(1)), c.fromBufferAttribute(p, q(2)), false, hit)) return true; }
+        return false;
+      })) hidden++;
+    }
+    assert.ok(hidden / all < 0.06, `${h.shop}: ${hidden} of ${all} hidden`);
+  }
 });

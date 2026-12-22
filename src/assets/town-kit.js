@@ -21,10 +21,11 @@ import { defineAsset } from './registry.js';
 import { Kit, col, mix, mul } from './village-kit.js';
 
 // What things are made of. Every descriptor is one draw where a model stands alone; the settlement layer of a map draws all
-// of them at once. `detail` stays 'none' and only surfaces without a pattern are used: on faces as big as a wall every
-// pattern reads as dirt. Matte, soft, satin and mirror-like things are told apart by their light alone.
+// of them at once. `detail` stays 'none' and no surface with a visible pattern is used: on faces as big as a wall every
+// pattern reads as dirt (plaster only has shallow dents a hand wide, which make the light on it soft). Matte, soft, satin and
+// mirror-like things are told apart by their light alone.
 const made = (surface, o = {}) => ({ color: '#ffffff', detail: 'none', softness: 0.09, noise: 0.012, surface, ...o });
-export const WALL = made('plaster', { softness: 0.13 }); // plaster, concrete, foam: matte, perfectly clean faces
+export const WALL = made('plaster', { softness: 0.13 }); // plaster, concrete, foam: matte and clean
 export const PAINT = made('paint'); // lacquer, painted sheet metal, plastic
 export const METAL = made('enamel'); // bare steel: clean, it mirrors a little sky
 export const BRASS = made('brass');
@@ -361,10 +362,10 @@ export function skin(k, desc, at, u0, u1, v0, v1, paint, { holes = [], us = [], 
   }
 }
 
-/** Rounded upright corner between two walls: centre (x, z) of its radius r, from angle a over a quarter turn; its middle catches the light. */
+/** Rounded upright corner between two walls: centre (x, z) of its radius r, from angle a over a quarter turn; its middle catches the light. paint(v, i): i = 0 and 2 at the two walls (their own colours, so that no seam shows), 1 between. The ends reach a hair under the walls. */
 export function corner(k, desc, x, z, r, a, v0, v1, paint, vs = []) {
   const V = [v0, ...vs.filter((v) => v > v0 + 0.1 && v < v1 - 0.1).sort((p, q) => p - q), v1].filter((v, i, l) => !i || v - l[i - 1] > 0.09);
-  const rows = V.map((v) => [0, 1, 2].map((i) => { const t = a + (i * Math.PI) / 4, n = [Math.cos(t), 0, Math.sin(t)], c = paint(v), e = k.vn([x + n[0] * r, v, z + n[2] * r], i === 1 ? glint(c) : c, n); e.open = 0.85; return e; }));
+  const rows = V.map((v) => [0, 1, 2].map((i) => { const t = a + (i * Math.PI) / 4, n = [Math.cos(t), 0, Math.sin(t)], c = col(paint(v, i)), w = (i - 1) * 0.006, e = k.vn([x + n[0] * r - n[2] * w - n[0] * Math.abs(w) * 0.1, v, z + n[2] * r + n[0] * w - n[2] * Math.abs(w) * 0.1], i === 1 ? glint(c) : c, n); e.open = 0.85; return e; }));
   for (let j = 0; j + 1 < V.length; j++) for (let i = 0; i < 2; i++) k.out(desc, [rows[j][i], rows[j][i + 1], rows[j + 1][i + 1], rows[j + 1][i]]);
 }
 
@@ -416,8 +417,8 @@ export function cushion(k, desc, at, u0, u1, v0, v1, o, color, { lean = 0.28, cu
 
 /** A patch where the plaster has come off: a thick broken edge, a few real bricks behind it. */
 export function bricks(k, at, u, v, w, h, wallColor, seed = 1) {
-  if (k.level) { if (k.level < 2) k.face(WALL, blot(u, v, w * 0.96, h * 0.96, 8, seed).map(([a, b]) => at(a, b, 0.012)), '#b77a5e'); return; }
-  const { rng } = k, n = 14, P = blot(u, v, w, h, n, seed), O = at(0, 0, 0), dir = (a, b, c) => { const q = at(a, b, c); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; }, c = col(wallColor);
+  if (k.level) { if (k.level < 2) k.face(WALL, blot(u, v, w * 0.96, h * 0.96, 8, seed).map(([a, b]) => at(a, b, 0.012)), mix('#b77a5e', wallColor, 0.16)); return; }
+  const { rng } = k, n = 12, P = blot(u, v, w, h, n, seed), O = at(0, 0, 0), dir = (a, b, c) => { const q = at(a, b, c); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; }, c = col(wallColor);
   const ring = (s, o, tone, slope) => P.map(([a, b]) => { const x = a - u, y = b - v, l = Math.hypot(x, y); return k.vn(at(u + x * s, v + y * s, o), mul(c, tone), dir((x / l) * slope, (y / l) * slope, 1)); });
   const R = [ring(1.12, 0.001, 0.98, 0.25), ring(1.02, 0.034, 1.05, 0.05), ring(0.96, 0.03, 0.94, -0.8), ring(0.94, 0.004, 0.55, -2)];
   for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) k.out(WALL, [R[j][i], R[j][(i + 1) % n], R[j + 1][(i + 1) % n], R[j + 1][i]]);
@@ -426,7 +427,7 @@ export function bricks(k, at, u, v, w, h, wallColor, seed = 1) {
   const bh = 0.12, bw = 0.27;
   for (let j = 0, y = v - h / 2 + 0.05; y + bh < v + h / 2; j++, y += bh + 0.018) {
     const [a, b] = chord(y + 0.01), [e, f] = chord(y + bh - 0.01), lo = Math.max(a, e) + 0.045, hi = Math.min(b, f) - 0.045;
-    for (let x = u - w / 2 - (j % 2) * bw * 0.5; x < hi; x += bw + 0.02) { const p = Math.max(x, lo), q = Math.min(x + bw, hi); if (q - p > 0.07) cushion(k, WALL, at, p, q, y, y + bh, 0.018, mul(rng.pick(['#c17050', '#b5644a', '#cb8060', '#a95d47']), rng.range(0.95, 1.06)), { lean: 0.35 }); }
+    for (let x = u - w / 2 - (j % 2) * bw * 0.5; x < hi; x += bw + 0.02) { const p = Math.max(x, lo), q = Math.min(x + bw, hi); if (q - p > 0.07) cushion(k, WALL, at, p, q, y, y + bh, 0.018, mul(mix(rng.pick(['#c17050', '#b96a4f', '#cb8060', '#b36650']), c, 0.16), rng.range(0.96, 1.05)), { lean: 0.35 }); }
   }
 }
 
@@ -445,8 +446,8 @@ export function mended(k, at, u, v, w, h, color, seed = 1) {
  * of them, where one stands close; one quad from level 1 on.
  */
 export function tiles(k, at, u0, u1, v0, v1, o, color, { size = [0.3, 0.3], vary = 0.05, second = null, grout = null } = {}) {
-  const { rng } = k, c = col(color), pale = second ? mix(color, second, 0.4) : mix(color, '#fff3d8', 0.22);
-  if (k.level) { rect(k, GLAZE, at, u0, u1, v0, v1, o, mul(c, 0.95), mul(c, 1.02)); return; }
+  const { rng } = k, c = col(color), pale = second ? mix(color, second, 0.16) : mix(color, '#fff3d8', 0.16);
+  if (k.level) { rect(k, PAINT, at, u0, u1, v0, v1, o, mul(c, 0.95), mul(c, 1.02)); return; } // no material of its own from afar
   const nu = Math.max(1, Math.round((u1 - u0) / size[0])), nv = Math.max(1, Math.round((v1 - v0) / size[1])), g = 0.011, far = k.high(at(u0, v0, o));
   rect(k, WALL, at, u0, u1, v0, v1, o - 0.012, mul(grout ?? mix(c, '#d9cbb0', 0.5), 0.8), grout ?? mix(c, '#d9cbb0', 0.5));
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {

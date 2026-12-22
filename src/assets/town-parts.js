@@ -3,7 +3,7 @@
 // outline and mean colour in a few faces, far = hardly anything.
 import { Vector3 } from 'three';
 import {
-  BUSH, CLAY, CLOTH, GLASS, GLAZE, LEAF, LEAVES, METAL, PAINT, PANE, SLATE, STEEL, TAU, WALL, WOOD,
+  BUSH, CLAY, CLOTH, GLASS, GLAZE, LEAF, LEAVES, METAL, PAINT, SLATE, STEEL, TAU, WALL, WOOD,
   belt, clamp, col, cushion, frame, lerp, mix, mul, panel, rect, smoothstep,
 } from './town-kit.js';
 
@@ -26,6 +26,9 @@ export function pane(k, at, x0, x1, y0, y1, o, [low, high], { tilt = 0.3 } = {})
     k.face(GLASS, [at(p, y2, o + 0.003), at(q, y2, o + 0.003), at(q + lean, y1, o + 0.003), at(p + lean, y1, o + 0.003)], [c, c, g, g]);
   }
 }
+
+/** Window glass with a room behind it: deeper than a bare pane, so that curtains and bars stand out. */
+const ROOM = ['#27566e', '#93cad3'];
 
 /** Thickness of a wall round an opening that is set back by `deep`: light on the sill, shade under the lintel. */
 export function reveal(k, at, u0, u1, v0, v1, deep, color, { foot = true } = {}) {
@@ -88,7 +91,7 @@ export function shutter(k, at, u0, u1, v0, v1, color, o = 0) {
   const L = k.level, c = col(color);
   if (L) { if (L < 2) rect(k, WOOD, at, u0, u1, v0, v1, o + 0.05, mul(c, 0.92), c); return; }
   panel(k, WOOD, at, u0, u1, v0, v1, o, o + 0.035, mul(c, 0.55), 'fudlr', 0);
-  const n = Math.max(2, Math.round((u1 - u0) / 0.13));
+  const n = Math.max(2, Math.round((u1 - u0) / 0.17));
   for (let i = 0; i < n; i++) cushion(k, WOOD, at, lerp(u0, u1, i / n) + 0.006, lerp(u0, u1, (i + 1) / n) - 0.006, v0 + 0.01, v1 - 0.01, o + 0.045, mul(c, k.rng.range(0.92, 1.08)), { lean: 0.4 });
   for (const v of [v0 + (v1 - v0) * 0.16, v0 + (v1 - v0) * 0.8]) panel(k, WOOD, at, u0 + 0.02, u1 - 0.02, v - 0.045, v + 0.045, o + 0.045, o + 0.08, mul(c, 1.06), 'fud', 0);
 }
@@ -100,7 +103,7 @@ export function shutter(k, at, u0, u1, v0, v1, color, o = 0) {
  * sill); shutters: colour of wooden leaves beside it; inside: 'curtain' | 'half' | 'cafe' | 'blind' | 'shelf' | 'lamp' |
  * 'cat' | 'open' (one leaf stands open) | ''.
  */
-export function window_(k, at, u, v, w, h, { frame: tone = STEEL, sill = '#fbf6ea', hood = null, flowers = false, curtain = '#f6ead2', inside = curtain ? 'curtain' : 'shelf', bars = [1, 1], door = false, glass = PANE, o = 0, set = 0, wall = '#e9dcc4', shutters = null } = {}) {
+export function window_(k, at, u, v, w, h, { frame: tone = STEEL, sill = '#fbf6ea', hood = null, flowers = false, curtain = '#f6ead2', inside = curtain ? 'curtain' : 'shelf', bars = [1, 1], door = false, glass = ROOM, o = 0, set = 0, wall = '#e9dcc4', shutters = null } = {}) {
   const { rng } = k, L = k.level, P = (a, b, c) => at(a, b, c + o), lo = mul(glass[0], rng.range(0.92, 1.05)), hi = mul(glass[1], rng.range(0.96, 1.04));
   const X0 = u - w / 2, X1 = u + w / 2, Y0 = v - h / 2, Y1 = v + h / 2, f = set ? 0.075 : 0.09, x0 = set ? X0 + f : X0, x1 = set ? X1 - f : X1, y0 = set && !door ? Y0 + f : Y0, y1 = set ? Y1 - f : Y1;
   if (L) {
@@ -197,8 +200,8 @@ export function blades(k, c, s, n, color, { size = 0.13 } = {}) {
   if (k.high(c)) n = Math.ceil(n * 0.6);
   for (let i = 0; i < n; i++) { // from the foot up: evenly spread, upper leaves over lower ones
     const y = lerp(-0.5, 0.94, (i + 0.5) / n), a = i * 2.4 + rng.range(-0.25, 0.25), r = Math.sqrt(1 - y * y), D = (dy, da, q) => { const v = clamp(y + dy, -0.98, 1), e = Math.sqrt(1 - v * v), b = a + da / Math.max(0.35, r); return [c[0] + Math.cos(b) * e * s[0] * 0.5 * q, c[1] + s[1] * (0.5 + v * 0.5 * q), c[2] + Math.sin(b) * e * s[2] * 0.5 * q]; };
-    const q = (size * rng.range(0.9, 1.25)) / Math.max(s[0], s[1]) * 2, l = mul(color, lerp(0.76, 1.22, clamp((y + 0.5) / 1.4)) * rng.range(0.96, 1.05)), sun = mix(mul(l, 1.07), '#eaf2a8', 0.1), t = rng.range(-0.3, 0.3) * q;
-    k.out(BUSH, [[0.42, 0, 1.0, mul(l, 0.84)], [-0.1, 0.42, 1.06, l], [-0.75, 0, 1.17, sun], [-0.1, -0.42, 1.06, l]].map(([dy, da, e, tone], j) => k.vn(D(dy * q, da * q + (j === 2 ? t : 0), e), tone, [Math.cos(a) * r * 0.9, y + 0.2, Math.sin(a) * r * 0.9])));
+    const q = (size * rng.range(0.9, 1.25)) / Math.max(s[0], s[1]) * 2, l = mul(color, lerp(0.78, 1.16, clamp((y + 0.5) / 1.4)) * rng.range(0.98, 1.03)), sun = mix(mul(l, 1.05), '#eaf2a8', 0.07), t = rng.range(-0.3, 0.3) * q;
+    k.out(BUSH, [[0.42, 0, 1.0, mul(l, 0.88)], [-0.1, 0.42, 1.06, l], [-0.75, 0, 1.17, sun], [-0.1, -0.42, 1.06, l]].map(([dy, da, e, tone], j) => k.vn(D(dy * q, da * q + (j === 2 ? t : 0), e), tone, [Math.cos(a) * r * 0.9, y + 0.2, Math.sin(a) * r * 0.9])));
   }
 }
 
@@ -208,8 +211,8 @@ export function sprig(k, p, n, size, color, turn = 0) {
   const side = N.clone().cross(down), q = V3(p), dress = N.clone(); dress.y += 0.35;
   for (let i = 0; i < 3; i++) {
     const a = turn + [0, 2.0, -2.0][i], l = size * [1.15, 0.9, 0.95][i], w = l * 0.36, d = down.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a)), s = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(down, -Math.sin(a));
-    const at = (x, y, o) => q.clone().addScaledVector(d, x * l).addScaledVector(s, y * w).addScaledVector(N, o * l), tone = [1.06, 0.98, 0.92][i];
-    k.out(BUSH, [k.vn(at(-0.1, 0, 0.02), mul(color, tone * 0.72), dress), k.vn(at(0.42, 1, 0.2), mul(color, tone), dress), k.vn(at(1, 0, 0.16), mul(mix(color, '#eaf2a8', 0.12), tone * 1.12), dress), k.vn(at(0.42, -1, 0.2), mul(color, tone * 0.95), dress)]);
+    const at = (x, y, o) => q.clone().addScaledVector(d, x * l).addScaledVector(s, y * w).addScaledVector(N, o * l), tone = [1.04, 0.99, 0.95][i];
+    k.out(BUSH, [k.vn(at(-0.1, 0, 0.02), mul(color, tone * 0.82), dress), k.vn(at(0.36, 1, 0.2), mul(color, tone), dress), k.vn(at(1, 0, 0.14), mul(mix(color, '#eaf2a8', 0.1), tone * 1.07), dress), k.vn(at(0.36, -1, 0.2), mul(color, tone * 0.97), dress)]);
   }
 }
 
@@ -260,12 +263,12 @@ export function potted(k, p, kind = 'pot', s = 1) {
       return;
     }
     const pot = rng.pick(['#c9704a', '#3f7f8c', '#e6e0d0', '#b8573f']);
-    k.turn(GLAZE, L ? [[0.16, 0], [0.235, 0.34]] : [[0.14, 0], [0.2, 0.26], [0.24, 0.285], [0.24, 0.34], [0.2, 0.34]], k.pick(11, 6, 4), (i) => mul(pot, L ? [0.75, 1][i] : [0.65, 0.98, 1.06, 1.12, 0.7][i]), { cap: L > 0 });
+    k.turn(L ? PAINT : GLAZE, L ? [[0.16, 0], [0.235, 0.34]] : [[0.14, 0], [0.2, 0.26], [0.24, 0.285], [0.24, 0.34], [0.2, 0.34]], k.pick(11, 6, 4), (i) => mul(pot, L ? [0.75, 1][i] : [0.65, 0.98, 1.06, 1.12, 0.7][i]), { cap: L > 0 });
     if (!L) k.face(CLAY, Array.from({ length: 8 }, (_, i) => [Math.cos(-(i / 8) * TAU) * 0.205, 0.325, Math.sin(-(i / 8) * TAU) * 0.205]), mul('#5d4636', 1));
     if (kind === 'tree') { // three clipped balls on a stem
       if (!L) k.rod(WOOD, [[0, 0.3, 0], [0.025, 0.7, 0.01], [0, 1.3, 0]], 0.035, 0.024, { sides: 6, colors: ['#6d5540', '#8d6f52'], caps: [false, false] });
       const t = rng.int(0, 2), balls = k.pick([[0.46, 0.62], [0.86, 0.5], [1.18, 0.36]], [[0.48, 0.64], [1.0, 0.56]], [[0.5, 0.9]]);
-      balls.forEach(([y, q], i) => shrub(k, [rng.range(-0.02, 0.02), y - q * 0.28, 0], [q, L > 1 ? 1.05 : q * 0.82, q], LEAVES[(t + (i >> 1)) % 3], { leaves: 15 - i * 4, sides: 11 - i, size: 0.15 }));
+      balls.forEach(([y, q], i) => shrub(k, [rng.range(-0.02, 0.02), y - q * 0.28, 0], [q, L > 1 ? 1.05 : q * 0.82, q], LEAVES[(t + (i >> 1)) % 3], { leaves: 14 - i * 4, sides: (L ? 9 : 11) - i, size: 0.155 }));
       return;
     }
     shrub(k, [0, 0.28, 0], [0.46, 0.4, 0.44], LEAVES[rng.int(0, 2)], { leaves: 13, sides: 10, flowers: rng() < 0.65 ? 5 : 0, tones: [rng.pick(['#e8604f', '#f4b63f', '#f3b6c6', '#fff4e2'])], size: 0.12 });
@@ -293,7 +296,7 @@ export function vine(k, at, u, v0, v1, wide, { colors = LEAVES, bloom = null, av
   }
   const g = size * (L ? 1.85 : 1.15), rows = Math.ceil(h * 1.06 / (g * 0.8)), cols = Math.ceil((wide * 2.3) / g), deep = mix(colors[0], '#2f6a3c', 0.5);
   // What lies under the leaves: dark cells of the same field.
-  if (L < 2) { const c = g * 1.5; for (let j = 0; j * c < h; j++) for (let i = -Math.ceil(wide * 1.2 / c); i * c < wide * 1.2; i++) { const x = u + i * c, y = v0 + j * c, P = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => [x + a * c, y + b * c]); if (P.every(([a, b]) => field(a, b) > (L ? 0.22 : 0.12))) k.face(BUSH, P.map(([a, b]) => at(a, b, 0.03)), mul(deep, L ? 0.92 : 0.74)); } }
+  if (L < 2) { const c = g * 1.5; for (let j = 0; j * c < h; j++) for (let i = -Math.ceil(wide * 1.2 / c); i * c < wide * 1.2; i++) { const x = u + i * c, y = v0 + j * c, P = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([a, b]) => [x + a * c, y + b * c]); if (P.every(([a, b]) => field(a, b) > (L ? 0.22 : 0.34))) k.face(BUSH, P.map(([a, b]) => at(a, b, 0.03)), mul(deep, 0.92)); } }
   for (let j = 0; j < rows; j++) for (let i = 0; i <= cols; i++) { // from the foot up: upper leaves over lower ones
     const x = u - wide * 1.15 + (i + (j % 2) * 0.5 + (hash(i, j) - 0.5) * 0.5) * g, y = v0 + (j + 0.35 + (hash(j, i + 9) - 0.5) * 0.4) * g * 0.8, f = field(x, y);
     if (f < 0) continue;
