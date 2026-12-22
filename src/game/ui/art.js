@@ -4,7 +4,7 @@
 //
 //   portrait('zaobeng', { mood: 'hurt', size: 36 })  -> an element, `size` CSS px or any CSS length
 //   portraitHtml(id, opts)                           -> the same as markup
-//   loadFonts() / whenFonts()                        starts loading once / a promise; nothing waits for it
+//   loadFonts()                                      starts loading, once -> a promise; nothing waits for it
 //   FONT.title, FONT.text                            font-family lists for the style sheet
 import index from './art/portraits.json' with { type: 'json' };
 
@@ -79,7 +79,7 @@ export function portraitHtml(id, opts) {
 let fonts = null;
 /**
  * Starts both typefaces and changes over when they are there -> Promise<boolean> that never fails. Call it whenever: the
- * work begins after the next picture, and the words stand in a system font until then (same widths: Chinese is square).
+ * work begins once a picture has been shown, and the words stand in a system font until then (same widths: Chinese is square).
  */
 export function loadFonts() {
   return (fonts ??= new Promise((done) => {
@@ -91,10 +91,9 @@ export function loadFonts() {
       return f.load();
     })).then(() => done(true), () => done(false));
     const frame = globalThis.requestAnimationFrame;
-    if (frame) frame(() => setTimeout(start, 0)); else start();
+    if (frame) frame(() => frame(start)); else start();
   }));
 }
-export const whenFonts = loadFonts;
 
 /** Loads both atlases ahead, so that the first portrait does not pop in: Promise<boolean>. */
 export function loadPortraits() {

@@ -177,7 +177,7 @@ test('there is a picture for every creature, talisman and hero, without anything
 
 test('what is written follows the rules of the design', () => {
   const dir = new URL('../src/game/ui/', import.meta.url);
-  for (const f of readdirSync(dir)) {
+  for (const f of readdirSync(dir).filter((n) => /\.\w+$/.test(n))) {
     const s = readFileSync(new URL(f, dir), 'utf8');
     assert.doesNotMatch(s, /人妖|妖人|宝可|精灵球|训练家|徽章|塞尔达/, f);
     assert.doesNotMatch(s, /Math\.random|\beval\(|\bfetch\(|https?:\/\/|[\u{1F300}-\u{1FAFF}]/u, f);
