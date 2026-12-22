@@ -119,9 +119,18 @@ export class Layers {
   focus(e, quiet = false) {
     const { top, frame } = this, mine = !!e && !!top?.framed && e.classList?.contains('b');
     // A page inside a page may not take the focus before it has been touched (the browser complains); the frame shows the thing all the same.
-    if (document.hasFocus?.() !== false || globalThis.navigator?.userActivation?.isActive) e?.focus?.({ preventScroll: this.root.dataset.keys !== '1' });
+    if (document.hasFocus?.() !== false || globalThis.navigator?.userActivation?.isActive) e?.focus?.({ preventScroll: true });
+    if (this.root.dataset.keys === '1') this.reveal(e);
     if (mine) top.last = e;
     if (frame?.to(mine ? e : null) && mine && !quiet) this.onMove?.();
+  }
+
+  /** Scrolls the list the thing is in, and only that: the browser would push the whole interface aside for it. */
+  reveal(e) {
+    const list = e?.closest?.('.k-scroll');
+    if (!list?.getBoundingClientRect) return;
+    const l = list.getBoundingClientRect(), r = e.getBoundingClientRect(), air = 12;
+    if (r.top < l.top + air) list.scrollTop += r.top - l.top - air; else if (r.bottom > l.bottom - air) list.scrollTop += r.bottom - l.bottom + air;
   }
 
   down(e) {

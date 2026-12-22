@@ -55,7 +55,9 @@ const STAIRS = 680;
 export const stairsLeft = (k) => Math.round(STAIRS * (1 - Math.min(1, Math.max(0, k))));
 
 const TEMPLE = '<path d="M50 24Q58 21 61 13q1-2 3-2h26q2 0 3 2 3 8 11 11-3 2-8 1v11h3v3H54v-3h3V25q-4 1-7-1zM62 26v10h7V26zM74 26v10h7V26zM86 26v10h7V26z"/>';
-const SILOS = '<path d="M0 0Q12-13 24 0l-2 2v28Q12 34 2 30V2zM29 4Q41-9 53 4l-2 2v28q-10 4-20 0V6z"/>';
+// Two granaries of wood: a pointed roof with eaves, hoops around the staves, a small door.
+const silo = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-2 2L11-11h2L26 2Q12 8-2 2z"/><path fill-rule="evenodd" d="M1.5 6.5Q12 10.5 22.5 6.5V30Q12 34.5 1.5 30zM8.5 32v-9.5q3.5-3 7 0V32q-3.5.8-7 0z"/><path d="M1.5 12.5Q12 16.8 22.5 12.5M1.5 18.5Q12 22.8 22.5 18.5" fill="none" stroke="#2b3038" stroke-width="1.5"/></g>`;
+const SILOS = silo(0, 0) + silo(29, 5);
 const mountain = `<svg viewBox="0 0 ${W} ${H}" fill="none" stroke-linejoin="round" aria-hidden="true"><g transform="translate(-2 -6) scale(.96)" fill="#fbf4e2" fill-rule="evenodd">${TEMPLE}</g><g transform="translate(296 146) scale(1.02)" fill="#fbf4e2">${SILOS}</g>
 <path d="${STEPS.map((p) => p.d).join('')}" transform="translate(0 3)" fill="#14151a" stroke="#14151a" stroke-width="2.2" opacity=".62"/>${STEPS.map((p) => `<path class="st" d="${p.d}"/>`).join('')}</svg>`;
 

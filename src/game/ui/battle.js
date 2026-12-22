@@ -7,8 +7,8 @@ import { habit, legal, threat } from '../battle/rules.js';
 import { need } from '../team.js';
 import { element, move, percent, range, reason, species, status, talisman, xpSteps, yaoName } from './data.js';
 import { clamp, h } from './dom.js';
-import { P, hpClass, project } from './hud.js';
-import { badge, face, glyph } from './icons.js';
+import { P, project } from './hud.js';
+import { glyph } from './icons.js';
 import { beads, disc, health, ico, key, pic, round, rule, seal, slip } from './kit.js';
 import { Trace } from './trace.js';
 
@@ -74,10 +74,10 @@ export const BATTLE_CSS = `
 
 /* ---------------------------------------------------------------- the letters of a hit: large, tilted, a dark rim */
 .b-nums { position: absolute; inset: 0; z-index: 5; }
-.b-num { position: absolute; left: 0; top: 0; display: grid; justify-items: center; opacity: 0; will-change: transform; color: var(--ivory); font: 700 50u/1 var(--ui-title); white-space: nowrap; }
+.b-num { position: absolute; left: 0; top: 0; display: grid; justify-items: center; opacity: 0; will-change: transform; color: var(--ivory); font: 700 58u/1 var(--ui-title); white-space: nowrap; }
 .b-num b, .b-num small, .b-num em { font-weight: 700; font-style: normal; -webkit-text-stroke: .15em var(--coal); paint-order: stroke fill; } .b-num b { display: inline-block; margin: 0 -.015em; animation: b-digit .24s var(--pop) backwards; }
 .b-num small { font-size: 17t; margin-top: 3u; -webkit-text-stroke-width: 5u; } .b-num em { position: absolute; right: 88%; top: -.34em; font-size: 31u; color: var(--ivory); transform: rotate(-9deg); -webkit-text-stroke-width: 6.5u; }
-.b-num.hard { font-size: 74u; color: #ffd86f; } .b-num.hard .b-row { filter: drop-shadow(0 3u 0 #a52a14); } .b-num.weak { font-size: 36u; color: #dcd6c8; } .b-num.heal { font-size: 44u; color: #a4f0c0; } .b-num.word { font-size: 38u; color: var(--in, var(--ivory)); }
+.b-num.hard { font-size: 92u; color: #ffd86f; } .b-num.hard .b-row { filter: drop-shadow(0 4u 0 #a52a14); } .b-num.weak { font-size: 40u; color: #dcd6c8; } .b-num.heal { font-size: 44u; color: #a4f0c0; } .b-num.word { font-size: 38u; color: var(--in, var(--ivory)); }
 @keyframes b-digit { from { opacity: 0; transform: translateY(.42em) scale(1.7); } }
 
 /* ---------------------------------------------------------------- the end: a band across the living picture */
@@ -87,10 +87,11 @@ export const BATTLE_CSS = `
 .b-end .stamp { position: absolute; right: calc(var(--sr) + 14u); top: -46u; } .b-end .who { position: absolute; left: calc(var(--sl) - 12u); bottom: 0; } .b-end .who .pt { filter: drop-shadow(0 0 1.5px #fbf4e2) drop-shadow(0 0 14u rgba(20,21,26,.7)); animation: k-left .24s .06s var(--out) backwards; } .b-end.caught .txt { left: calc(var(--sl) + 182u); right: 8u; } .b-end.caught h2 { font-size: min(44t, 50u); } .b-end.caught .txt > small { font-size: min(17t, 19u); } .b-end.caught .txt p { font-size: min(16t, 18u); }
 /* with the living figure: the band leaves its place open, the dark begins beside it */
 .b-end .k-band.live { background: linear-gradient(90deg, transparent 30%, var(--line-lit) 54%) top / 100% 1px no-repeat, linear-gradient(90deg, transparent 30%, var(--line-lit) 54%) bottom / 100% 1px no-repeat, linear-gradient(97deg, transparent 33%, rgba(27,28,32,.5) 43%, rgba(27,28,32,.9) 53%); }
-.b-gains { position: absolute; left: 0; top: calc(45% + 88u + 84t); display: grid; gap: 5u; justify-items: start; }
-.b-gain { width: 300u; padding: 4u 46u 5u calc(var(--sl) + 14u); font: 700 16t/1.3 var(--ui-title); transition: background .2s; } .b-gain .b-row { display: flex; align-items: center; gap: 10u; } .b-gain .k-hp { width: 104u; } .b-gain em { font-style: normal; color: var(--gold); margin-left: auto; } .b-gain .b-lv { min-width: 46t; } .b-gain .now { color: var(--gold); display: none; white-space: nowrap; } .b-gain.up .now { display: inline-block; animation: k-pop .28s; } .b-gain.up .b-lv b { color: var(--gold); display: inline-block; animation: k-pop .28s; } .b-gain.up em { display: none; } .b-gain.up .now { margin-left: auto; }
-.b-new { display: none; align-items: center; gap: 6u; margin: 3u 0 1u 48u; font-size: 15t; } .b-gain.up .b-new, .b-gain.told .b-new { display: flex; animation: k-left .2s .12s var(--out) backwards; } .b-new > span:last-child { display: flex; align-items: center; gap: 5u; padding: 2u 12u 3u 8u; background: var(--el); } .b-new .glyph { width: 17u; height: 17u; }
-.b-gains.many .b-gain { padding-block: 0 1u; } .b-gains.many { gap: 3u; } .b-gains.many .pt { margin-block: -5u; } .b-gains.many .b-gain { font-size: min(15t, 17u); } .b-gains.many .b-lv { font-size: min(14t, 16u); min-width: 46u; }
+.b-gains { position: absolute; left: 0; right: 0; top: calc(45% + 86u + 84t); display: grid; gap: 6u; justify-items: start; }
+.b-gain { display: flex; align-items: center; gap: 12u; width: min(100%, 372u); min-height: 62u; padding: 5u 52u 6u calc(var(--sl) + 16u); font: 700 17t/1.3 var(--ui-title); } .b-gain .pt { margin-block: -4u; } .b-gain .b-row { display: flex; align-items: baseline; gap: 9u; } .b-gain .k-hp { margin-top: 5u; height: 6u; }
+.b-gain .k-name { font-size: 18t; } .b-gain em { font-style: normal; font-size: 19t; color: var(--gold); margin-left: auto; } .b-gain .now { display: none; margin-left: auto; font-size: 19t; color: var(--gold); white-space: nowrap; } .b-gain.up .now { display: inline-block; animation: k-pop .28s; } .b-gain.up .b-lv b { color: var(--gold); display: inline-block; animation: k-pop .28s; } .b-gain.up em { display: none; }
+.b-new { display: none; align-items: center; gap: 7u; margin: 5u 0 1u; font-size: 15t; } .b-gain.up .b-new, .b-gain.told .b-new { display: flex; animation: k-left .2s .12s var(--out) backwards; } .b-new > span:last-child { display: flex; align-items: center; gap: 5u; padding: 2u 12u 3u 8u; background: var(--el); } .b-new .glyph { width: 17u; height: 17u; }
+.b-gains.many { gap: 3u; } .b-gains.many .b-gain { min-height: 46u; padding-block: 0 2u; font-size: min(15t, 17u); } .b-gains.many .pt { --pt: calc(var(--u) * 40) !important; } .b-gains.many .k-name, .b-gains.many em, .b-gains.many .now { font-size: min(16t, 18u); } .b-gains.many .k-hp { margin-top: 2u; height: 4u; } .b-gains.many .b-new { margin: 2u 0 0; font-size: min(14t, 16u); }
 .b-go { position: absolute; right: calc(var(--sr) + 16u); bottom: 8u; display: flex; align-items: center; gap: 7u; color: var(--gold); animation: k-bob .9s ease-in-out infinite; } .b-go .ico { width: 26u; height: 24u; stroke-width: 2.400; }
 .b-end.lost { background: linear-gradient(transparent 30%, rgba(20,21,26,.42)); } .b-end .b-tip { display: flex; align-items: center; gap: 9u; position: absolute; left: 0; top: calc(45% + 88u + 84t); max-width: 100%; padding: 8u 44u 9u calc(var(--sl) + 22u); font-size: 17t; line-height: 1.45; text-wrap: balance; } .b-tip .ico { color: var(--gold); }
 /* the seal of a hall comes down on its empty square */
@@ -104,8 +105,10 @@ export const BATTLE_CSS = `
   .fighting .toasts { top: calc(var(--st) + 10u); bottom: auto; left: calc(var(--sl) + 262u); right: 64u; }
   .b-root { --low: max(12u, var(--sb)); } .b-foes { top: calc(var(--st) + 8u); } .b-me { bottom: var(--low); } .b-me .b-plate { width: 242u; } .b-have { right: auto; left: calc(var(--sl) + 12u); bottom: calc(var(--low) + 62u); } .b-root.idle .b-me { transform: none; }
   .b-bars { width: 250u; gap: 6u; } .b-mv { --hi: 45u; } .b-mv .nm { font-size: 18t; } .b-mv .cost { margin-top: 1u; } .b-left, .b-left.few { left: calc(var(--sl) + 252u); width: auto; height: 98u; flex-direction: row; align-items: flex-end; justify-content: flex-start; gap: 11u; } .b-paper { width: auto; gap: 5u; } .b-two { flex-direction: column; gap: 6u; } .b-two > span { display: flex; align-items: center; gap: 6u; } .b-two .ask small { margin: 0; } .b-pact { flex: none; width: 88u; height: 92u; }
-  .b-gain { position: relative; } .b-new { position: absolute; right: calc(100% - 24u); top: 5u; margin: 0; white-space: nowrap; } .b-mates > div { width: max-content; max-width: 100%; margin-left: auto; } .b-mates .cells { display: flex; gap: 9u; } .b-cell { width: 122u; min-width: 0; flex: 0 1 auto; } .b-call { left: 254u; bottom: calc(var(--low) + 4u); } .b-num { font-size: 42u; } .b-num.hard { font-size: 60u; }
-  .b-end .k-band, .b-end.pass .k-band { top: auto; bottom: 26u; height: calc(68u + 50t); } .b-end h2, .b-end.pass h2 { font-size: min(42t, 50u); } .b-end .k-rule { margin-bottom: 3u; } .b-end .stamp { right: auto; left: calc(50% + 180u); top: 12u; } .b-gains.many { gap: 2u; } .b-gains.many .b-gain { padding-block: 0; } .b-end .txt { left: calc(var(--sl) + 40u); } .b-end.caught .txt { left: 46%; } .b-gains { left: auto; right: 0; top: calc(var(--st) + 14u); justify-items: end; } .b-gain { padding: 3u calc(var(--sr) + 16u) 4u 40u; background: linear-gradient(270deg, rgba(27,28,32,.8), rgba(27,28,32,.66) 60%, rgba(27,28,32,0)); } .b-end .b-tip { top: auto; bottom: 26u; left: 44%; height: calc(68u + 50t); max-width: 46%; padding: 0; } .b-end .b-tip.k-smear { background: none; } .b-spot { right: 90u; }
+  .b-mates > div { width: max-content; max-width: 100%; margin-left: auto; } .b-mates .cells { display: flex; gap: 9u; } .b-cell { width: 122u; min-width: 0; flex: 0 1 auto; } .b-call { left: 254u; bottom: calc(var(--low) + 4u); } .b-num { font-size: 50u; } .b-num.hard { font-size: 76u; }
+  .b-end .k-band, .b-end.pass .k-band { top: auto; bottom: 10u; height: calc(68u + 50t); } .b-end h2, .b-end.pass h2 { font-size: min(42t, 50u); } .b-end .k-rule { margin-bottom: 3u; } .b-end .stamp { right: auto; left: calc(50% + 180u); top: 12u; } .b-end .txt { left: calc(var(--sl) + 40u); } .b-end.caught .txt { left: 46%; } .b-gain { width: auto; min-height: 0; padding: 0; background: none; } .b-gain .pt { --pt: calc(var(--u) * 42) !important; } .b-gain, .b-gain .k-name { font-size: min(16t, 18u); } .b-gain em, .b-gain .now { font-size: min(17t, 19u); } .b-gain .k-hp { margin-top: 2u; height: 4u; } .b-new { margin: 2u 0 0; font-size: min(14t, 16u); }
+  .b-gains, .b-gains.many { left: calc(var(--sl) + 246u); right: calc(var(--sr) + 58u); top: auto; bottom: 10u; height: calc(68u + 50t); grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: minmax(0, 1fr); align-content: center; justify-items: stretch; gap: 8u 26u; } .b-gains.few { grid-template-rows: auto; } .b-gains.few .b-gain { max-width: 260u; }
+  .caught .b-gains { left: auto; right: 0; top: calc(var(--st) + 14u); bottom: auto; height: auto; grid-auto-flow: row; grid-template: none; gap: 5u; } .caught .b-gain { width: 270u; padding: 3u calc(var(--sr) + 16u) 4u 40u; background: linear-gradient(270deg, rgba(27,28,32,.8), rgba(27,28,32,.66) 60%, rgba(27,28,32,0)); } .b-end .b-tip { top: auto; bottom: 10u; left: 44%; height: calc(68u + 50t); max-width: 46%; padding: 0; } .b-end .b-tip.k-smear { background: none; } .b-spot { right: 90u; }
 }
 @media (min-width: 1000px) and (min-height: 600px) {
   .fighting .toasts { top: 22u; bottom: auto; left: 356u; }
@@ -113,9 +116,11 @@ export const BATTLE_CSS = `
   .b-me { bottom: var(--low); } .b-me .b-plate { width: 336u; padding: 8u 32u 9u 20u; } .b-me .b-plate .k-name { font-size: 21t; } .b-n { font-size: 17t; } .b-have { right: auto; left: 22u; bottom: calc(var(--low) + 78u); } .b-root.idle .b-me { transform: none; }
   .b-bars { width: 348u; gap: 8u; } .b-mv { --hi: 58u; --cut: 20u; padding-right: 16u; gap: 12u; } .b-mv .nm { font-size: 23t; } .b-mv .nm.long { font-size: 21t; } .b-mv .dm { font-size: 19t; } .b-bars .b-tell { padding-right: 18u; font-size: 16t; min-height: 40u; }
   .b-left, .b-left.few { left: auto; right: 366u; width: 152u; height: 256u; } .b-paper .b { width: 44u; } .b-paper .k-slip { --s: calc(var(--u) * 36) !important; } .b-pact { height: 100u; } .b-two { gap: 26u; }
-  .b-gain { position: relative; } .b-new { position: absolute; right: calc(100% - 36u); top: 10u; margin: 0; white-space: nowrap; } .b-mates { padding: 46u 26u 26u; } .b-mates > div { width: max-content; min-width: 300u; margin-left: auto; } .b-mates .cells { display: flex; gap: 12u; justify-content: flex-end; } .b-cell { width: 132u; flex: 0 1 auto; height: 142u; padding-top: 10u; } .b-cell .nm { font-size: 17t; } .b-mates h3 { font-size: 26t; }
-  .b-call { bottom: 40u; } .b-call > div { font-size: 21t; } .b-call > .cast { font-size: 34t; padding: 7u 50u 10u 42u; } .b-num { font-size: 58u; } .b-num.hard { font-size: 88u; } .b-num.weak { font-size: 44u; } .b-num.heal { font-size: 52u; }
-  .b-end .k-band, .b-end.pass .k-band { top: auto; bottom: 56u; height: calc(94u + 90t); } .b-end h2, .b-end.pass h2, .b-end.caught h2 { font-size: 66t; } .b-end .txt { left: 90u; right: 60u; } .b-end .txt p { font-size: 18t; } .b-end.caught .txt { left: 44%; } .b-gains { left: auto; right: 0; top: 76u; justify-items: end; gap: 7u; } .b-gain { width: 380u; padding: 7u 26u 8u 60u; font-size: 18t; background: linear-gradient(270deg, rgba(27,28,32,.8), rgba(27,28,32,.66) 60%, rgba(27,28,32,0)); } .b-gain .k-hp { width: 150u; } .b-end .b-tip { top: auto; bottom: 56u; left: 46%; height: calc(94u + 90t); max-width: 42%; padding: 0; font-size: 20t; } .b-end .b-tip.k-smear { background: none; } .b-go { right: 34u; bottom: 14u; } .b-spot { right: 190u; transform: scale(1.35); } .b-end .stamp { right: 60u; }
+  .b-mates { padding: 46u 26u 26u; } .b-mates > div { width: max-content; min-width: 300u; margin-left: auto; } .b-mates .cells { display: flex; gap: 12u; justify-content: flex-end; } .b-cell { width: 132u; flex: 0 1 auto; height: 142u; padding-top: 10u; } .b-cell .nm { font-size: 17t; } .b-mates h3 { font-size: 26t; }
+  .b-call { bottom: 40u; } .b-call > div { font-size: 21t; } .b-call > .cast { font-size: 34t; padding: 7u 50u 10u 42u; } .b-num { font-size: 70u; } .b-num.hard { font-size: 112u; } .b-num.weak { font-size: 48u; } .b-num.heal { font-size: 52u; }
+  .b-end .k-band, .b-end.pass .k-band { top: auto; bottom: 30u; height: calc(94u + 90t); } .b-end h2, .b-end.pass h2, .b-end.caught h2 { font-size: 66t; } .b-end .txt { left: 90u; right: 60u; } .b-end .txt p { font-size: 18t; } .b-end.caught .txt { left: 44%; } .b-gain { width: auto; min-height: 0; padding: 0; gap: 15u; background: none; font-size: 18t; } .b-gain .pt { --pt: calc(var(--u) * 62) !important; } .b-gain .k-name { font-size: 21t; } .b-gain em, .b-gain .now { font-size: 23t; } .b-new { font-size: 17t; }
+  .b-gains, .b-gains.many { left: 400u; right: 130u; top: auto; bottom: 30u; height: calc(94u + 90t); grid-auto-flow: column; grid-template-rows: repeat(2, auto); grid-auto-columns: minmax(0, 1fr); align-content: center; justify-items: stretch; gap: 16u 44u; } .b-gains.few { grid-template-rows: auto; } .b-gains.few .b-gain { max-width: 330u; }
+  .caught .b-gains { left: auto; right: 0; top: 76u; bottom: auto; height: auto; grid-auto-flow: row; grid-template: none; gap: 7u; } .caught .b-gain { width: 380u; padding: 6u 28u 8u 60u; background: linear-gradient(270deg, rgba(27,28,32,.8), rgba(27,28,32,.66) 60%, rgba(27,28,32,0)); } .caught .b-gain .pt { --pt: calc(var(--u) * 50) !important; } .b-end .b-tip { top: auto; bottom: 30u; left: 46%; height: calc(94u + 90t); max-width: 42%; padding: 0; font-size: 20t; } .b-end .b-tip.k-smear { background: none; } .b-go { right: 34u; bottom: 14u; } .b-spot { right: 190u; transform: scale(1.35); } .b-end .stamp { right: 60u; }
 }
 `;
 
@@ -450,7 +455,7 @@ export class BattleUI {
     const at = this.locate?.(side), cam = this.ctx.game.camera;
     if (at && cam && project(cam, at.x, at.y, at.z, w, hgt)) { x = clamp(P.x, 50, w - 50); y = clamp(P.y, 90, hgt * 0.7); }
     this.count = ((this.count ?? 0) + 1) % 3;
-    const half = Math.max(cls === 'hard' ? 96 : 56, note.length * w * (w < 700 ? 0.027 : 0.009)), tilt = (foe ? -7 : 6) + (this.count - 1) * 2; // the note stays on the screen
+    const half = Math.max(cls === 'hard' ? 104 : 62, note.length * w * (w < 700 ? 0.027 : 0.009)), tilt = (foe ? -7 : 6) + (this.count - 1) * 2; // the note stays on the screen
     x = clamp(x + (this.count - 1) * 40, half, w - half);
     e.className = `b-num ${cls}`;
     e.replaceChildren(...[h('span.b-row', {}, [...text].map((c, i) => h('b', { text: c, style: `animation-delay:${i * 35}ms` }))), shout && h('em', { text: shout }), note && h('small', { text: note })].filter(Boolean));
@@ -483,7 +488,7 @@ export class BattleUI {
         h('div.txt', {}, yao && h('small', { text: '立约成了' }), h('h2', { text: yao ? yaoName(yao) : lost ? '歇一歇' : '赢了' }), rule({ width: yao ? 184 : 210 }),
           yao ? h('p', {}, disc(species(yao.id).element, 22), `${yao.level} 级，${home ? '先去半山观等你' : '往后一起走'}`) : h('p', { text: lost ? '大家都尽力了。喝口热茶，再来一次。' : lines.length ? '伙伴们也学到一点东西。' : '打得好。' })),
         yao && h('div.stamp', {}, seal('pact', { size: 92, stamped: true })));
-      const over = this.big(`${yao ? 'caught' : lost ? 'lost' : 'won'}`, [band, lines.length > 0 && h(`div.b-gains.k-in${lines.length > 4 ? '.many' : ''}`, {}, lines.map((l) => l.el)), tip && h('p.b-tip.k-smear.k-lit', {}, ico('eye'), h('span', { text: tip }))], {
+      const over = this.big(`${yao ? 'caught' : lost ? 'lost' : 'won'}`, [band, lines.length > 0 && h(`div.b-gains.k-in${lines.length > 4 ? '.many' : lines.length < 3 ? '.few' : ''}`, {}, lines.map((l) => l.el)), tip && h('p.b-tip.k-smear.k-lit', {}, ico('eye'), h('span', { text: tip }))], {
         busy: lines.length ? (done) => { const put = (k) => { const e = 1 - (1 - k) ** 2; for (const l of lines) l.at(k >= 1 ? 1 : e); }, stop = ctx.clock.run(1, put, done); return () => { stop(); put(1); done(); }; } : null,
         away: () => { if (live) ctx.game.figure.close(); },
       });
@@ -498,8 +503,8 @@ export class BattleUI {
   gain(line, y) {
     const { ctx } = this, steps = xpSteps(line, y, need), bar = health({ kind: 'xp' }), lv = h('b'), last = steps.to.level, up = last > steps.from.level;
     const span = last - steps.from.level + steps.to.k - steps.from.k, learned = (line.learned ?? []).map(move);
-    const el = h(`div.b-gain.k-smear.k-lit${learned.length && !up ? '.told' : ''}`, {}, h('div.b-row', {}, pic(y?.id, 38), h('span.b-lv', {}, lv, ' 级'), bar.el, h('em', { text: `+${Math.round(line.gained ?? 0)}` }), up && h('span.now', { text: '升级！' })),
-      learned.map((m) => h('div.b-new', {}, h('span', { text: '学会' }), h('span', { style: `--el:${element(m.element).bg}` }, h('span', { html: glyph(m.element ?? 'none') }), m.name))));
+    const el = h(`div.b-gain.k-smear.k-lit${learned.length && !up ? '.told' : ''}`, {}, pic(y?.id, 50), h('div.grow', {}, h('div.b-row', {}, h('span.k-name.cut', { text: y ? yaoName(y) : '' }), h('span.b-lv', {}, lv, ' 级'), up && h('span.now', { text: '升级！' }), h('em', { text: `+${Math.round(line.gained ?? 0)}` })), bar.el,
+      learned.map((m) => h('div.b-new', {}, h('span', { text: '学会' }), h('span', { style: `--el:${element(m.element).bg}` }, h('span', { html: glyph(m.element ?? 'none') }), m.name)))));
     bar.fill = bar.el.childNodes[0];
     if (bar.fill?.style) bar.fill.style.transition = 'none'; // the clock fills it
     const put = (n, k) => { lv.textContent = n; bar.set(k); };
@@ -556,21 +561,3 @@ function moveParts(m, y) {
 
 /** How the elements of two creatures stand to each other: [word, class], or null. */
 const versus = (mine, theirs) => (effect(mine, theirs) > 1 ? ['克', 'b-up'] : effect(theirs, mine) > 1 ? ['怕', 'b-dn'] : null);
-
-// ------------------------------------------------------------------ for the menu and the picker, until they have their own
-
-const bar = (cls = '') => { const fill = h('i'); return { el: h(`div.bar${cls}`, {}, fill), fill }; };
-const setBar = (b, k) => { b.fill.style.transform = `scaleX(${clamp(k).toFixed(3)})`; };
-/** The inside of a party button, used by the battle, the picker and the menu. */
-export function mateParts(y, note = '', number = null, more = '') {
-  const k = y.hp / (y.maxHp || 1), b = bar(hpClass(k) && `.${hpClass(k)}`);
-  setBar(b, k);
-  const state = y.status && status(y.status.kind);
-  return [
-    h('span', { html: face(y.id) }),
-    h('span.grow', {}, h('span.nm', {}, h('span', { html: badge(species(y.id).element) }), h('span.cut', { text: yaoName(y) })), b.el, h('small', { text: `${y.level} 级　${Math.max(0, y.hp)}/${y.maxHp}` }), more && h('small', { style: 'display:block', text: more })),
-    state && h('span.chip.state', { text: state.name, style: `background:${element(state.element).bg}` }),
-    note && h('span.chip.note', { text: note }),
-    number !== null && h('span.no', { text: number }),
-  ].filter(Boolean);
-}

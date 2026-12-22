@@ -16,6 +16,7 @@ export { pick, pickable } from './pick.js';
 const TABS = [['party', '队伍', 'party'], ['book', '照一照', 'mirror'], ['talismans', '符', 'paper'], ['settings', '设置', 'gear']];
 const SLOTS = 3; // talismans that go along
 const PARTY_MAX = 6;
+const PAPER_GROUND = '#1f5a57'; // the stroke behind the yellow paper
 const KINDS = { hit: '不花炁', small: '小招', big: '大招', change: '变化' };
 const REST = 0.09; // s the mouse has to rest on a thing: on its way across the grid it chooses nothing
 
@@ -235,7 +236,7 @@ export class Menu {
     if (!figure) return;
     const r = this.stage.getBoundingClientRect(), o = this.ctx.root.getBoundingClientRect(), up = this.page === 'member' ? r.height * 0.09 : 0; // it hops for joy when it is looked at
     const rect = { x: r.left - o.left, y: r.top - o.top + up, w: r.width, h: r.height - up };
-    if (!this.actor || rect.h < 70 || rect.w < 70) figure.hide?.(); else if (!this.stands) figure.show?.(this.actor, rect); else figure.place?.(rect);
+    if (!this.actor || rect.h < 70 || rect.w < 70) { figure.hide?.(); figure.wash?.(this.actor || this.tab !== 'talismans' ? null : PAPER_GROUND, rect); } else if (!this.stands) figure.show?.(this.actor, rect); else figure.place?.(rect);
     this.stands = false;
   }
   puts(actor) { this.actor = actor; if (this.stage.isConnected) this.place(); }

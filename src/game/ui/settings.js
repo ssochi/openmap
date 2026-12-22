@@ -20,13 +20,13 @@ export const SETTINGS_CSS = `
 .mn-code textarea { display: block; width: 100%; height: 118u; margin: 0; padding: 11u 13u; resize: none; border: 0; border-radius: 4u; outline: none; box-shadow: inset 0 0 0 1px var(--line-lit); background: rgba(20,21,26,.6); color: var(--ivory); font: 500 14t/1.45 ui-monospace,Menlo,monospace; word-break: break-all; pointer-events: auto; touch-action: auto; user-select: text; -webkit-user-select: text; } .mn-code textarea:focus { box-shadow: inset 0 0 0 1.5px var(--gold); } .mn-code textarea::placeholder { color: var(--mist); font-family: var(--ui-text); }
 @media (orientation: portrait) and (max-width: 759px) { .mn-asks .mn-stage { margin: 0 0 14u; } .mn-asks .mn-code { position: relative; left: auto; right: auto; bottom: auto; flex: none; margin: 0 calc(var(--sr) * -1 - 16u) 14u calc(var(--sl) * -1 - 16u); } }
 @media (orientation: portrait) and (max-height: 700px) { .mn-row, .mn-ways span, .mn-track { height: 44u; min-height: 44u; } .mn-rows { gap: 3u; } }
-@media (orientation: landscape) and (max-height: 480px) { .mn-rows { gap: 6u; } .mn-row, .mn-ways span, .mn-track { min-height: 44u; height: 44u; } .mn-settings .mn-who h2 { font-size: 24t; } .mn-settings .mn-stage { margin: 48u 0 -66u 34%; } .mn-settings .mn-low { align-self: stretch; max-height: none; margin: -6u -6u -50u; } .mn-code { left: -60u; right: -60u; bottom: auto; top: 58u; padding: 9u 90u 13u; } .mn-code h2 { font-size: 26t; } .mn-code textarea { height: 66u; } .mn-code p { margin: 2u 0 8u; font-size: 15t; } .mn-code .mn-acts { margin-top: 10u; } }
+@media (orientation: landscape) and (max-height: 480px) { .mn-rows { grid-template-columns: 1fr 1fr; gap: 5u 6u; } .mn-row { grid-column: 1 / -1; padding-left: 12u; } .mn-row.half { grid-column: auto; font-size: 15t; } .mn-row.half .mn-ways span { min-width: 44u; } .mn.mn .mn-settings .mn-says { align-self: center; margin: 0 4u 0 8u; line-height: 1.4; } .mn-settings .mn-acts { margin-top: 9u; } .mn-row, .mn-ways span, .mn-track { min-height: 44u; height: 44u; } .mn-settings .mn-who h2 { font-size: 24t; } .mn-settings .mn-stage { margin: 48u 0 -66u 34%; } .mn-settings .mn-low { align-self: stretch; max-height: none; margin: -6u -6u -50u; } .mn-code { left: -60u; right: -60u; bottom: auto; top: 58u; padding: 9u 90u 13u; } .mn-code h2 { font-size: 26t; } .mn-code textarea { height: 66u; } .mn-code p { margin: 2u 0 8u; font-size: 15t; } .mn-code .mn-acts { margin-top: 10u; } }
 @media (min-width: 760px) and (min-height: 481px) { .mn-rows { gap: 7u; } .mn-row { min-height: 50u; padding-left: 20u; font-size: 18t; } .mn-ways span { min-width: 58u; height: 50u; font-size: 17t; } .mn-track { flex-basis: 260u; height: 50u; } .mn.mn .mn-settings .mn-says { font-size: 16t; margin: 13u 4u 12u; } .mn-settings .mn-acts .k-strip { font-size: 17t; } .mn-settings .mn-who h2 { font-size: 40t; } .mn-settings .mn-stage { margin: -18u 0 calc(var(--t) * -92 - 14u) 44%; } .mn-row .mn-pc { font-size: 17t; width: 42u; }
   .mn-code { left: -60u; right: -60u; bottom: auto; top: 100u; padding: 30u 80u 36u; } .mn-code textarea { height: 150u; } .mn-code h2 { font-size: 40t; } .mn-code p { font-size: 18t; } }
 `;
 
 const WALK = [['WASD', '走'], ['Shift', '跑'], ['空格', '跳'], ['E', '说话、打铃'], ['R', '上车下车'], ['T', '换一辆'], ['Esc', '背包、回去']];
-const FIGHT = [['1–4', '出招'], ['Z X C', '贴符'], ['R', '换伙伴'], ['F', '立约'], ['Tab', '快一点']];
+const FIGHT = [['1–4', '出招'], ['Z X C', '贴符'], ['R', '换伙伴'], ['F', '立约'], ['Q', '快一点']];
 
 /** Everything the page shows, for Menu.draw(). */
 export function settings(menu, fresh) {
@@ -71,6 +71,7 @@ export function settings(menu, fresh) {
   flip('gesture', '描符手势', '关掉以后，符会自己画好。');
   flip('shake', '镜头晃动', '挨打的时候晃一下。');
   ways('calm', '少些动静', '东西一下到位，不飞也不弹。', [[true, '开'], [false, '关']], ctx.setting('calm') === true, again);
+  for (const row of rows.slice(-3)) row.classList.add('half'); // two in a line where the screen is low
   menu.first ??= rows[0];
 
   const to = (mode) => () => { ctx.sfx('ui-ok'); menu.saving = mode; menu.at.settings = mode; menu.draw({ fresh: true }); };
@@ -84,7 +85,7 @@ export function settings(menu, fresh) {
   const minutes = Math.round((state.time ?? 0) / 60), lead = state.party[0], seals = state.seals ?? [];
   menu.who.append(h('h2', {}, HEROES[menu.actor.hero], seals.length > 0 && h('span.mn-seals', {}, seals.map(() => seal('hall', { size: 28 })))), rule({ width: 150 }),
     h('p', { text: [lead ? `和${yaoName(lead)}一起` : '一个人下山', minutes > 0 && `走了 ${minutes} 分钟`].filter(Boolean).join('，') }), h('div.mn-keys', {}, h('b', { text: '走路' }), h('b', { text: '过招' }), keyTable()));
-  return [menu.stage, menu.who, h('div.mn-low.mn-roll.k-scroll', {}, h(`div.mn-rows${fresh ? '.k-in' : ''}`, {}, rows), says, h('div.mn-acts', {}, keep))];
+  return [menu.stage, menu.who, h('div.mn-low.mn-roll.k-scroll', {}, h(`div.mn-rows${fresh ? '.k-in' : ''}`, {}, rows, says), h('div.mn-acts', {}, keep))];
 }
 
 /** Two columns for walking, one for matches. */

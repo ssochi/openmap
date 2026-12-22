@@ -31,7 +31,7 @@ export const TALK_CSS = `
 .talk.ask .opts:last-child { margin: 0 auto 8vh; }
 /* a message: slides in on top, nobody has to stop */
 .sms { position: relative; order: -1; display: flex; align-items: center; gap: 11u; width: max-content; max-width: min(440u, calc(100vw - 24u)); margin: 0 auto 6u; padding: 9u 28u 10u 10u; border-radius: 32u; background: var(--pane); box-shadow: inset 0 0 0 1px var(--line), 0 0 26u rgba(20,21,26,.3); font-size: 16t; line-height: 1.42; animation: k-drop .24s var(--pop); transition: opacity .2s, transform .2s; }
-.sms.go { opacity: 0; transform: translateY(-12u); } .talking .sms { opacity: 0; pointer-events: none; } .sms .disc { position: relative; width: 48u; height: 48u; border-radius: 50%; background: #2c4b48; box-shadow: 0 0 0 1.5px var(--mint); flex: none; } .sms .disc .pt { width: 100%; height: 100%; }
+.sms.go { opacity: 0; transform: translateY(-12u); } .talking .sms, .fighting .sms { opacity: 0; pointer-events: none; } .sms .disc { position: relative; width: 48u; height: 48u; border-radius: 50%; background: #2c4b48; box-shadow: 0 0 0 1.5px var(--mint); flex: none; } .sms .disc .pt { width: 100%; height: 100%; }
 .sms b { display: block; font: 700 14t/1.4 var(--ui-title); color: var(--mint); }
 @keyframes k-drop { from { opacity: 0; transform: translateY(-26u); } }
 @media (min-width: 1000px) and (min-height: 600px) { .talk { padding-bottom: 38u; } .say { max-width: 760u; min-height: 116u; padding: 17u 44u 24u; border-radius: 46u; } .say p { font-size: 22t; min-height: 2.1em; } .say .who { font-size: 20t; } .say.call { padding-left: 138u; } .say.call .disc { left: 20u; top: -20u; width: 104u; height: 104u; }
@@ -215,7 +215,7 @@ export class Talk {
       };
       const el = h('button.b.sms', { type: 'button', onclick: close }, disc(from), h('span.grow', {}, h('b', { text: from }), text));
       let stop;
-      const arm = (seconds) => { stop = ctx.clock.after(seconds, () => { if (['in-menu', 'talking'].some((c) => ctx.root.classList.contains(c))) arm(3); else close(); }); }; // nobody reads it below the menu or while somebody speaks
+      const arm = (seconds) => { stop = ctx.clock.after(seconds, () => { if (['in-menu', 'talking', 'fighting'].some((c) => ctx.root.classList.contains(c))) arm(3); else close(); }); }; // nobody reads it below the menu, in a match or while somebody speaks
       arm(clamp(2.5 + text.length * 0.11, 4, 11));
       ctx.notes.prepend(el);
     });

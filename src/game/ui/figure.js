@@ -7,6 +7,8 @@
 //             moods: calm happy angry hurt sleepy out (no health left);  without a rectangle it takes a sensible place
 //             floor: false leaves out the round floor and the glow behind it (for bands across the live picture)
 //   .place(rect)  .hop()  .turn(radians)  .hide()  .close()  .active  .shown (what was asked for last)
+//   .wash('#96641c', rect?)     one broad dry stroke of the brush behind whoever stands there; show() does it by itself in the
+//             colour of the element. Another colour is painted over the first. null: none
 //
 // Without a renderer (demo.html, tests) all of it does nothing. The engine knows this module as its `guest`:
 //   still     the world is neither simulated nor drawn           update(dt), needs(), draw(dt)
@@ -37,6 +39,7 @@ const LENS = (20 * PI) / 180; // of the rectangle's height
 const DOWN = (9 * PI) / 180; // the lens looks down a little
 const SHARE = 0.76, TALL = 0.83; // of the height of the rectangle is figure: round ones, upright ones
 const PIXELS = 1.7e6; // at most, for the figure
+const SWEEP = 0.34; // s: the stroke behind the figure is drawn
 const SETTLE = 0.12; // s: a window that is being dragged is not photographed again and again
 
 /** A place for the figure when nobody named one: upper part of an upright phone, right side of everything wide. */
@@ -111,13 +114,34 @@ void main() {
   gl_FragColor = vec4(c / 16.0, 1.0);
 #endif
 }`;
-const BACK_FRAG = `uniform sampler2D tSharp, tSoft; uniform float uBlur, uAlpha; uniform vec4 uPart; varying vec2 vUv;
+// uStroke: middle (in heights of the screen, from below), half the breadth and where it begins, left of the middle.
+const BACK_FRAG = `uniform sampler2D tSharp, tSoft; uniform float uBlur, uAlpha, uSweep, uSweepOld, uAspect; uniform vec4 uPart, uStroke; uniform vec3 uInk, uInkOld; varying vec2 vUv;
+float h2(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 4373.5453); }
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+// Wet where it is set down, streaks of bristles further on; sweep: how far the hand has come.
+float stroke(vec2 q, float sweep) {
+  float along = (q.x + uStroke.w) / uStroke.z, across = q.y / uStroke.z, reach = mix(-0.6, 2.0 * uAspect / uStroke.z, sweep);
+  float edge = 1.0 + 0.05 * (n2(vec2(along * 1.7, across > 0.0 ? 3.0 : 9.0)) - 0.5) + 0.07 * (n2(vec2(along * 0.6, across * 34.0)) - 0.5);
+  float body = smoothstep(edge, edge - 0.035, abs(across));
+  float hair = n2(vec2(along * 1.1 + 5.0, across * 46.0)) * 0.62 + n2(vec2(along * 3.1, across * 17.0)) * 0.38, dry = smoothstep(0.9, 4.2, along) * 0.62 + smoothstep(0.55, 1.0, abs(across)) * 0.2;
+  float head = along - 0.22 * across * across - 0.16 * n2(vec2(2.0, across * 30.0)), tail = reach - 0.5 * n2(vec2(7.0, across * 26.0));
+  return body * smoothstep(0.0, 0.06, head) * smoothstep(0.0, 0.05, tail - along) * (1.0 - smoothstep(hair - 0.05, hair + 0.06, dry));
+}
 void main() {
   vec2 uv = uPart.xy + vUv * uPart.zw;
   vec3 c = texture2D(tSoft, uv).rgb;
   // A little darker where tabs and key hints lie, and towards the corners.
   vec2 d = vUv - 0.5;
   c *= (1.0 - 0.2 * smoothstep(0.84, 1.0, vUv.y) - 0.24 * smoothstep(0.14, 0.0, vUv.y)) * (1.0 - 0.45 * dot(d, d));
+  if (uSweep > 0.0) {
+    vec2 q = vec2(vUv.x * uAspect, vUv.y) - uStroke.xy;
+    q = vec2(q.x * 0.978 + q.y * 0.208, q.y * 0.978 - q.x * 0.208); // it rises by 12 degrees
+    if (abs(q.y) < uStroke.z * 1.1) {
+      float shade = 1.04 - 0.2 * (q.y / uStroke.z) * 0.5 - 0.16 * n2(vec2(q.x * 2.0, q.y / uStroke.z * 22.0));
+      if (uSweepOld > 0.0) c = mix(c, uInkOld * shade, stroke(q, uSweepOld));
+      c = mix(c, uInk * shade, stroke(q, uSweep));
+    }
+  }
   if (uBlur < 1.0) c = mix(texture2D(tSharp, uv).rgb, c, uBlur);
   c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
   gl_FragColor = vec4(c * uAlpha, uAlpha);
@@ -265,7 +289,8 @@ class Studio {
     this.flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
     const pass = (frag, defines = {}) => plain(QUAD, frag, { tPic: { value: null }, uTexel: { value: new Vector2() } }, { defines });
     this.down = pass(DOWN_FRAG); this.up = pass(UP_FRAG); this.last = pass(UP_FRAG, { LAST: '' }); this.soft = pass(SOFT_FRAG);
-    this.back = plain(QUAD, BACK_FRAG, { tSharp: { value: null }, tSoft: { value: null }, uBlur: { value: 1 }, uAlpha: { value: 1 }, uPart: { value: new Vector4(0, 0, 1, 1) } }, OVER);
+    this.back = plain(QUAD, BACK_FRAG, { tSharp: { value: null }, tSoft: { value: null }, uBlur: { value: 1 }, uAlpha: { value: 1 }, uPart: { value: new Vector4(0, 0, 1, 1) },
+      uSweep: { value: 0 }, uSweepOld: { value: 0 }, uAspect: { value: 1 }, uStroke: { value: new Vector4() }, uInk: { value: new Vector3() }, uInkOld: { value: new Vector3() } }, OVER);
     this.sharp = null; this.blur = null; this.pic = null;
     const shade = () => target(128, 128);
     this.shade = [shade(), shade()];
@@ -313,8 +338,15 @@ class Studio {
   /** The sharp copy is only needed until the blur has come. */
   drop() { this.sharp?.dispose(); this.sharp = null; }
 
-  backdrop(renderer, blur, alpha, aspect) {
+  /** ink: { hue, old, sweep, had } or null; rect of the figure in shares of the screen's height, y from below. */
+  backdrop(renderer, blur, alpha, aspect, ink = null, at = null) {
     const u = this.back.uniforms;
+    u.uSweep.value = ink && at ? ink.sweep : 0;
+    if (ink && at) {
+      u.uSweepOld.value = ink.had && ink.sweep < 1 ? 1 : 0; u.uAspect.value = aspect;
+      u.uInk.value.set(...ink.hue); if (ink.had) u.uInkOld.value.set(...ink.had);
+      u.uStroke.value.set(at.x, at.y, at.h, at.w);
+    }
     u.tSharp.value = this.sharp; u.tSoft.value = this.blur.list.at(-1).texture;
     u.uBlur.value = this.sharp ? blur : 1; u.uAlpha.value = alpha;
     const [x, y, w, h] = cover(this.aspect, aspect), near = 1 - 0.03 * ease(clamp(blur));
@@ -416,13 +448,14 @@ export class Figure {
     this.goal = null;
     this.turning = new Turn();
     this.finger = null;
+    this.ink = null; // the stroke behind it: { hex, hue, had: the colour below, sweep 0..1 }
     this.fresh = 0; // s until frames may be fewer again
     this.settle = 0;
     this.drawn = null; // size of the canvas at the last frame
   }
 
   get engine() { const e = this.game?.engine; return e?.renderer ? e : null; }
-  get reduced() { return this.game.store?.setting?.('motion') === false || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; }
+  get reduced() { const set = this.game.store?.setting; return set?.('calm') === true || set?.('motion') === false || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches; }
 
   /** Programs and buffers ahead of time, while loading: the first menu opens without a pause. */
   prepare() {
@@ -492,6 +525,7 @@ export class Figure {
     }
     const s = game.actors.prepare(kind), g = s.levels[0].mesh.geometry, box = (g.boundingBox ??= new Box3().setFromBufferAttribute(g.attributes.position)), actor = new Actor(def, {});
     const hue = who.hero || !kind ? null : element(speciesOf(kind).element).bg;
+    this.wash(who.wash ?? (who.unseen ? '#3d4048' : hue ?? '#35564f'));
     actor.mood = rest.face;
     if (rest.anim !== 'idle') { actor.play(rest.anim); actor.blend = 1; actor.animTime = 3; } // already down, not falling down
     this.next = {
@@ -499,6 +533,18 @@ export class Figure {
       greet: who.mood === 'happy',
     };
     if (this.body) this.leave ||= 1e-4; else this.enter();
+    return this;
+  }
+
+  /** The stroke behind the figure, in a colour of its own; over another one it is painted on top. */
+  wash(hex, rect = null) {
+    if (!this.engine || !this.backdrop) return this;
+    if (rect) this.place(rect);
+    if (this.ink?.hex === hex) return this;
+    if (!hex) { this.ink = null; this.fresh = 1; return this; }
+    const c = new Color(hex).getRGB({ r: 0, g: 0, b: 0 }, SRGBColorSpace);
+    this.ink = { hex, hue: [c.r, c.g, c.b], had: this.ink && this.ink.sweep > 0.4 ? this.ink.hue : null, sweep: 0 };
+    this.fresh = 1;
     return this;
   }
 
@@ -585,6 +631,7 @@ export class Figure {
       if (this.gone > LEAVE) { this.reset(); this.studio?.rest(); return; }
     }
     if (this.still) this.blur = min(1, this.blur + dt / (this.reduced ? 0.01 : FADE));
+    if (this.ink && this.ink.sweep < 1) this.ink.sweep = min(1, this.ink.sweep + dt / (this.reduced ? 0.01 : SWEEP));
     const b = this.body, { w, h } = this.screen();
     // Another shape of the screen: once it stays, the world is asked for a new picture.
     if (this.shape !== `${w}x${h}`) {
@@ -593,6 +640,7 @@ export class Figure {
       if (!first) { this.settle = SETTLE; this.fresh = 1; if (this.auto) this.place(null, { jump: true }); else if (this.goal) this.rect = { ...this.goal }; }
     }
     if (this.settle > 0 && (this.settle -= dt) <= 0 && this.still && abs(w / h / this.studio.aspect - 1) > 0.02) this.stale = true;
+    if (!b && this.rect && !this.next) this.rect = { ...this.goal };
     if (!b) { if (this.next) this.enter(); return; }
     if (this.leave) {
       this.leave = min(1, this.leave + dt / OUT);
@@ -649,11 +697,19 @@ export class Figure {
         engine.dirty = true; // the next frame has as many pixels as the screen
       }
       const { w, h } = this.screen(), out = this.gone ? clamp(1 - this.gone / LEAVE) : 1;
-      if (s.blur && (this.still || this.gone)) s.backdrop(renderer, ease(this.blur), this.still ? 1 : out, w / h);
+      if (s.blur && (this.still || this.gone)) s.backdrop(renderer, ease(this.blur), this.still ? 1 : out, w / h, this.ink && { ...this.ink, sweep: 1 - (1 - this.ink.sweep) ** 2 }, this.stroke(w, h));
       if (this.still && this.blur >= 1) s.drop();
       if (this.body) this.figure(renderer, out, w, h);
       this.drawn = this.canvasKey();
     } finally { this.end(renderer); }
+  }
+
+  /** Where the stroke lies: behind the body, on wide screens from the left of it to the edge, on upright ones right across. */
+  stroke(w, h) {
+    const r = this.goal;
+    if (!r) return null;
+    const tall = w < h, thick = tall ? min(r.h * 0.34, w * 0.36) : min(r.h * 0.37, r.w * 0.42);
+    return { x: (r.x + r.w / 2) / h, y: 1 - (r.y + r.h * 0.55) / h, h: thick / h, w: (tall ? r.w * 0.62 : min(r.w * 0.56, thick * 1.75)) / h };
   }
 
   figure(renderer, out, w, h) {

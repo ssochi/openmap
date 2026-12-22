@@ -49,7 +49,7 @@ const CSS = compile(`
 .gi-key { position: absolute; left: 50%; bottom: 8.5%; transform: translateX(-50%); display: flex; align-items: center; gap: 10u; min-height: 42u; padding: 6u 20u 6u 9u; border-radius: 21u; background: rgba(27,28,32,.76); box-shadow: inset 0 0 0 1px var(--line); font: 700 19t/1.3 var(--ui-title); transition: opacity .13s, transform .16s var(--pop); white-space: nowrap; }
 .gi-key[data-off="1"] { opacity: 0; transform: translate(-50%, 8px) scale(.94); }
 .gi-key .k-key { min-width: 28u; height: 28u; font-size: 17u; line-height: 27u; border-radius: 7u; }
-.gi-tips { position: absolute; right: 24u; bottom: 20u; display: flex; gap: 18u; font-size: 15t; text-shadow: 0 0 3u rgba(20,20,24,.9), 0 1u 5u rgba(20,20,24,.8); transition: opacity .2s; } .gi-tips[data-off="1"] { opacity: 0; } .gi-tips span { display: flex; align-items: center; gap: 7u; } .gi-tips .none { display: none; }
+.gi-tips { position: absolute; right: 24u; bottom: 20u; display: flex; gap: 18u; padding: 7u 14u 8u; border-radius: 4u; background: rgba(27,28,32,.62); font-size: 15t; transition: opacity .2s; } .gi-tips[data-off="1"] { opacity: 0; } .gi-tips span { display: flex; align-items: center; gap: 7u; } .gi-tips .none { display: none; }
 @media (max-height: 460px) { .gi-jump { bottom: calc(16u + var(--sb)); } .gi-act { bottom: calc(40u + var(--sb)); } .gi-act[data-bell="1"] { bottom: calc(24u + var(--sb)); } .gi-ride { bottom: calc(90u + var(--sb)); } .gi-swap { bottom: calc(124u + var(--sb)); } .gi-rest { bottom: 16px; } }
 @media (prefers-reduced-motion: reduce) { .gi, .gi * { transition: none !important; animation: none !important; } }`);
 

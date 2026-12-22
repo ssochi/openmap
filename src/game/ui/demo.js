@@ -3,7 +3,6 @@ import { PerspectiveCamera } from 'three';
 import { act, createYao, legal, startBattle } from '../battle/rules.js';
 import { gainXp } from '../team.js';
 import { portrait } from './art.js';
-import { sketch, sketches } from './sketch.js';
 import { createUI } from './ui.js';
 
 const query = new URLSearchParams(location.search), settings = { quality: 'auto' }, camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
@@ -93,7 +92,6 @@ const screens = {
   seal: () => ui.stamp({ name: '满仓' }).then(said('seal')),
   numbers: () => { ui.battle.open(wild()); const s = ui.battle; s.show({ type: 'damage', side: 'foe', amount: 38, effect: 1.5, link: true, hp: 5, maxHp: 40 }); s.show({ type: 'damage', side: 'me', amount: 7, effect: 0.7, hp: 20, maxHp: 57 }); s.show({ type: 'heal', side: 'me', amount: 17, hp: 37 }); s.show({ type: 'status', side: 'foe', kind: '缠' }); },
 };
-for (const name of sketches) screens[`x-${name}`] = () => sketch(name); // the design of what is not rebuilt yet
 export const names = Object.keys(screens);
 window.__screens = names;
 screens[query.get('screen') ?? 'hud']?.();

@@ -21,7 +21,7 @@ import { createStore } from './story/save.js';
 const style = document.createElement('style');
 style.textContent = `
 html, body, #app { touch-action: none; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #bfe0ea; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2b3038; overscroll-behavior: none; }
 #app { position: fixed; inset: 0; overflow: hidden; }
 #app > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #touch { position: absolute; inset: 0; z-index: 10; pointer-events: none; user-select: none; -webkit-user-select: none; }

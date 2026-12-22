@@ -17,7 +17,7 @@ export const TOKENS = `
 `;
 
 export const KIT_CSS = `
-.dsu { position: absolute; inset: 0; overflow: hidden; pointer-events: none; color: var(--ivory); font: 500 16t/1.5 var(--ui-text); font-synthesis: none; font-variant-numeric: tabular-nums;
+.dsu { position: absolute; inset: 0; overflow: hidden; overflow: clip; pointer-events: none; color: var(--ivory); font: 500 16t/1.5 var(--ui-text); font-synthesis: none; font-variant-numeric: tabular-nums;
   -webkit-tap-highlight-color: transparent; text-size-adjust: none; -webkit-text-size-adjust: none; }
 .dsu *, .dsu *::before, .dsu *::after { box-sizing: border-box; }
 .dsu p, .dsu h2, .dsu h3 { margin: 0; font-weight: inherit; font-size: inherit; }
