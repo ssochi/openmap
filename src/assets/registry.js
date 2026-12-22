@@ -79,6 +79,8 @@ export function buildAsset(name, opts = {}) {
 //               tree.pine / fir / spruce bring their own levels
 //   'spire'     conifer proxy: stacked cones fitted to the needles (<= 250 tris, 1 draw)
 //               L3 (trees beyond ~1 km, phones ~310 m) = 2 blobs or 2 cones, <= 44 tris
+//               L2.5 (desktop, trees beyond ~430 m) = 4 blobs or 5 slim cones and a trunk, <= 112 tris: at 25..40
+//               pixels the outline and the trunk still count, single boughs do not
 //   'blobs'     leafy mass as a few opaque blobs (bushes, <= 120 tris, 1 draw)
 // Defaults: tree.* with a crown and >= 1,000 triangles -> crown / crown (broadleaf) or conifer / spire
 // (needles); bush.* with opaque foliage -> decimate / blobs; everything else -> decimate.
@@ -87,6 +89,7 @@ export function buildAsset(name, opts = {}) {
 //   lod: { ratio: 0.4, cards: 0.5 }               generic decimation settings
 //   lod: { levels: [l1, l2] }                     per level a recipe name, { kind, ...options }, false
 //                                                 (default recipe) or (poly, p, rng, ctx) => PolyMesh
+//   lod: { between: ... }                         the same for level 2.5
 //   lod: { proxy: false }                         generic decimation only (no proxies)
 //   lod: { castShadow: [true, true, false] }      per level: does the level cast (L0 keeps its own flags)
 //   proxy(level, poly, p, rng) => PolyMesh | null  (top level or inside lod) custom proxies; null = default
@@ -106,8 +109,12 @@ export const LOD_RECIPES = {
     }
     return lodMesh(poly, { ratio: ratio ** ctx.level, cards: cards ** ctx.level, ...o });
   },
+  // The model itself with fewer, larger leaf cards and lighter wood.
+  thin: (poly, o) => lodMesh(poly, { ratio: 0.35, cards: 0.5, grow: 1.32, ...o }),
   crown: (poly, o, ctx) => crownProxy(poly, ctx.level >= 3
     ? { k: 2, detail: 0, scale: 2.0, tone: 0.75, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
+    : ctx.level > 2
+    ? { k: 4, detail: 0, scale: 1.95, quantile: 0.8, tone: 0.82, wrap: 0.5, rim: 0, wood: 0.02, woodShare: 0.35, limbs: false, budget: 112, seed: ctx.seed, ...o }
     : ctx.level <= 1
     ? { k: 9, detail: 0, scale: 1.45, quantile: 0.75, tone: 0.72, wrap: 0.5, rim: 0.3, rimGrow: 1.35, coat: true, detail3: 'leafy', wood: 0.14, budget: 900, seed: ctx.seed, ...o }
     : { k: 10, detail: 0, scale: 1.7, quantile: 0.8, tone: 0.77, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),
@@ -135,7 +142,8 @@ export function defaultLodRecipe(def, poly, level) {
 
 function recipeOf(def, poly, level) {
   const levels = def.lod && def.lod.levels;
-  const r = levels ? levels[Math.min(level, levels.length) - 1] : null;
+  if (level < 1) return { kind: 'thin', opts: {} };
+  const r = !Number.isInteger(level) ? def.lod && def.lod.between : levels ? levels[Math.min(level, levels.length) - 1] : null;
   if (typeof r === 'function') return { kind: 'custom', fn: r, opts: {} };
   if (typeof r === 'string') return { kind: r, opts: {} };
   if (r && typeof r === 'object') { const { kind = defaultLodRecipe(def, poly, level), ...opts } = r; return { kind, opts }; }
@@ -143,7 +151,7 @@ function recipeOf(def, poly, level) {
 }
 
 /**
- * PolyMesh of an asset at a detail level: 0 = the model (buildAsset), 1, 2 ... = low-detail
+ * PolyMesh of an asset at a detail level: 0 = the model (buildAsset), 1, 2, 2.5 (trees), 3 = low-detail
  * versions (recipes above). Cached per (name, opts, level); the model itself is never modified.
  */
 export function assetLod(name, opts = {}, level = 0) {
@@ -153,6 +161,8 @@ export function assetLod(name, opts = {}, level = 0) {
   let mesh = lodCache.get(key);
   if (mesh) return mesh;
   const poly = buildAsset(name, opts);
+  // Trees without a crown proxy (saplings, dead wood) have nothing between levels 2 and 3.
+  if (!Number.isInteger(level) && defaultLodRecipe(def, poly, level) === 'decimate') return assetLod(name, opts, Math.floor(level));
   const { seed = 1, ...overrides } = opts;
   const p = { ...def.params, ...overrides };
   const lodRng = () => rng(`${name}:${seed}:lod${level}`);
@@ -162,8 +172,8 @@ export function assetLod(name, opts = {}, level = 0) {
     const recipe = recipeOf(def, poly, level);
     const ctx = {
       name, def, level, seed, lodOpts: def.lod || {},
-      prev: () => assetLod(name, opts, level - 1),
-      prevRecipe: level > 1 ? recipeOf(def, poly, level - 1).kind : null,
+      prev: () => assetLod(name, opts, Math.ceil(level) - 1),
+      prevRecipe: level > 1 ? recipeOf(def, poly, Math.ceil(level) - 1).kind : null,
     };
     if (recipe.kind === 'custom') mesh = recipe.fn(poly, p, lodRng(), ctx);
     else if (LOD_RECIPES[recipe.kind]) mesh = LOD_RECIPES[recipe.kind](poly, recipe.opts, ctx);

@@ -10,7 +10,7 @@
 //   post.set({ outline: 0.6, ao: 0 })     // per-effect overrides (kept across setQuality)
 //
 // Frame graph (high):
-//   scene ──► sceneRT (HalfFloat, MSAA, DepthTexture); the post mask is drawn last, inside the same render
+//   scene ──► sceneRT (HalfFloat, MSAA up to msaaPixels, DepthTexture); the post mask is drawn last, inside the same render
 //   depth ──► AO (half res) ──► bilateral blur (half res, stores AO + linear depth)
 //   colour ─► bloom prefilter (¼) ──► downsample chain (… 1/32) ──► tent upsample (additive)
 //   colour+depth ─► light shafts (¼ res, radial blur from the sun, sky pixels only)
@@ -19,13 +19,15 @@
 //              vignette, linear→sRGB ONCE, dither ──► ldrRT (8 bit, already sRGB)
 //   FXAA ──► canvas
 // Nothing runs that nobody reads: medium (no AO / outlines / shafts) has no depth texture, no stencil and no
-// mask, and above ~0.35 MP no MSAA either (FXAA smooths its edges): scene, 5 bloom passes, composite, FXAA.
+// mask, its scene target is R11F_G11F_B10F (half the bytes), and above ~0.35 MP it has no MSAA either. Without
+// outlines the composite does the FXAA itself, on the scene colour: scene, 5 bloom passes, composite.
+// The drawing buffer never grows with the screen: postPixelRatio() keeps every level within its maxPixels.
 // The pipeline never re-renders the scene: depth comes from the DepthTexture of sceneRT.
 import {
   AdditiveBlending, AlwaysStencilFunc, BufferAttribute, BufferGeometry, Color, CustomBlending, DepthStencilFormat,
   DepthTexture, EqualStencilFunc, HalfFloatType, KeepStencilOp, LinearFilter, Matrix4, Mesh, NoBlending,
-  NotEqualStencilFunc, OneFactor, OrthographicCamera, ReplaceStencilOp, SRGBColorSpace, ShaderMaterial, UnsignedByteType,
-  UnsignedInt248Type, Vector2, Vector3, Vector4, WebGLRenderTarget, ZeroFactor,
+  NotEqualStencilFunc, OneFactor, OrthographicCamera, RGBFormat, RGFormat, RedFormat, ReplaceStencilOp, SRGBColorSpace, ShaderMaterial,
+  UnsignedByteType, UnsignedInt101111Type, UnsignedInt248Type, Vector2, Vector3, Vector4, WebGLRenderTarget, ZeroFactor,
 } from 'three';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { sceneUniforms, SCENE_GLSL } from './scene.js';
@@ -39,16 +41,33 @@ import { sceneUniforms, SCENE_GLSL } from './scene.js';
  *   bloomLevels  steps of the bloom pyramid, the first at 1/4 resolution (more = a wider glare)
  *   grade    colour grade + tone curve (false = plain linear→sRGB)
  *   vignette 0..1   dither true/false   dof  focus distance in metres (0 = off)
- *   aoSamples, aoScale (resolution divisor), pixelRatio cap (applied by the viewer)
+ *   aoSamples, aoScale (resolution divisor)
+ *   pixelRatio, maxPixels  limits of the drawing buffer, applied by whoever owns the renderer: postPixelRatio()
  */
 export const QUALITY = {
-  low: { post: false, pixelRatio: 1 },
-  gallery: { msaa: 4, fxaa: true, grade: true, bloom: 0, ao: 0, outline: 0, shafts: 0, vignette: 0.1, dither: true, dof: 0, pixelRatio: 2 },
-  medium: { msaa: 4, msaaPixels: 350000, bloomLevels: 3, fxaa: true, grade: true, bloom: 1, ao: 0, outline: 0, shafts: 0, vignette: 0.14, dither: true, dof: 0, pixelRatio: 1.5 },
-  high: { msaa: 4, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 12, aoScale: 2, pixelRatio: 2 },
-  ultra: { msaa: 8, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 16, aoScale: 1, pixelRatio: 2 },
+  low: { post: false, pixelRatio: 1, maxPixels: 2.1e6 },
+  gallery: { msaa: 4, fxaa: true, grade: true, bloom: 0, ao: 0, outline: 0, shafts: 0, vignette: 0.1, dither: true, dof: 0, pixelRatio: 2, maxPixels: 4e6 },
+  medium: { msaa: 4, msaaPixels: 350000, bloomLevels: 3, fxaa: true, grade: true, bloom: 1, ao: 0, outline: 0, shafts: 0, vignette: 0.14, dither: true, dof: 0, pixelRatio: 1.5, maxPixels: 2.6e6 },
+  high: { msaa: 4, msaaPixels: 2.1e6, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 12, aoScale: 2, pixelRatio: 2, maxPixels: 4e6 },
+  ultra: { msaa: 4, msaaPixels: 8.4e6, bloomLevels: 4, fxaa: true, grade: true, bloom: 1, ao: 1, outline: 0.6, shafts: 0.3, vignette: 0.14, dither: true, dof: 0, aoSamples: 16, aoScale: 2, pixelRatio: 2, maxPixels: 8e6 },
 };
 QUALITY.shot = QUALITY.high;
+
+/** Below this many buffer pixels per CSS pixel the picture gets visibly soft: very large windows may exceed maxPixels. */
+export const MIN_PIXEL_RATIO = 0.7;
+
+/**
+ * Pixel ratio of the renderer for a quality level: the device's, within the level's pixelRatio and pixel budget.
+ *   level          key of QUALITY
+ *   width, height  CSS size of the canvas
+ *   deviceRatio    window.devicePixelRatio
+ */
+export function postPixelRatio(level, width, height, deviceRatio = 1) {
+  const { pixelRatio = 2, maxPixels = Infinity } = QUALITY[level] || QUALITY.high;
+  const top = Math.min(deviceRatio > 0 ? deviceRatio : 1, pixelRatio);
+  const budget = Math.sqrt(maxPixels / Math.max(1, width * height));
+  return Math.min(top, Math.max(MIN_PIXEL_RATIO, budget));
+}
 
 /** Effect keys that can be overridden individually (URL params use the same names). */
 export const EFFECT_KEYS = ['outline', 'ao', 'bloom', 'shafts', 'msaa', 'fxaa', 'grade', 'vignette', 'dither', 'dof', 'aoSamples', 'aoScale', 'debug'];
@@ -256,8 +275,18 @@ vec3 toSRGB(vec3 c) {
   return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
 }
 
+#ifdef USE_FXAA
+/** Perceived brightness of a scene colour, close enough to the graded one for finding edges. */
+float SampleLuminance(sampler2D tex, vec2 uv) { return sqrt(min(dot(texture2D(tex, uv).rgb, vec3(0.3, 0.59, 0.11)) * uExposure, 1.0)); }
+//FXAA
+#endif
+
 void main() {
+#ifdef USE_FXAA
+  vec4 src = ApplyFXAA(tColor, uTexel, vUv);
+#else
   vec4 src = texture2D(tColor, vUv);
+#endif
   vec3 col = src.rgb;
   float mask = src.a; // 1 = normal surface, 0 = masked (grass, small plants): no outlines
 #ifdef USE_DEPTH
@@ -325,6 +354,8 @@ void main() {
     float iz = 1.0 / z;
     float lap = max(abs(1.0 / zl + 1.0 / zr - 2.0 * iz), abs(1.0 / zd + 1.0 / zu - 2.0 * iz)) / iz;
     float crease = smoothstep(0.02, 0.06, lap) * 0.4;
+    float edge = max(sil, crease) * mask * mask * (1.0 - smoothstep(uOutlineFar * 0.25, uOutlineFar, z)) * (1.0 - fogAmt * 0.8);
+    if (edge > 0.004) { // few pixels
     // Busy-ness: a ring of 8 taps 3 px out, classified nearer / same / farther. A clean edge
     // splits the ring into two arcs (2 transitions); grass, leaf cards and thin reeds give many
     // transitions -> fade lines there so they never sparkle or blacken thin blades.
@@ -342,8 +373,8 @@ void main() {
     // 1 px thin features (both opposite neighbours behind): keep only a hint.
     float thin = max(step(0.04, (zl - z) / z) * step(0.04, (zr - z) / z), step(0.04, (zu - z) / z) * step(0.04, (zd - z) / z));
     busy = max(busy, thin * 0.7);
-    float edge = max(sil, crease) * (1.0 - busy) * mask * mask;
-    edge *= (1.0 - smoothstep(uOutlineFar * 0.25, uOutlineFar, z)) * (1.0 - fogAmt * 0.8);
+    edge *= 1.0 - busy;
+    }
     dbgEdge = edge * uOutline;
     vec3 ink = uShadowTint * vec3(0.32, 0.34, 0.42);
     col = mix(col, col * ink, clamp(edge * uOutline, 0.0, 1.0));
@@ -386,6 +417,18 @@ void main() {
 const MASK_FRAG = /* glsl */ `
 uniform float uValue;
 void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, uValue); }`;
+
+// Gentler FXAA than the stock settings: skip low-contrast texture detail (grass, foliage
+// paint strokes) and halve sub-pixel blending so the toon textures stay crisp.
+const FXAA_FRAG = FXAAShader.fragmentShader
+  .replace('_ContrastThreshold = 0.0312', '_ContrastThreshold = 0.05')
+  .replace('_RelativeThreshold = 0.063', '_RelativeThreshold = 0.125')
+  .replace('_SubpixelBlending = 1.0', '_SubpixelBlending = 0.5');
+/** Its functions without the inputs, the luminance and main(), for the composite. */
+const FXAA_FUNCTIONS = (() => {
+  const a = FXAA_FRAG.indexOf('#define EDGE_STEP_COUNT'), b = FXAA_FRAG.indexOf('float SampleLuminance('), c = FXAA_FRAG.indexOf('float SampleLuminance(', b + 1);
+  return `${FXAA_FRAG.slice(a, b)}\n${FXAA_FRAG.slice(c, FXAA_FRAG.indexOf('void main()'))}`;
+})();
 
 function fullScreenTriangle() {
   const g = new BufferGeometry();
@@ -432,7 +475,9 @@ export function createPost(renderer, scene, camera, options = {}) {
   let sceneRT = null, aoRT = null, aoBlurRT = null, shaftRT = null, ldrRT = null, halfRT = null;
   let bloomRTs = [];
   let targetKey = ''; // what the current targets were allocated for
-  let needDepth = false, needMask = false;
+  let needDepth = false, needMask = false, foldFxaa = false;
+  // Three channels in 32 bits where nobody reads alpha; the extension that makes half floats renderable includes it.
+  const packed = renderer.extensions?.has('EXT_color_buffer_float') ? { type: UnsignedInt101111Type, format: RGBFormat } : { type: HalfFloatType };
 
   const depthU = () => ({ tDepth: { value: null }, uNear: { value: 0.1 }, uFar: { value: 1000 }, uProjInv: { value: new Matrix4() } });
   const aoMat = passMaterial(AO_FRAG, { ...depthU(), tColor: { value: null }, uTexel: { value: new Vector2() }, uProjScale: { value: new Vector2() }, uRadius: { value: 2.2 }, uMaxUv: { value: 0.08 } });
@@ -469,14 +514,8 @@ export function createPost(renderer, scene, camera, options = {}) {
     uAspect: { value: 1 }, uOutlineFar: { value: 260 }, uDofFocus: { value: 20 }, uDofRange: { value: 0.6 },
     uExposure: { value: 1 }, uContrast: { value: 1 }, uSaturation: { value: 1 }, uTint: { value: new Color(1, 1, 1) }, uFrame: { value: 0 },
   };
-  const compMat = passMaterial(COMPOSITE_FRAG, compUniforms);
-  // Gentler FXAA than the stock settings: skip low-contrast texture detail (grass, foliage
-  // paint strokes) and halve sub-pixel blending so the toon textures stay crisp.
-  const fxaaFrag = FXAAShader.fragmentShader
-    .replace('_ContrastThreshold = 0.0312', '_ContrastThreshold = 0.05')
-    .replace('_RelativeThreshold = 0.063', '_RelativeThreshold = 0.125')
-    .replace('_SubpixelBlending = 1.0', '_SubpixelBlending = 0.5');
-  const fxaaMat = passMaterial(fxaaFrag, { tDiffuse: { value: null }, resolution: { value: new Vector2() } });
+  const compMat = passMaterial(COMPOSITE_FRAG.replace('//FXAA', () => FXAA_FUNCTIONS), compUniforms);
+  const fxaaMat = passMaterial(FXAA_FRAG, { tDiffuse: { value: null }, resolution: { value: new Vector2() } });
 
   const post = {
     enabled: true,
@@ -521,12 +560,13 @@ export function createPost(renderer, scene, camera, options = {}) {
     const w = size.x, h = size.y;
     needDepth = s.ao > 0 || s.outline > 0 || s.shafts > 0 || s.dof > 0;
     needMask = s.ao > 0 || s.outline > 0;
+    foldFxaa = !!s.fxaa && !(s.outline > 0 || s.dof > 0 || s.debug); // outlines need it after they are drawn
     const allowed = overrides.msaa !== undefined || !s.msaaPixels || w * h <= s.msaaPixels;
     const samples = allowed ? Math.min(s.msaa | 0, maxSamples) : 0;
     // 8 bits (sRGB-encoded by the GPU) are enough only when nothing reads values above 1.
     const hdr = s.bloom > 0 || s.shafts > 0 || s.dof > 0 || !!s.grade;
     const levels = s.bloom > 0 ? s.bloomLevels || 4 : 0;
-    const key = !s.post ? 'off' : [w, h, samples, hdr, needDepth, needMask, s.ao > 0 ? s.aoScale || 2 : 0, levels, s.shafts > 0, s.dof > 0, !!s.fxaa].join();
+    const key = !s.post ? 'off' : [w, h, samples, hdr, needDepth, needMask, s.ao > 0 ? s.aoScale || 2 : 0, levels, s.shafts > 0, s.dof > 0, !!s.fxaa, foldFxaa].join();
     if (key === targetKey) {
       if (s.post) configureComposite();
       return;
@@ -535,7 +575,7 @@ export function createPost(renderer, scene, camera, options = {}) {
     targetKey = key;
     if (!s.post) return;
     sceneRT = new WebGLRenderTarget(w, h, {
-      type: hdr ? HalfFloatType : UnsignedByteType, samples, minFilter: LinearFilter, magFilter: LinearFilter,
+      ...(!hdr ? { type: UnsignedByteType } : needMask ? { type: HalfFloatType } : packed), samples, minFilter: LinearFilter, magFilter: LinearFilter,
       depthBuffer: true, stencilBuffer: needMask, resolveDepthBuffer: needDepth, resolveStencilBuffer: false,
       depthTexture: needDepth ? new DepthTexture(w, h, UnsignedInt248Type) : null,
     });
@@ -547,14 +587,14 @@ export function createPost(renderer, scene, camera, options = {}) {
     sceneRT.texture.generateMipmaps = false;
     if (s.ao > 0) {
       const d = s.aoScale || 2;
-      aoRT = target(Math.ceil(w / d), Math.ceil(h / d), UnsignedByteType);
-      aoBlurRT = target(Math.ceil(w / d), Math.ceil(h / d), HalfFloatType);
+      aoRT = target(Math.ceil(w / d), Math.ceil(h / d), UnsignedByteType, { format: RedFormat });
+      aoBlurRT = target(Math.ceil(w / d), Math.ceil(h / d), HalfFloatType, { format: RGFormat });
       aoRT.texture.minFilter = aoRT.texture.magFilter = LinearFilter;
     }
-    for (let i = 0; i < levels; i++) bloomRTs.push(target(Math.ceil(w / 2 ** (i + 2)), Math.ceil(h / 2 ** (i + 2))));
-    if (s.shafts > 0) shaftRT = target(Math.ceil(w / 4), Math.ceil(h / 4));
-    if (s.dof > 0) halfRT = target(Math.ceil(w / 2), Math.ceil(h / 2));
-    if (s.fxaa) ldrRT = target(w, h, UnsignedByteType);
+    for (let i = 0; i < levels; i++) bloomRTs.push(target(Math.ceil(w / 2 ** (i + 2)), Math.ceil(h / 2 ** (i + 2)), packed.type, packed));
+    if (s.shafts > 0) shaftRT = target(Math.ceil(w / 4), Math.ceil(h / 4), packed.type, packed);
+    if (s.dof > 0) halfRT = target(Math.ceil(w / 2), Math.ceil(h / 2), packed.type, packed);
+    if (s.fxaa && !foldFxaa) ldrRT = target(w, h, UnsignedByteType);
     configureComposite();
   }
 
@@ -567,6 +607,7 @@ export function createPost(renderer, scene, camera, options = {}) {
     if (s.shafts > 0) defines.USE_SHAFTS = '';
     if (s.dof > 0) defines.USE_DOF = '';
     if (s.grade) defines.USE_GRADE = '';
+    if (foldFxaa) defines.USE_FXAA = '';
     defines.DEBUG = { ao: 1, outline: 2, bloom: 3, shafts: 4 }[s.debug] || 0;
     const changed = (m, d) => { if (JSON.stringify(m.defines) !== JSON.stringify(d)) { m.defines = d; m.needsUpdate = true; } };
     changed(compMat, defines);
@@ -741,9 +782,9 @@ export function createPost(renderer, scene, camera, options = {}) {
     u.uAspect.value = w / h;
     u.uDofFocus.value = s.dof || 20;
     u.uFrame.value = (u.uFrame.value + 1) % 64;
-    run(compMat, s.fxaa ? ldrRT : null, 'composite');
+    run(compMat, ldrRT, 'composite');
 
-    if (s.fxaa) {
+    if (ldrRT) {
       fxaaMat.uniforms.tDiffuse.value = ldrRT.texture;
       fxaaMat.uniforms.resolution.value.set(1 / w, 1 / h);
       run(fxaaMat, null, 'fxaa');

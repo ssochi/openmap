@@ -20,7 +20,7 @@ import { cameraFov } from '../explore/perf.js';
 import { ramps } from '../render/materials.js';
 import { sceneUniforms, setSceneGrade } from '../render/scene.js';
 import { PRESETS as LOOKS } from '../render/presets.js';
-import { createPost, postParamsFromURL, QUALITY } from '../render/post.js';
+import { createPost, postParamsFromURL, postPixelRatio, QUALITY } from '../render/post.js';
 import { polyToObject } from '../render/build.js';
 import { buildAsset, listAssets } from '../assets/index.js';
 import { lodMesh } from '../assets/lod.js';
@@ -53,7 +53,7 @@ const POST_OFF = MOBILE || params.get('post') === '0';
 const AUTO_QUALITY = !params.has('quality') && !SHOT && IS_MAP && !POST_OFF;
 let quality = MOBILE ? 'low' : params.get('quality') || (IS_MAP ? 'high' : 'gallery');
 if (!QUALITY[quality]) quality = 'high';
-const qualityPixelRatio = (q) => (SHOT ? 1 : Math.min(devicePixelRatio, QUALITY[q].pixelRatio ?? 2));
+const qualityPixelRatio = (q) => (SHOT ? 1 : postPixelRatio(q, innerWidth, innerHeight, devicePixelRatio));
 
 const renderer = new WebGLRenderer({ antialias: POST_OFF || quality === 'low', preserveDrawingBuffer: SHOT, powerPreference: 'high-performance' });
 renderer.setPixelRatio(qualityPixelRatio(quality));
@@ -306,6 +306,7 @@ function cameraQuery() {
 
 let panel = null;
 function setViewerQuality(q, fromUser = false) {
+  quality = q;
   renderer.setPixelRatio(qualityPixelRatio(q));
   renderer.setSize(innerWidth, innerHeight);
   post.setQuality(q);
@@ -481,6 +482,7 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   if (MOBILE) camera.fov = fovFor();
   camera.updateProjectionMatrix();
+  renderer.setPixelRatio(qualityPixelRatio(quality));
   renderer.setSize(innerWidth, innerHeight);
   post.setSize(innerWidth, innerHeight);
 });

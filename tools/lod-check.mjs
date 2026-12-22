@@ -14,6 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
 const names = args.find((a) => !a.startsWith('--') && args[args.indexOf(a) - 1] !== '--px') || 'tree.oak,tree.elder,tree.birch,tree.poplar,tree.blossom,tree.pine,tree.fir,tree.spruce';
 const tier = args.includes('--mobile') ? 'mobile' : 'full';
+const LEVELS = tier === 'mobile' ? [0, 1, 2, 3] : [0, 0.5, 1, 2, 2.5, 3];
 const px = args.includes('--px') ? Number(args[args.indexOf('--px') + 1]) : 0.11;
 mkdirSync(resolve(root, 'out'), { recursive: true });
 writeFileSync(resolve(root, 'out/lod-check.html'), `<body><script type="module">
@@ -22,8 +23,9 @@ if ('${tier}' === 'mobile') setShaderTier('mobile');
 setSceneFromPreset({ ...PRESETS.day, fog: { ...PRESETS.day.fog, density: 0 }, clouds: { ...PRESETS.day.clouds, shadow: 0 } });
 const r = new THREE.WebGLRenderer({ antialias: false }); r.setSize(256, 256, false); r.setClearColor(0x000000, 0); r.outputColorSpace = THREE.LinearSRGBColorSpace;
 const rt = new THREE.WebGLRenderTarget(256, 256, { samples: 4 });
+const LEVELS = '${tier}' === 'mobile' ? [0, 1, 2, 3] : [0, 0.5, 1, 2, 2.5, 3];
 window.measure = (name, px, seeds = 3) => { const out = [];
-  for (let level = 0; level < 4; level++) { let area = 0, lum = 0, n = 0, tris = 0, parts = 0;
+  for (const level of LEVELS) { let area = 0, lum = 0, n = 0, tris = 0, parts = 0;
     for (let seed = 1; seed <= seeds; seed++) for (const yaw of [0, 2]) {
       const g = new THREE.Group(); const ps = assetParts(name, { seed }, level); parts = ps.length;
       for (const p of ps) { const m = new THREE.InstancedMesh(p.geometry, p.material, 1); m.setMatrixAt(0, new THREE.Matrix4()); m.frustumCulled = false; g.add(m); if (!yaw) tris += (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position.count) / 3; }
@@ -37,5 +39,5 @@ const server = await createServer({ root, logLevel: 'error', server: { port: 0, 
 const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 try { const page = await browser.newPage(); page.on('pageerror', (e) => console.log('PAGEERROR', e.message)); page.on('console', (m) => m.type() === 'error' && console.log(m.text().slice(0, 500)));
   await page.goto(`${server.resolvedUrls.local[0]}out/lod-check.html`); await page.waitForFunction(() => window.ready, null, { timeout: 60000 });
-  for (const n of names.split(',')) { const m = await page.evaluate(([n, px]) => window.measure(n, px), [n, px]); console.log(n.padEnd(14), m.map((x, i) => `L${i} ${x[0]}m2 ${(100 * (x[0] / m[0][0] - 1)).toFixed(0)}% lum ${x[1]} ${(100 * (x[1] / m[0][1] - 1)).toFixed(0)}% tris ${x[2]} parts ${x[3]}`).join(' | ')); }
+  for (const n of names.split(',')) { const m = await page.evaluate(([n, px]) => window.measure(n, px), [n, px]); console.log(n.padEnd(14), m.map((x, i) => `L${LEVELS[i]} ${x[0]}m2 ${(100 * (x[0] / m[0][0] - 1)).toFixed(0)}% lum ${x[1]} ${(100 * (x[1] / m[0][1] - 1)).toFixed(0)}% tris ${x[2]} parts ${x[3]}`).join(' | ')); }
 } finally { await browser.close(); await server.close(); }

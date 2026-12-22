@@ -297,7 +297,13 @@ float olOffsetSlope(float ndl) {
         // from the sun the offset swings to its sunward side, clear of its own stored depth: no acne on dark sides.
         vec3 p = wp + wn * (c.w * uOmShadowBias.x * olOffsetSlope(ndl)) + uSunDir * (c.w * uOmShadowBias.y);
         float rad = clamp(uOmShadowBias.z / c.w, 0.6, 2.5);
-        float s = olShadowPcf(sunShadowMatrix[i] * vec4(p, 1.0), texel * rad);
+        vec4 sc = sunShadowMatrix[i] * vec4(p, 1.0);
+        float s = olShadowPcf(sc, texel * rad);
+        if (i == SUN_LIGHT_CASCADES - 1) {
+          // The kept far box surrounds the camera; wide corners of the view reach beyond it.
+          vec2 e = abs(vec2((sc.x - 1.0) * 6.0 + 1.0, sc.y * 2.0 - 1.0));
+          s = mix(s, 1.0, smoothstep(0.9, 0.98, max(e.x, e.y)));
+        }
         shadow = mix(s, shadow, smoothstep(c.z, c.y, viewDepth));
       }
     }

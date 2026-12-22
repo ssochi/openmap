@@ -16,7 +16,11 @@ colour ─► 半分辨率副本（仅开启景深时）
 composite：景深 → AO（朝 uShadowTint 着色相乘，随雾淡出）→ 描边 → 泛光 → 光束 → 调色
            （曝光、色调、饱和度、对比度、软肩曲线、暗角）→ 线性转 sRGB（全管线只转一次）→ 抖动 ──► ldrRT（8 bit）
 FXAA（调低了子像素混合，保住卡通贴图的清晰）──► 画布
+没有描边和景深时（medium、gallery）FXAA 直接在 composite 里做（只对中心像素调色一次），省掉 ldrRT 和一次全屏 pass
 ```
+
+目标格式（设备支持 `EXT_color_buffer_float` 时；否则全部退回 HalfFloat RGBA）：不读 alpha 的目标——泛光、光束、景深副本，
+以及没有 mask 时的 sceneRT——用 `R11F_G11F_B10F`（每像素 4 字节而不是 8）；AO 用 R8，模糊后的 AO + 深度用 RG16F。
 
 要点：
 
@@ -27,7 +31,7 @@ FXAA（调低了子像素混合，保住卡通贴图的清晰）──► 画布
 - 软肩曲线：最亮通道 ≤ 0.8 时完全不动（保护饱和的卡通色）；超过后按最亮通道压缩并等比缩放颜色（不偏色），
   更亮（> 1.25）时逐渐过渡到逐通道压缩，太阳等过曝处自然发白。不使用 ACES（会洗淡颜色）。
 - 描边：深度不连续（当前像素在邻居前方 → 线条落在物体上，永远不在天空上）+ 1/z 二阶差分找折痕；
-  一圈 8 个采样判断“杂乱度”（干净的轮廓只有两段弧，草和叶片卡会来回跳），杂乱处、1 像素细物体处、
+  只在找到边缘的像素上再取一圈 8 个采样判断“杂乱度”（干净的轮廓只有两段弧，草和叶片卡会来回跳），杂乱处、1 像素细物体处、
   被 mask 的草上都会淡掉；随距离（260 m）和雾淡出。线条颜色 = 原色 × 暗化的 `uShadowTint`（偏蓝而非纯黑）。
 - AO：半径 2.2 m；深度噪声大的地方（叶片、草）置信度降低；投影半径小于几个像素或距离超过 250–500 m 时淡出；
   草不作为遮挡物，草本身只保留 35% AO。
@@ -36,7 +40,7 @@ FXAA（调低了子像素混合，保住卡通贴图的清晰）──► 画布
 ## API
 
 ```js
-import { createPost, QUALITY } from './src/render/post.js';
+import { createPost, postPixelRatio, QUALITY } from './src/render/post.js';
 const post = createPost(renderer, scene, camera, { quality: 'high', getSunDir: () => env.sunDir });
 post.render(dt);                       // 代替 renderer.render(scene, camera)
 post.setSize(innerWidth, innerHeight); // 窗口变化时（按 renderer 的像素比分配目标）
@@ -50,13 +54,21 @@ post.passes / post.stats               // 上一帧跑过的 pass、场景 draw 
 
 ## 画质等级
 
-| 等级 | 内容 | 像素比上限 |
-| --- | --- | --- |
-| `low` | 无后期（画布自带 MSAA） | 1 |
-| `gallery` | MSAA + FXAA + 调色 + 暗角（画廊 / 示例默认） | 2 |
-| `medium` | FXAA + 调色 + 泛光（3 级），无深度贴图 / stencil / mask；画面小于约 0.35 MP 时才开 MSAA | 1.5 |
-| `high` | 全部：AO、描边、泛光、光束、调色、FXAA | 2 |
-| `ultra` | 同 high，8× MSAA、全分辨率 AO、16 采样 | 2 |
+| 等级 | 内容 | 像素比上限 | 像素上限 `maxPixels` |
+| --- | --- | --- | --- |
+| `low` | 无后期（画布自带 MSAA） | 1 | 2.1 MP |
+| `gallery` | MSAA + FXAA + 调色 + 暗角（画廊 / 示例默认） | 2 | 4 MP |
+| `medium` | FXAA + 调色 + 泛光（3 级），无深度贴图 / stencil / mask；画面小于约 0.35 MP 时才开 MSAA | 1.5 | 2.6 MP |
+| `high` | 全部：AO、描边、泛光、光束、调色、FXAA；不超过 2.1 MP（1080p）时 4× MSAA | 2 | 4 MP |
+| `ultra` | 同 high，4× MSAA 到 8.4 MP、AO 16 采样 | 2 | 8 MP |
+
+渲染器的像素比由 `postPixelRatio(level, cssWidth, cssHeight, devicePixelRatio)` 决定：设备像素比、等级上限、像素上限三者取最小
+（不低于 0.7）。查看器在启动、换画质和窗口变化时调用；自己管理 renderer 的页面也应该用它，不要直接写 `Math.min(devicePixelRatio, 2)`：
+
+```js
+import { postPixelRatio } from './src/render/post.js';
+renderer.setPixelRatio(postPixelRatio('high', innerWidth, innerHeight, devicePixelRatio)); // 1512×860 @2x → 1.75
+```
 
 默认：`tools/shot.mjs` 截地图用 `high`，画廊 / 示例用 `gallery`；交互查看地图时先用 `high`，前 60 帧测帧时，
 平均超过 25 ms 就降到 `medium`（`?quality=` 指定时不探测）。
