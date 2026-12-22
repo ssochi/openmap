@@ -7,7 +7,7 @@
 //   wind: 1                 sway multiplier (needs wind weights on the mesh)
 //   side: 'double'          render both sides
 //   foliage: true           keep authored (spherised) normals on back faces; soft light, translucent
-//   alpha: 'leaf' | 'fern' | 'petal' | 'blade'   procedural cut-out texture (uses UVs); alphaTest 0.5
+//   alpha: 'leaf' | 'spray' | 'fern' | 'petal' | 'blade'   procedural cut-out texture (uses UVs); alphaTest 0.5
 //   opacity: 0.8            transparent
 //   soft: true              soft terminator (default for foliage / alpha)
 //   bands: 2                key-light bands: 0 smooth, 1 two-tone, 2 two-tone + highlight, 3 ...
@@ -85,18 +85,40 @@ function leafShape(x, y, len, width) {
   return 1 - Math.abs(y) / Math.max(half, 1e-5);
 }
 
+/** Twig with a comb of short slanted needles on both sides. */
+function needleTwig(x, y, len, width) {
+  const l = x / len;
+  if (l < 0 || l > 1) return -1;
+  const comb = Math.abs((((x - Math.abs(y) * 0.8) * 26) % 1 + 1) % 1 - 0.5) * 2; // 0..1 across a needle
+  const half = width * Math.min(1, 3.2 * (1 - l) + 0.15) * (0.45 + 0.85 * comb);
+  return 1 - Math.abs(y) / Math.max(half, 1e-5);
+}
+
+/** Rounded leaf, widest a third of the way up, with a short tip. */
+function ovateLeaf(x, y, len, width) {
+  const l = x / len;
+  if (l < 0 || l > 1) return -1;
+  const half = width * Math.sqrt(Math.max(0, 1 - ((l - 0.4) / (l < 0.4 ? 0.4 : 0.6)) ** 2)) * (1 - 0.18 * l);
+  return 1 - Math.abs(y) / Math.max(half, 1e-5);
+}
+
 function makeAlphaTexture(kind) {
-  const size = 128;
+  const size = kind === 'leaf' || kind === 'spray' ? 256 : 128;
   const data = new Uint8Array(size * size * 4);
   const r = rng(`tex-${kind}`);
   let leaves = [];
   if (kind === 'leaf') {
-    // A rosette of leaves filling the card: fluffy canopy clusters.
-    for (let i = 0; i < 11; i++) {
-      const a = (i / 11) * TAU + r.range(-0.2, 0.2);
-      leaves.push({ ox: 0, oy: 0, a, len: r.range(0.62, 0.98), w: r.range(0.16, 0.24) });
+    // A loose spray of small ovate leaves, shingled over a ragged disc: no centre to read as a flower, each
+    // leaf keeps its own tone, and the middle stays closed.
+    for (let i = 0; i < 34; i++) {
+      const t = Math.sqrt((i + 0.5) / 34), a = i * 2.39996 + r.range(-0.3, 0.3), rad = 0.8 * t;
+      const len = r.range(0.3, 0.42), w = len * r.range(0.24, 0.31);
+      const dir = r() < 0.5 ? a + r.range(-0.8, 0.8) : r() * TAU;
+      const cx = Math.cos(a) * rad, cy = Math.sin(a) * rad;
+      const k = Math.min(1, (0.99 - w) / Math.max(1e-3, Math.hypot(cx + Math.cos(dir) * len * 0.6, cy + Math.sin(dir) * len * 0.6)));
+      leaves.push({ ox: cx * k - Math.cos(dir) * len * 0.4, oy: cy * k - Math.sin(dir) * len * 0.4, a: dir, len, w, tone: r.range(0.66, 1), ovate: true });
     }
-    for (let i = 0; i < 6; i++) leaves.push({ ox: 0, oy: 0, a: r() * TAU, len: r.range(0.35, 0.55), w: 0.2 });
+    leaves.reverse(); // the middle lies on top
   } else if (kind === 'fern') {
     // A single frond: a stem along +v with paired leaflets.
     for (let i = 0; i < 12; i++) {
@@ -105,6 +127,18 @@ function makeAlphaTexture(kind) {
       for (const s of [-1, 1]) leaves.push({ ox: 0, oy: -0.92 + t * 1.8, a: Math.PI / 2 - s * (1.15 - t * 0.35), len, w: 0.075 });
     }
     leaves.push({ ox: 0, oy: -1, a: Math.PI / 2, len: 2, w: 0.035 });
+  } else if (kind === 'spray') {
+    // A conifer bough seen from above: a stem along +v with paired, needle-edged side twigs, pointed at the tip.
+    for (let i = 0; i < 14; i++) {
+      const t = i / 13, y = -0.98 + t * 1.75;
+      const len = (0.95 * Math.sin(Math.PI * (0.22 + 0.72 * t)) ** 0.8 + 0.08) * r.range(0.84, 1.05);
+      for (const s of [-1, 1]) {
+        const a = Math.PI / 2 - s * (0.98 - 0.35 * t + r.range(-0.08, 0.08));
+        const tone = r.range(0.72, 1);
+        leaves.push({ ox: 0, oy: y, a, len, w: 0.056, tone, needles: true });
+      }
+    }
+    leaves.push({ ox: 0, oy: -1, a: Math.PI / 2, len: 1.99, w: 0.09, tone: 0.9, needles: true });
   } else if (kind === 'petal') {
     leaves.push({ ox: 0, oy: -1, a: Math.PI / 2, len: 2, w: 0.62 });
   } else if (kind === 'blade') {
@@ -122,11 +156,15 @@ function makeAlphaTexture(kind) {
         const dx = x - L.ox, dy = y - L.oy;
         const c = Math.cos(L.a), s = Math.sin(L.a);
         const lx = dx * c + dy * s, ly = -dx * s + dy * c;
-        const d = leafShape(lx, ly, L.len, L.w);
-        if (d > best) { best = d; shade = 0.86 + 0.14 * clamp(lx / L.len); }
+        const d = L.needles ? needleTwig(lx, ly, L.len, L.w) : (L.ovate ? ovateLeaf : leafShape)(lx, ly, L.len, L.w);
+        // Ovate leaves overlap like shingles (the last one that covers the texel wins) and have a lighter tip half.
+        if (L.ovate ? d > 0 || d > best : d > best) {
+          best = L.ovate ? Math.max(best, d) : d;
+          shade = L.ovate ? L.tone * (0.9 + 0.1 * clamp(lx / L.len)) * (Math.abs(ly) < L.w * 0.09 ? 1.06 : 1) : (L.tone ?? 1) * (0.86 + 0.14 * clamp(lx / L.len));
+        }
       }
       const k = (j * size + i) * 4;
-      const v = Math.round(255 * shade);
+      const v = Math.round(255 * Math.min(1, shade));
       data[k] = data[k + 1] = data[k + 2] = v;
       data[k + 3] = Math.round(255 * clamp(0.5 + best * 2.5));
     }
@@ -183,6 +221,12 @@ const windPatch = (scale) => ({
   uniforms: { ...windUniforms, uWindScale: { value: scale } },
 });
 
+// Cards seen edge-on would read as spikes: thin their cut-out as they turn away from the camera.
+const CARD_PATCH = [['#include <alphatest_fragment>', `{
+  vec3 omFace = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition)));
+  diffuseColor.a *= smoothstep(0.06, 0.3, abs(dot(omFace, normalize(vViewPosition))));
+}
+#include <alphatest_fragment>`]];
 const FOLIAGE_PATCH = [['#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);']];
 
 /** Wind for non-lit materials (the depth material used for shadows). Carries the shader tier like the lit ones. */
@@ -272,11 +316,11 @@ export function makeMaterial(desc = {}, features = {}) {
   const wind = windScale ? windPatch(windScale) : null;
   applyLighting(mat, {
     // Faded materials get their own program (key suffix -fade, defines.OM_FADE): only they contain the discard.
-    key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}`,
+    key: `om-lit${windScale ? '-w' : ''}${desc.foliage ? '-f' : ''}${desc.foliage && desc.alpha ? '-c' : ''}`,
     lit,
     uniforms: wind ? wind.uniforms : {},
     vertex: wind ? wind.vertex : [],
-    fragment: desc.foliage ? FOLIAGE_PATCH : [],
+    fragment: desc.foliage ? (desc.alpha ? [...FOLIAGE_PATCH, ...CARD_PATCH] : FOLIAGE_PATCH) : [],
     fade: lit.fadeFar > 0,
   });
 

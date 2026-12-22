@@ -10,7 +10,7 @@
 //   wind    one bend weight for wood and leaves (the crown stays on its limbs) plus leaf flutter.
 import { Color, Vector3 } from 'three';
 import { PolyMesh, Vert, cone, merge, skeleton } from '../modeler/index.js';
-import { Noise, TAU, clamp, colorRamp, lerp, smoothstep } from '../modeler/math.js';
+import { Noise, TAU, clamp, colorRamp, lerp, rng as makeRng, smoothstep } from '../modeler/math.js';
 import { defineAsset } from './registry.js';
 import { growPath, ringDirections } from './parts.js';
 import {
@@ -31,7 +31,7 @@ const v3 = (x, y, z) => new Vector3(x, y, z);
  *   cardCount: leaf cards at cards = 1    reach / rise: limb shape  crown: extra buildCrown options
  */
 function broadleaf(p, rng, o) {
-  const h = p.height * rng.range(0.92, 1.1);
+  const h = p.height * rng.range(o.heightK?.[0] ?? 0.88, o.heightK?.[1] ?? 1.14);
   const R = p.trunk * rng.range(0.92, 1.1);
   const S = p.spread * rng.range(o.spreadK?.[0] ?? 1.02, o.spreadK?.[1] ?? 1.16);
   const fork = h * rng.range(o.fork[0], o.fork[1]);
@@ -71,15 +71,21 @@ defineAsset('tree.oak', {
     height: 9, // overall height in metres
     spread: 3.6, // canopy radius
     trunk: 0.42, // trunk radius above the root flare
-    leaves: ['#2f7040', '#62a53a', '#aed455'], // canopy colours: shade (inside / below), mid, sunlit
-    bark: ['#7a6450', '#c4b08f'], // base, upper trunk and limbs
+    leaves: ['#33744a', '#67a845', '#b0d968'], // canopy colours: shade (inside / below), mid, sunlit
+    bark: ['#8a7862', '#c9b898'], // base, upper trunk and limbs
+    moss: '#7f9a56', // moss on the foot and the upper side of the limbs ...
+    mossAmount: 0.6, // ... 0 = none
     cards: 1, // leaf-card density multiplier (0 = bare clump cores only)
     leafSize: 0.42, // size of one leaf cluster in metres
     accent: '#d9a23a', // second leaf colour ...
     accentAmount: 0, // ... on this fraction of the leaf cards (autumn tints)
   },
   build(p, rng) {
-    return broadleaf(p, rng, { fork: [0.3, 0.36], lean: 0.2, roots: [4, 5], limbs: [3, 4], clumps: [12, 14], cardCount: 1050 });
+    return broadleaf(p, rng, {
+      // Field tree: a long bare trunk, limbs spreading into a wide, flat-bottomed umbrella of a few big masses.
+      fork: [0.38, 0.5], lean: 0.24, roots: [4, 5], limbs: [4, 5], clumps: [8, 10], size: [0.4, 0.56], squash: [0.5, 0.66], wide: 0.3, low: -0.22,
+      crownBase: 0.1, reach: 0.66, rise: [0.2, 0.36], lopsided: 0.26, spreadK: [1.12, 1.42], heightK: [0.82, 1.18], cardCount: 850, gnarl: 0.2, bow: 0.26,
+    });
   },
 });
 
@@ -90,8 +96,8 @@ defineAsset('tree.elder', {
     height: 17,
     spread: 9, // canopy radius
     trunk: 1,
-    leaves: ['#255f3c', '#4f9636', '#9cc94c'],
-    bark: ['#6b5a4b', '#b3a48c'],
+    leaves: ['#2e6b48', '#5b9b43', '#a2cf60'],
+    bark: ['#7d6e5d', '#bcae97'],
     cards: 1,
     leafSize: 0.52,
     accent: '#d9a23a',
@@ -101,8 +107,8 @@ defineAsset('tree.elder', {
   },
   build(p, rng) {
     return broadleaf(p, rng, {
-      fork: [0.24, 0.3], lean: 0.12, wobble: 0.2, roots: [6, 7], rootReach: 3.6, limbs: [4, 5], clumps: [16, 18], size: [0.26, 0.4],
-      squash: [0.55, 0.8], wide: 0.34, low: -0.5, crownBase: 0.16, reach: 0.6, rise: [0.16, 0.34], lopsided: 0.18, cardCount: 1350, spreadK: [1, 1.1],
+      fork: [0.24, 0.3], lean: 0.12, wobble: 0.2, roots: [6, 7], rootReach: 3.6, limbs: [4, 5], clumps: [13, 15], size: [0.3, 0.44],
+      squash: [0.55, 0.8], wide: 0.34, low: -0.5, crownBase: 0.16, reach: 0.6, rise: [0.16, 0.34], lopsided: 0.18, cardCount: 1150, spreadK: [1, 1.1],
       crown: { tiles: 3 }, gnarl: 0.15, bow: 0.2,
     });
   },
@@ -116,7 +122,7 @@ defineAsset('tree.blossom', {
     spread: 2.7,
     trunk: 0.24,
     leaves: ['#c05a88', '#f08fb4', '#ffd9e6'], // blossom colours: shade, mid, sunlit
-    bark: ['#3d2e2b', '#7a5d52'],
+    bark: ['#5a4640', '#8f7466'],
     cards: 1,
     leafSize: 0.34,
     accent: '#8fbc4e', // young green leaves among the blossom ...
@@ -125,7 +131,7 @@ defineAsset('tree.blossom', {
   build(p, rng) {
     return broadleaf(p, rng, {
       fork: [0.22, 0.3], lean: 0.32, wobble: 0.24, roots: [3, 4], rootReach: 2.6, limbs: [3, 4], clumps: [10, 12], size: [0.38, 0.52],
-      squash: [0.7, 0.95], wide: 0.42, low: -0.5, crownBase: 0.12, reach: 0.55, rise: [0.3, 0.5], lopsided: 0.22, cardCount: 800,
+      squash: [0.7, 0.95], wide: 0.42, low: -0.5, crownBase: 0.12, reach: 0.55, rise: [0.3, 0.5], lopsided: 0.22, cardCount: 640,
       crown: { noise: 0.22 },
     });
   },
@@ -162,7 +168,7 @@ defineAsset('tree.birch', {
     height: 10,
     spread: 2.1,
     trunk: 0.17,
-    leaves: ['#4f8f3a', '#86bb45', '#cfe26a'],
+    leaves: ['#4d8f4c', '#87bd55', '#cfe57a'],
     bark: ['#cfcabd', '#f3f0e6'], // trunk colours (base, top)
     marks: '#3a3330', // dark birch marks and the rough base
     cards: 1,
@@ -189,8 +195,8 @@ defineAsset('tree.birch', {
     for (const cl of clumps) { const ax = atHeight(path, cl.c.y); cl.c.x += ax.x - mid.x; cl.c.z += ax.z - mid.z; }
     const twigs = trunkTwigs(path, clumps, rng, { r0: R * 0.34, climb: 0.7, minY: base * 0.8 });
     const crown = buildCrown(clumps, {
-      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(820 * p.cards), cardSize: p.leafSize * 2, hang: 0.55, sway: 0.2, flutter: 0.07,
-      core: 0.58, under: 0.6, accent: p.accent, accentAmount: p.accentAmount,
+      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(780 * p.cards), cardSize: p.leafSize * 2, hang: 0.55, sway: 0.2, flutter: 0.07,
+      core: 0.7, under: 0.6, accent: p.accent, accentAmount: p.accentAmount,
     });
 
     const wood = finishWood(merge(trunk, ...twigs), {
@@ -236,7 +242,7 @@ defineAsset('tree.poplar', {
     height: 14,
     spread: 1.5, // radius of the column at its widest
     trunk: 0.22,
-    leaves: ['#2c6b3a', '#5a9c38', '#a4cc4c'],
+    leaves: ['#2f6f45', '#5c9c46', '#a4d062'],
     bark: ['#6d6052', '#a89a84'],
     cards: 1,
     leafSize: 0.34,
@@ -267,8 +273,8 @@ defineAsset('tree.poplar', {
       clumps.push(clump(v3(ax.x + Math.cos(a) * Math.max(off, 0), y + rng.range(-0.15, 0.15), ax.z + Math.sin(a) * Math.max(off, 0)), r, rng.range(1.25, 1.6), 0.75));
     }
     const crown = buildCrown(clumps, {
-      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(880 * p.cards), cardSize: p.leafSize * 2, up: 0.55, sway: 0.24, flutter: 0.05,
-      core: 0.78, under: 0.55, globalNormals: 0.2, accent: p.accent, accentAmount: p.accentAmount,
+      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(860 * p.cards), cardSize: p.leafSize * 2, up: 0.55, sway: 0.24, flutter: 0.05,
+      core: 0.82, under: 0.55, globalNormals: 0.3, accent: p.accent, accentAmount: p.accentAmount,
     });
     const wood = finishWood(trunk, { bark: p.bark, h, radius: R, sway: 0.24, seed: rng.int(1, 999), blockers: crown.core ? [crown.core] : [], lumps: 0.06 });
     return merge(wood, crown.core, crown.cards);
@@ -282,7 +288,7 @@ defineAsset('tree.sapling', {
     height: 3.2,
     spread: 0.85,
     trunk: 0.055,
-    leaves: ['#3c7f3a', '#72b03c', '#bfdc5a'],
+    leaves: ['#418549', '#77b34d', '#bbe070'],
     bark: ['#6a5a48', '#a8997f'],
     cards: 1,
     leafSize: 0.24,
@@ -299,7 +305,7 @@ defineAsset('tree.sapling', {
     const clumps = domeClumps(rng, { center: [mid.x, mid.z], base, top: h, radius: S, count: rng.int(4, 5), size: [0.5, 0.66], squash: [0.75, 1], flat: 0.6, wide: 0.4, low: -0.6, lopsided: 0.25 });
     const twigs = trunkTwigs(path, clumps, rng, { r0: R * 0.5, climb: 0.8, minY: base * 0.7 });
     const crown = buildCrown(clumps, {
-      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(150 * p.cards), cardSize: p.leafSize * 2, sway: 0.1, flutter: 0.05, core: 0.62, detail: 0, under: 0.5,
+      colors: p.leaves, h, seed: rng.int(1, 99999), cards: Math.round(150 * p.cards), cardSize: p.leafSize * 2, sway: 0.1, flutter: 0.05, core: 0.72, detail: 0, under: 0.5,
     });
     const wood = finishWood(merge(trunk, ...twigs), { bark: p.bark, h, radius: R, sway: 0.1, seed: rng.int(1, 999), lumps: 0, ao: 0.3, blockers: crown.core ? [crown.core] : [] });
     return merge(wood, crown.core, crown.cards);
@@ -308,177 +314,143 @@ defineAsset('tree.sapling', {
 
 // =============================================================== conifer
 
-const NEEDLES = { foliage: true, side: 'double', wind: 1, translucency: 0.35, rim: 0.7, shadowTint: 0.4 };
-const NEEDLE_FRINGE = { foliage: true, alpha: 'blade', side: 'double', wind: 1, translucency: 0.5, rim: 0.7, shadowTint: 0.4, castShadow: false };
-const NEEDLES_UNDER = { foliage: true, wind: 1, translucency: 0.15, rim: 0.2, shadowTint: 0.5, detailStrength: 0.4 };
+const SPRAY = { foliage: true, alpha: 'spray', alphaTest: 0.32, side: 'double', wind: 1, translucency: 0.45, rim: 0.6, shadowTint: 0.35, detail: 'none' };
+const NEEDLE_CORE = { foliage: true, wind: 1, translucency: 0.15, rim: 0.25, shadowTint: 0.4, detail: 'none' };
 
 /**
- * One conifer bough in its own frame (root at the origin, growing along +X, +Y up): a drooping
- * ridge with a serrated needle edge on both sides, and a dark flat underside.
- *   shade(t, edge) -> Color for the top surface (t along the bough, edge 0 ridge .. 1 teeth)
+ * Conifer: a swept trunk, a dark skirted cone per tier that stops the light, and tiers of drooping needle
+ * sprays (cut-out strips that follow a bent bough). `low` builds the distant version: the same boughs with
+ * one quad each. p: height, spread, trunk, tiers, leaves [inside, mid, tips], bark, snow 0..1.
  */
-function bough(len, width, { segs = 4, rise = 0.3, droop = 0.5, tip = 0.1, shade, under }) {
-  const top = new PolyMesh(), bottom = new PolyMesh();
-  const prof = (t) => Math.sin(Math.PI * (0.22 + 0.78 * t)) ** 0.75;
-  const yAt = (t) => len * (rise * t - droop * t * t + tip * smoothstep(0.72, 1, t));
-  const slope = (t) => rise - 2 * droop * t;
-  const mk = (x, y, z, t, edge, side) => {
-    const v = new Vert(v3(x, y, z));
-    v.col = shade(t, edge);
-    // Roof-shaped normal: up and out along the bough, leaning to its side at the edges.
-    v.n = v3(-slope(t) * 0.8 + 0.15, 1, side * (0.3 + 0.6 * edge)).normalize();
-    v.g = { t };
-    return v;
-  };
-  const ridge = [], valley = [[], []], tooth = [[], []];
-  for (let k = 0; k <= segs; k++) {
-    const t = k / segs;
-    const w = width * prof(t);
-    ridge.push(mk(len * t, yAt(t), 0, t, 0, 0));
-    if (k === segs) break;
-    for (const side of [0, 1]) {
-      const sg = side ? 1 : -1;
-      valley[side].push(mk(len * t, yAt(t) - w * 0.34, sg * w * 0.72, t, 0.55, sg));
-      const tt = (k + 0.6) / segs, wt = width * prof(Math.min(tt, 0.9)) * (k === segs - 1 ? 0.85 : 1);
-      tooth[side].push(mk(len * (tt + 0.1), yAt(tt + 0.1) - wt * 0.6, sg * wt * 1.14, tt, 1, sg));
+function conifer(p, rng, { low = false, start = [0.16, 0.24], taper = 1.1, droop = 1, boughs = [9, 5], roots = 5, lean: leanK = 0.04 } = {}) {
+  const h = p.height * rng.range(0.82, 1.16);
+  const R = p.trunk * rng.range(0.92, 1.08);
+  const S = p.spread * rng.range(0.88, 1.1);
+  const lean = v3(rng.range(-leanK, leanK), 1, rng.range(-leanK, leanK));
+  const path = growPath(v3(0, 0, 0), lean, h * 0.97, rng, { segments: 5, wobble: 0.035, lift: 0.2 });
+  const trunk = sweepTrunk(path, { r0: R, r1: R * 0.08, flare: 0.6, lobes: roots, sides: low ? 5 : 8, rings: low ? 3 : 8, phase: rng() * TAU });
+  const ramp = colorRamp([[0, p.leaves[0]], [0.5, p.leaves[1]], [1, p.leaves[2]]]);
+  const snowC = new Color('#eef4fb'), snow = clamp(p.snow ?? 0);
+  const cards = new PolyMesh(), cores = [];
+  const tiers = Math.max(3, Math.round(p.tiers));
+  const y0 = h * rng.range(start[0], start[1]);
+  const gap0 = (h - y0) / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const t = i / (tiers - 1);
+    // Tiers sit closer together towards the top; radii follow a soft cone, uneven per tier.
+    const y = lerp(y0, h * 0.95, 1 - (1 - i / tiers) ** 1.12);
+    const r = Math.max(S * (1 - 0.88 * t ** taper) * rng.range(0.86, 1.1), S * 0.13);
+    const drop = Math.min(gap0 * 1.05, r * 0.62) * droop;
+    const ax = atHeight(path, y);
+    // Tier heart: an open cone in the deep needle colour, hidden under the sprays.
+    const core = cone({ radius: r * 0.42, height: gap0 * 1.35, segments: low ? 5 : 8, rings: 1, origin: 'base', caps: 'none' }).shadeSmooth();
+    core.warp((q) => { q.x += ax.x; q.y += y - drop * 0.42; q.z += ax.z; });
+    const deep = ramp(0.16 + 0.14 * t);
+    core.colorBy((q) => deep.clone().multiplyScalar(0.8 + 0.3 * clamp((q.y - y) / (gap0 * 1.35)))).wind((q) => bendWeight(q.y, h, 0.2));
+    cores.push(core);
+    const count = Math.max(5, Math.round(lerp(boughs[0], boughs[1], t)));
+    const a0 = rng() * TAU;
+    for (const ring of [0, 1]) {
+      for (let k = 0; k < count; k++) {
+        const a = a0 + ((k + ring * 0.5 + rng.range(-0.22, 0.22)) / count) * TAU;
+        const len = r * (ring ? 0.74 : 1.04) * rng.range(0.84, 1.14);
+        const width = Math.min(len * 0.78, ((TAU * r) / count) * 0.92) * rng.range(0.9, 1.12);
+        const base = y + (ring ? gap0 * 0.36 : 0) + rng.range(-0.08, 0.08) * gap0;
+        const rise = rng.range(0.1, 0.22) * (0.6 + t), fall = (drop * (ring ? 0.7 : 1)) / len * rng.range(0.85, 1.2) + rise;
+        const tone = rng.range(-0.07, 0.07), roll = rng.range(-0.2, 0.2);
+        const c = Math.cos(a), sn = Math.sin(a), root = atHeight(path, base);
+        const segs = low ? 1 : len > 1.1 ? 3 : 2;
+        // Rows across the bough: left edge, ridge, right edge (the edges hang, so it reads as a volume).
+        const at = (u, side) => {
+          const x = len * (0.04 + 0.96 * u);
+          const w = width * 0.5 * side;
+          const yy = len * (rise * u - fall * u * u) - Math.abs(side) * width * 0.2 * (0.4 + 0.6 * u) + roll * w;
+          const v = new Vert(v3(root.x + c * x - sn * w, base + yy, root.z + sn * x + c * w));
+          const slope = rise - 2 * fall * u;
+          const nx = -slope * 0.75 + 0.35 * u, nz = side * 0.55;
+          v.n = v3(nx * c - nz * sn, 1, nx * sn + nz * c).normalize();
+          const tt = 0.2 + 0.62 * u + 0.08 * Math.abs(side) + 0.14 * t + (ring ? 0.06 : -0.02) + tone;
+          v.col = ramp(clamp(tt));
+          if (snow > 0) v.col.lerp(snowC, snow * clamp(0.25 + 0.85 * u) * (side ? 0.8 : 1));
+          v.wind = bendWeight(v.p.y, h, 0.2) + 0.07 * u ** 1.5 * (1 - 0.4 * t);
+          return v;
+        };
+        if (low) {
+          const row = [at(0, -1), at(0, 1), at(1, 1), at(1, -1)];
+          cards.addFace(row.reverse(), { smooth: true, uv: [[0, 1], [1, 1], [1, 0], [0, 0]] });
+          continue;
+        }
+        let prev = [at(0, -1), at(0, 0), at(0, 1)];
+        for (let q = 1; q <= segs; q++) {
+          const u = q / segs, u0 = (q - 1) / segs, row = [at(u, -1), at(u, 0), at(u, 1)];
+          for (const m of [0, 1]) {
+            cards.addFace([row[m], row[m + 1], prev[m + 1], prev[m]], { smooth: true, uv: [[m / 2, u], [(m + 1) / 2, u], [(m + 1) / 2, u0], [m / 2, u0]] });
+          }
+          prev = row;
+        }
+      }
     }
   }
-  const dn = (v) => { const u = new Vert(v.p.clone()); u.p.y -= 0.03; u.col = under.clone(); u.n = v3(0.3, -1, 0).normalize(); u.g = v.g; return u; };
-  for (let k = 0; k < segs; k++) {
-    const last = k === segs - 1;
-    for (const side of [0, 1]) {
-      const va = valley[side][k], vb = last ? ridge[segs] : valley[side][k + 1];
-      const quad = last ? [ridge[k], va, vb] : [ridge[k], va, vb, ridge[k + 1]];
-      const tri = [va, tooth[side][k], vb];
-      top.addFace(side ? quad : [...quad].reverse(), { smooth: true });
-      top.addFace(side ? tri : [...tri].reverse(), { smooth: true });
-    }
-    // Underside between the valleys.
-    const quad = last ? [valley[0][k], ridge[segs], valley[1][k]] : [valley[0][k], valley[0][k + 1], valley[1][k + 1], valley[1][k]];
-    bottom.addFace(quad.map(dn).reverse(), { smooth: true });
+  // Leader: a slim tuft of three upright sprays.
+  const top = atHeight(path, h * 0.95), tl = Math.min(h * 0.075, S * 0.4);
+  for (let k = 0; k < 3; k++) {
+    const a = (k / 3) * Math.PI + 0.3, w = tl * 0.42;
+    const mk = (dx, dy) => {
+      const v = new Vert(v3(top.x + Math.cos(a) * dx, top.y - tl * 0.45 + dy, top.z + Math.sin(a) * dx));
+      v.n = v3(-Math.sin(a) * 0.3, 1, Math.cos(a) * 0.3).normalize();
+      v.col = ramp(0.55 + 0.4 * (dy / (tl * 1.5)));
+      if (snow > 0) v.col.lerp(snowC, snow * 0.7);
+      v.wind = bendWeight(h, h, 0.2);
+      return v;
+    };
+    cards.addFace([mk(-w, 0), mk(w, 0), mk(w, tl * 1.5), mk(-w, tl * 1.5)], { smooth: true, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
   }
-  // Where needle fringes can hang: [edge start, edge end, outward tip] triples.
-  const fringes = [];
-  const sN = segs - 1;
-  fringes.push([valley[0][sN].p.clone(), valley[1][sN].p.clone(), ridge[segs].p.clone().add(v3(len * 0.16, len * (slope(1) + tip) * 0.16, 0))]);
-  for (const side of [0, 1]) {
-    const k = Math.max(0, segs - 3 + side);
-    const a = valley[side][k].p.clone(), b = valley[side][k + 1].p.clone(), tp = tooth[side][k].p;
-    fringes.push([a, b, tp.clone().add(tp.clone().sub(a.clone().lerp(b, 0.5)).multiplyScalar(0.9))]);
-  }
-  return { top, bottom, fringes };
+  const core = merge(cores).material(NEEDLE_CORE);
+  const wood = finishWood(trunk, { bark: p.bark, h, radius: R, sway: 0.2, seed: rng.int(1, 999), blockers: low ? [] : [core], lumps: low ? 0 : 0.08, fade: 0.5, ao: low ? 0 : 0.45 });
+  return merge(wood, core, cards.material(SPRAY));
 }
 
+/** Level recipes of a conifer: the same tree with one quad per bough, then stacked cones. */
+const coniferLod = (name, shape = {}) => ({
+  levels: [
+    (poly, p, r, ctx) => conifer(p, makeRng(`${name}:${ctx.seed}`), { ...shape, low: true }),
+    { kind: 'spire', tiers: 7, segments: 7, sectors: 7, percentile: 0.7, budget: 240 },
+    { kind: 'spire', tiers: 2, segments: 5, wood: 0, budget: 40 },
+  ],
+});
+
 defineAsset('tree.pine', {
-  description: 'Conifer: straight reddish trunk, tiers of drooping boughs with a serrated needle edge and lighter tips.',
+  description: 'Conifer: straight trunk under tiers of drooping, feathery needle boughs with lighter tips.',
   radius: 0.5,
   params: {
     height: 13,
-    spread: 2.6, // radius of the lowest tier
-    trunk: 0.3,
-    tiers: 7,
-    leaves: ['#143c33', '#27604a', '#70ab60'], // needles: inside / underside, mid, tips
-    bark: ['#4d3024', '#93603f'],
+    spread: 2.8, // radius of the lowest tier
+    trunk: 0.28,
+    tiers: 10,
+    leaves: ['#1f4d43', '#35725a', '#82b371'], // needles: inside / underside, mid, tips
+    bark: ['#6e5444', '#a07d60'],
+    snow: 0, // 0..1 snow lying on the boughs
   },
-  build(p, rng) {
-    const h = p.height * rng.range(0.88, 1.12);
-    const R = p.trunk * rng.range(0.92, 1.08);
-    const S = p.spread * rng.range(0.92, 1.08);
-    const lean = v3(rng.range(-0.04, 0.04), 1, rng.range(-0.04, 0.04));
-    const path = growPath(v3(0, 0, 0), lean, h * 0.97, rng, { segments: 5, wobble: 0.035, lift: 0.2 });
-    const trunk = sweepTrunk(path, { r0: R, r1: R * 0.1, flare: 0.55, lobes: 5, rings: 8, phase: rng() * TAU });
-    const ramp = colorRamp([[0, p.leaves[0]], [0.5, p.leaves[1]], [1, p.leaves[2]]]);
-    const underC = new Color(p.leaves[0]).multiplyScalar(0.62);
-    const tops = [], bottoms = [];
-    const fringe = new PolyMesh();
-    const tiers = Math.max(2, Math.round(p.tiers));
-    const place = (b, at, a, tierT, fringed = false) => {
-      const c = Math.cos(a), sn = Math.sin(a);
-      for (const m of [b.top, b.bottom]) {
-        m.rotateY(-a).translate(at.x, at.y, at.z);
-        for (const v of m.verts()) {
-          v.n = v3(v.n.x * c - v.n.z * sn, v.n.y, v.n.x * sn + v.n.z * c).normalize();
-          v.wind = bendWeight(v.p.y, h, 0.2) + 0.08 * (v.g?.t ?? 0) ** 1.5 * (1 - 0.5 * tierT);
-          v.g = null;
-        }
-      }
-      tops.push(b.top); bottoms.push(b.bottom);
-      // Needle fringe: cut-out cards continuing the bough past its edge (close-up silhouette).
-      for (const [e0, e1, out] of fringed === true ? b.fringes : fringed ? b.fringes.slice(0, 1) : []) {
-        const tf = (q) => v3(q.x * c - q.z * sn + at.x, q.y + at.y, q.x * sn + q.z * c + at.z);
-        const A = tf(e0), B = tf(e1), O = tf(out);
-        const mid = A.clone().lerp(B, 0.5), d = O.clone().sub(mid);
-        const half = B.clone().sub(A).multiplyScalar(0.75);
-        const pts = [mid.clone().sub(half), mid.clone().add(half), mid.clone().add(half).add(d).addScaledVector(half, 0.5), mid.clone().sub(half).add(d).addScaledVector(half, -0.5)];
-        const uvs = [[0, 0], [1, 0], [1, 1], [0, 1]]; // blades fan out from v = 0 (the bough edge)
-        const nrm = half.clone().cross(d).normalize();
-        const flip = nrm.y < 0;
-        if (flip) { nrm.negate(); pts.reverse(); uvs.reverse(); }
-        const verts = pts.map((q, i) => {
-          const v = new Vert(q);
-          const outer = uvs[i][1];
-          v.n = nrm.clone().lerp(v3(0, 1, 0), 0.4).normalize();
-          v.col = ramp(outer ? 0.95 : 0.6);
-          v.wind = bendWeight(q.y, h, 0.2) + (outer ? 0.1 : 0.06) * (1 - 0.5 * tierT);
-          return v;
-        });
-        fringe.addFace(verts, { smooth: true, uv: uvs });
-      }
-    };
-    // Tier radii shrink towards the top; tiers sit closer together as they get smaller.
-    const start = h * rng.range(0.25, 0.3), end = h * 0.9;
-    const radii = [], ys = [];
-    let acc = 0;
-    for (let i = 0; i < tiers; i++) { radii.push(S * (1 - 0.8 * (i / (tiers - 1))) * rng.range(0.92, 1.08)); ys.push(acc); acc += radii[i]; }
-    acc -= radii[tiers - 1];
-    for (let i = 0; i < tiers; i++) {
-      const t = i / (tiers - 1);
-      const y = lerp(start, end, ys[i] / acc);
-      // Vertical room below the tier (capped, so a tree with very few tiers keeps sane boughs).
-      const gap = Math.min(i + 1 < tiers ? ((ys[i + 1] - ys[i]) / acc) * (end - start) : radii[i] * 0.7, radii[i] * 0.95);
-      const r = radii[i];
-      // Two interleaved rings per tier: long outer boughs, shorter ones above them to fill in.
-      for (const ring of [0, 1]) {
-        const count = Math.round(lerp(7, 4, t)) - ring;
-        if (count < 3) continue;
-        const a0 = rng() * TAU;
-        for (let k = 0; k < count; k++) {
-          const a = a0 + ((k + rng.range(-0.2, 0.2)) / count) * TAU;
-          const len = r * 1.08 * (ring ? 0.66 : 1) * rng.range(0.88, 1.12);
-          const width = Math.min(len * 0.46, ((Math.PI * r * (ring ? 0.5 : 0.62)) / count) * 1.5) * rng.range(0.9, 1.1);
-          const tone = rng.range(0.9, 1.08) * (ring ? 1.06 : 1);
-          // Hang so the tip ends about one tier lower (steeper for the upper ring).
-          const fall = (gap * (ring ? 0.5 : 0.78)) / len;
-          const rise = lerp(0.22, 0.4, t) + rng.range(-0.06, 0.06);
-          const b = bough(len, width, {
-            segs: ring || t > 0.6 ? 3 : 4, rise, droop: rise + fall * rng.range(0.85, 1.15), tip: lerp(0.12, 0.05, t),
-            shade: (bt, edge) => ramp(clamp(0.1 + 0.4 * bt + 0.62 * edge * (0.35 + 0.65 * bt) + 0.1 * t + ring * 0.06)).multiplyScalar(tone * (0.62 + 0.38 * clamp(bt * 2 + edge * 0.5))),
-            under: underC,
-          });
-          place(b, atHeight(path, y + ring * gap * 0.38 + rng.range(-0.1, 0.1) * gap), a, t, ring === 0 ? true : 'tip');
-        }
-      }
-    }
-    // Spire: a slim pointed cone of needles around the leader.
-    const tipY = h * 0.9;
-    const a1 = rng() * TAU;
-    for (let k = 0; k < 4; k++) {
-      const len = (h - tipY) * 1.05;
-      const b = bough(len, len * 0.15, { segs: 3, rise: 0.2, droop: 0.05, tip: 0, shade: (bt, edge) => ramp(clamp(0.5 + 0.3 * bt + 0.3 * edge)), under: underC });
-      for (const m of [b.top, b.bottom]) m.rotateZ(1.32);
-      place(b, atHeight(path, tipY), a1 + (k / 4) * TAU, 1);
-    }
-    // Dark heart of the upper crown, so the top is not a bare pole between small tiers.
-    const coreY = lerp(start, end, 0.3);
-    const core = cone({ radius: S * 0.27, height: h * 0.95 - coreY, segments: 7, rings: 1, origin: 'base', caps: 'none' }).shadeSmooth();
-    core.warp((q) => { const ax = atHeight(path, q.y + coreY); q.x += ax.x; q.y += coreY; q.z += ax.z; });
-    core.colorBy((q) => underC.clone().multiplyScalar(1.25)).wind((q) => bendWeight(q.y, h, 0.2));
-    bottoms.push(core);
-    const top = merge(tops).material(NEEDLES);
-    const bottom = merge(bottoms).material(NEEDLES_UNDER);
-    const wood = finishWood(trunk, { bark: p.bark, h, radius: R, sway: 0.2, seed: rng.int(1, 999), blockers: [bottom], lumps: 0.08, fade: 0.5 });
-    return merge(wood, bottom, top, fringe.faces.length ? fringe.material(NEEDLE_FRINGE) : null);
-  },
+  lod: coniferLod('tree.pine'),
+  build: (p, rng) => conifer(p, rng),
+});
+
+const FIR = { start: [0.07, 0.12], taper: 0.85, droop: 0.8, boughs: [10, 5] };
+defineAsset('tree.fir', {
+  description: 'Broad young fir: boughs down to the ground, blue-green needles; set snow for winter slopes.',
+  radius: 0.6,
+  params: { height: 7.5, spread: 2.5, trunk: 0.2, tiers: 8, leaves: ['#244f4c', '#3f7a6b', '#94bd96'], bark: ['#665348', '#97795f'], snow: 0 },
+  lod: coniferLod('tree.fir', FIR),
+  build: (p, rng) => conifer(p, rng, FIR),
+});
+
+const SPRUCE = { start: [0.24, 0.34], taper: 0.75, droop: 1.5, boughs: [7, 4], lean: 0.03 };
+defineAsset('tree.spruce', {
+  description: 'Tall, narrow old spruce (~18 m) with a bare foot and hanging boughs, for mountain slopes and skylines.',
+  radius: 0.5,
+  params: { height: 18, spread: 2.3, trunk: 0.32, tiers: 12, leaves: ['#1d443c', '#336650', '#76a266'], bark: ['#6a5548', '#9a7f68'], snow: 0 },
+  lod: coniferLod('tree.spruce', SPRUCE),
+  build: (p, rng) => conifer(p, rng, SPRUCE),
 });
 
 // =============================================================== dead tree

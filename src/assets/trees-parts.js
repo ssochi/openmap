@@ -12,13 +12,13 @@ const luma = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 export const BARK = { color: '#ffffff', detail: 'bark', detailStrength: 1.8, softness: 0.1, noise: 0.1, rim: 0.6, shadowTint: 0.15 };
 /** Dark inner volume of a clump: thick, so hardly any light comes through. */
-export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'none' };
+export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'painterly', detailStrength: 1.4 };
 /**
- * Leaf cards: thin cut-outs that glow when back-lit. The cut-out threshold sits below the mean
+ * Leaf cards (one-sided: they face out of the crown, the far side is hidden by the cores): thin cut-outs that glow when back-lit. The cut-out threshold sits below the mean
  * alpha of the 'leaf' texture (~0.36): far away, where the mip-mapped alpha flattens out, the
  * cards turn solid and keep the crown full instead of dissolving.
  */
-export const LEAF_CARD = { foliage: true, alpha: 'leaf', alphaTest: 0.3, side: 'double', wind: 1, translucency: 0.7, rim: 0.7, shadowTint: 0.35 };
+export const LEAF_CARD = { foliage: true, alpha: 'leaf', alphaTest: 0.3, wind: 1, translucency: 0.7, rim: 0.7, shadowTint: 0.35 };
 
 // ------------------------------------------------------------------ wood
 
@@ -234,8 +234,8 @@ function rel(p, cl, out = new Vector3()) {
 export function buildCrown(clumps, opts = {}) {
   const {
     colors, h, seed = 1, cards = 600, cardSize = 0.5, sway = 0.14, flutter = 0.05, hang = 0, up = 0,
-    core = 0.84, coreShade = 0.7, tiles = 2, openBelow = true, detail = 1, under = 0.3, accent = null, accentAmount = 0,
-    globalNormals = 0.32, tilt = 0.9, lift = 0.06, noise = 0.16, cardMaterial = LEAF_CARD, coreMaterial = LEAF_CORE,
+    core = 0.76, coreShade = 0.8, tiles = 2, openBelow = false, detail = 1, under = 0.55, accent = null, accentAmount = 0,
+    globalNormals = 0.55, tilt = 0.6, lift = 0.05, noise = 0.16, cardMaterial = LEAF_CARD, coreMaterial = LEAF_CORE,
   } = opts;
   const r = makeRng(seed);
   const nz = new Noise(seed);
@@ -285,9 +285,10 @@ export function buildCrown(clumps, opts = {}) {
     const tl = 0.5 + 0.5 * ly;
     const tg = clamp((p.y - y0) / Math.max(y1 - y0, 1e-3));
     let tt = 0.6 * tl + 0.4 * tg + nz.noise3(p.x * 0.45, p.y * 0.45, p.z * 0.45) * noise;
-    tt += bias - 0.4 * smoothstep(0, 0.5, occ) - 0.34 * shadow;
+    // Occlusion walks down the colour ramp (hue shifts to the cool shade colour) instead of darkening twice.
+    tt += bias - 0.34 * smoothstep(0, 0.6, occ) - 0.3 * shadow;
     const col = ramp(clamp(tt));
-    col.multiplyScalar(k * (cl.tint ?? 1) * (1 - 0.22 * smoothstep(0.1, 0.7, occ) - 0.2 * shadow));
+    col.multiplyScalar(k * (cl.tint ?? 1));
     vert.col = col;
     return tt;
   };
@@ -345,7 +346,7 @@ export function buildCrown(clumps, opts = {}) {
         const y = r.range(-1, 1), a = r() * TAU, s = Math.sqrt(1 - y * y);
         d.set(Math.cos(a) * s, y, Math.sin(a) * s);
         if (d.y < -0.05 && r() > under) continue;
-        const rad = r.range(0.93, 1.12) * (1 + 0.1 * nz.noise3(d.x * 1.7 + i * 7.1, d.y * 1.7, d.z * 1.7));
+        const rad = r.range(0.84, 1.1) * (1 + 0.1 * nz.noise3(d.x * 1.7 + i * 7.1, d.y * 1.7, d.z * 1.7));
         p.copy(d).multiplyScalar(rad);
         p.y *= p.y >= 0 ? cl.squash : cl.squash * cl.flat;
         p.multiplyScalar(cl.r).add(cl.c);
@@ -355,7 +356,7 @@ export function buildCrown(clumps, opts = {}) {
         if (buried) continue;
         const size = cardSize * r.range(0.75, 1.3) * (cl.cardScale ?? 1);
         // Orientation: facing out of the clump (rounder than the flattened clump itself).
-        nd.copy(d); nd.y = nd.y * 0.8 + 0.25 + up * 0.9;
+        nd.copy(d); nd.y = nd.y * 0.75 + 0.12 + up * 0.9;
         if (hang > 0) { nd.y *= 1 - hang; p.y -= hang * size * 0.35; }
         nd.normalize();
         q.setFromUnitVectors(UP, nd);

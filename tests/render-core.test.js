@@ -53,11 +53,11 @@ test('the screen-door fade is compiled only into faded programs', () => {
   assert.equal(fadedMaterial(plain, 0), plain);
   const noFade = makeMaterial({ color: '#ffffff', fade: false }, {});
   assert.equal(fadedMaterial(noFade, 170), noFade);
-  // Wind + foliage keep their own program names (and their own faded variants).
+  // Wind + foliage cards keep their own program names (and their own faded variants).
   const leaf = makeMaterial({ foliage: true, alpha: 'leaf', side: 'double' }, { vertexColors: true, wind: true });
   const leafFaded = fadedMaterial(leaf, 120);
-  assert.match(leaf.customProgramCacheKey(), /^om-lit-w-f\|/);
-  assert.match(leafFaded.customProgramCacheKey(), /^om-lit-w-f-fade\|/);
+  assert.match(leaf.customProgramCacheKey(), /^om-lit-w-f-c\|/);
+  assert.match(leafFaded.customProgramCacheKey(), /^om-lit-w-f-c-fade\|/);
   assert.equal(leafFaded.userData.depthMaterial, leaf.userData.depthMaterial);
 });
 

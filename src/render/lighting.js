@@ -155,6 +155,16 @@ vec3 olPointLight(vec3 lv, vec3 color, float range, vec3 n) {
   return color * (olPointFalloff(d, range) * pd * 0.3);
 }
 
+/** Surface relief of the last olDetail() call in metres (rock, bark, wood): bends the normal up close. */
+float olRelief = 0.0;
+/** Normal bent by a height field, from screen derivatives (view space, unit normal). */
+vec3 olBump(vec3 n, vec3 viewPos, float h) {
+  vec3 sx = dFdx(viewPos), sy = dFdy(viewPos);
+  vec3 r1 = cross(sy, n), r2 = cross(n, sx);
+  float det = dot(sx, r1);
+  vec3 g = sign(det) * (dFdx(h) * r1 + dFdy(h) * r2);
+  return normalize(abs(det) * n - g);
+}
 /** Procedural albedo variation so vertex-coloured models look hand-painted. */
 vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   if (mode < 0.5 || k <= 0.0) return albedo;
@@ -173,19 +183,26 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     v = (b - 0.5) * 0.14 + (stroke - 0.5) * 0.08;
     hue = mix(vec3(1.05, 1.02, 0.9), vec3(0.94, 1.0, 0.97), olNoise3(p * 0.7 + 7.0));
   } else if (mode < 2.5) {
-    // rock: large tonal patches, fine speckles, a hint of strata
-    float b = olNoise3(p * 1.2);
-    float light = smoothstep(0.74, 0.8, olNoise3(p * 9.0));
-    float dark = smoothstep(0.76, 0.82, olNoise3(p * 7.0 + 13.0));
-    float strata = sin(p.y * 7.0 + olNoise3(p * 0.8) * 4.0) * 0.5 + 0.5;
-    v = (b - 0.5) * 0.18 + light * 0.08 - dark * 0.09 + (strata - 0.5) * 0.06;
-    hue = mix(vec3(1.02, 1.0, 0.97), vec3(0.97, 1.0, 1.03), b);
+    // rock: broad weathered patches, lichen, worn chips and a few long cracks
+    float b = olNoise3(p * 0.9);
+    float grain = olNoise3(p * 11.0), chip = olNoise3(p * 3.4 + 5.0);
+    // Cracks: jagged contour lines, only here and there and fading out along their run.
+    float line = abs(olNoise3(p * vec3(0.8, 1.5, 0.8) + 31.0) + (chip - 0.5) * 0.22 + (grain - 0.5) * 0.05 - 0.5);
+    float crack = (1.0 - smoothstep(0.0, 0.016, line)) * smoothstep(0.55, 0.72, olNoise3(p * 0.7 + 3.0));
+    float worn = smoothstep(0.48, 0.62, chip);
+    float lichen = smoothstep(0.66, 0.74, olNoise3(p * 2.1 + 17.0)) * smoothstep(0.35, 0.6, grain);
+    v = (b - 0.5) * 0.22 + (worn - 0.5) * 0.07 + (grain - 0.5) * 0.07 - crack * 0.14;
+    hue = mix(vec3(1.03, 1.0, 0.96), vec3(0.96, 1.0, 1.04), b) * mix(vec3(1.0), vec3(1.06, 1.08, 0.92), lichen);
+    olRelief = worn * 0.02 + grain * 0.008 - crack * 0.015;
   } else if (mode < 3.5) {
-    // bark: vertical fibres and grooves
-    float a = atan(p.z, p.x);
-    float fib = olNoise3(vec3(a * 3.0, p.y * 1.3, 0.0) + olNoise3(p * 2.0) * 0.6);
-    float groove = smoothstep(0.62, 0.8, olNoise3(vec3(a * 5.0, p.y * 0.6, 3.0)));
-    v = (fib - 0.5) * 0.2 - groove * 0.14;
+    // bark: long plates between deep, broken furrows
+    float warp = olNoise3(p * vec3(2.2, 0.9, 2.2)) * 1.5;
+    float ridge = abs(olNoise3(vec3(p.x * 7.0 + warp, p.y * 1.0, p.z * 7.0 - warp)) - 0.5) * 2.0;
+    float furrow = 1.0 - smoothstep(0.04, 0.26, ridge);
+    float fib = olNoise3(vec3(p.x * 26.0, p.y * 3.2, p.z * 26.0));
+    v = (fib - 0.5) * 0.12 - furrow * 0.17 + (warp / 1.5 - 0.5) * 0.1;
+    hue = mix(vec3(1.02, 1.0, 0.97), vec3(0.97, 1.0, 1.0), furrow);
+    olRelief = -furrow * 0.022 + fib * 0.004;
   } else if (mode < 4.5) {
     // wood: fine grain lines
     float g = sin((p.y + p.x * 0.3) * 38.0 + olNoise3(p * 3.0) * 7.0) * 0.5 + 0.5;
@@ -221,7 +238,8 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   /** Phones: near cascade 3 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
     if (!receiveShadow) return 1.0;
-    float slope = 0.4 + 0.6 * (1.0 - abs(dot(wn, uSunDir)));
+    float ndl = dot(wn, uSunDir);
+    float slope = (0.4 + 0.6 * (1.0 - abs(ndl))) * (ndl < 0.0 ? -1.0 : 1.0);
     vec4 c0 = sunShadowCascade[0], c1 = sunShadowCascade[1];
     float s0 = 1.0, s1 = 1.0;
     if (viewDepth < c0.y) {
@@ -250,7 +268,8 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
       if (viewDepth >= c.x && viewDepth < c.y) {
         float ndl = dot(wn, uSunDir);
         // Normal offset grows at grazing angles (where acne lives), light offset is constant.
-        vec3 p = wp + wn * (c.w * uOmShadowBias.x * (0.4 + 0.6 * (1.0 - abs(ndl)))) + uSunDir * (c.w * uOmShadowBias.y);
+        // Surfaces facing away are offset inwards: solid ones then sit safely in their own shadow (no acne).
+        vec3 p = wp + wn * (c.w * uOmShadowBias.x * (0.4 + 0.6 * (1.0 - abs(ndl))) * (ndl < 0.0 ? -1.0 : 1.0)) + uSunDir * (c.w * uOmShadowBias.y);
         float rad = clamp(uOmShadowBias.z / c.w, 0.6, 2.5);
         float s = olShadowPcf(sunShadowMatrix[i] * vec4(p, 1.0), texel * rad);
         shadow = mix(s, shadow, smoothstep(c.z, c.y, viewDepth));
@@ -299,6 +318,8 @@ const LIT_LIGHTS = /* glsl */ `
     vec3 tint = mix(uShadowTint, uOmTint.rgb, uOmTint.w);
     vec3 tintN = min(tint / max(olLuma(tint), 1e-3), vec3(2.2));
     vec3 shade = mix(vec3(1.0), tintN, uOmSurf.w * (1.0 - olKey));
+    // Leaves pass light around inside a crown: their shade never drops to black.
+    if (uOmLight.y > 0.0) hemi *= 1.22;
     reflectedLight.indirectDiffuse += hemi * shade * BRDF_Lambert(albedo);
 
     vec3 direct = uSunColor * olKey;
@@ -367,6 +388,12 @@ if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uO
 
 const LIT_DETAIL = /* glsl */ `
 diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, vec3(0.0), uOmSurf.x, uOmSurf.y);
+#ifndef OM_MOBILE
+if (olRelief != 0.0) {
+  float olNear = 1.0 - smoothstep(12.0, 34.0, vViewPosition.z);
+  if (olNear > 0.0) normal = olBump(normal, -vViewPosition, olRelief * olNear);
+}
+#endif
 #include <lights_toon_fragment>
 `;
 
