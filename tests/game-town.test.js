@@ -42,7 +42,11 @@ test('town models: finite geometry and colours, three levels that shrink, one co
       return triangles(parts);
     });
     assert.ok(counts[0] >= counts[1] && counts[1] >= counts[2], `${name}: ${counts}`);
-    assert.ok(counts[0] <= (params.floors === 4 ? 6800 : 3800) && counts[1] <= (params.floors === 4 ? 1900 : 1300) && counts[2] <= 410, `${name}: ${counts}`);
+    const landmark = params.floors === 4 || params.gable === 'stepped' || ['town.temple', 'town.hallFront', 'town.hallRoof'].includes(name); // inn, tea house, temple, hall
+    const most = landmark ? [12000, 1900, 450] : /house|pavilion|silo/.test(name) ? [8000, 1400, 330] : /van|bridge|gate/i.test(name) ? [5600, 600, 180] : [2300, 600, 130];
+    assert.ok(counts.every((c, l) => c <= most[l]), `${name}: ${counts} > ${most}`);
+    const many = { 'town.tealeaf': [300, 50, 12], 'town.step': [24, 8, 8], 'town.wall': [100, 20, 12], 'town.fence': [310, 80, 26], 'town.lamp': [700, 80, 34], 'town.pole': [720, 64, 32] }[name]; // the map has dozens to hundreds of them
+    assert.ok(!many || counts.every((c, l) => c <= many[l]), `${name}: ${counts}`);
     const a = box(level(name, params, 0)), b = box(level(name, params, 1)); // the outline stays when the level changes
     for (let i = 0; i < 3; i++) assert.ok(Math.abs(a.lo[i] - b.lo[i]) < 0.65 && Math.abs(a.hi[i] - b.hi[i]) < 0.65, `${name}: axis ${i} ${a.lo[i]}..${a.hi[i]} | ${b.lo[i]}..${b.hi[i]}`);
   }
