@@ -19,13 +19,14 @@ import { sceneUniforms, setSceneGrade } from '../render/scene.js';
 import { setShaderFlag, setShaderTier } from '../render/tier.js';
 import { PRESETS } from '../render/presets.js';
 import { WorldMap } from '../world/WorldMap.js';
+import { openPack } from '../assets/pack.js';
 import { GRASS_DEFAULTS } from '../world/Grass.js';
 import { DEFAULT_MAP, DEFAULT_MAP_TOUCH, MAPS, mapById } from './catalog.js';
 import { PlayerControls } from './controls.js';
 import { groundOf, isDry, nearestDry } from './ground.js';
 import {
-  AutoLevel, DrsController, FramePacer, FrameStats, GpuTimer, MOBILE,
-  benchSegments, bufferSize, cameraFov, isChoice, lightGrass, needsReload, readSession, shadowFactor,
+  AutoLevel, BenchClock, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE,
+  benchSegments, bufferSize, cameraFov, isChoice, isFresh, lightGrass, needsReload, readSession, shadowFactor,
   startLevel, summarizeIntervals, summarizeRun, writeSession,
 } from './perf.js';
 import { pickGround } from './physics.js';
@@ -38,6 +39,7 @@ const LOADING_KEY = 'openmap-explore/loading'; // the level of a load that has n
 const HANDOFF_MS = 20000; // a window.name hand-off older than this is ignored
 const BENCH_HANDOFF_MS = 600000; // ... a running bench writes its state before the load and lasts minutes
 const BENCH_SECONDS = 60; // per map
+const RECOVERIES = 2; // automatic reloads after a lost graphics context, one right after the other
 const STORM_WIND = 2.2;
 
 const isTouch = matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(pointer: fine)').matches);
@@ -49,6 +51,8 @@ const errors = [];
 const style = document.createElement('style');
 style.id = 'om-explore-style';
 style.textContent = `
+/* pan only: a pinch on a card or a button must not zoom the page, there would be no way back */
+html, body, #app { touch-action: pan-x pan-y; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #9fc7e6; }
 #app { position: fixed; inset: 0; overflow: hidden; background: #9fc7e6; }
 #app > canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none;
@@ -82,7 +86,7 @@ const hashId = () => {
 // a reload even in a sandboxed frame without storage; a name the host gave the frame is put back at once.
 const handoff = readSession(window.name);
 if (handoff.state) { try { window.name = handoff.host; } catch { /* ignore */ } }
-const session = handoff.state && Date.now() - handoff.state.at < (handoff.state.bench ? BENCH_HANDOFF_MS : HANDOFF_MS) ? handoff.state : {};
+const session = isFresh(handoff.state, handoff.state?.bench ? BENCH_HANDOFF_MS : HANDOFF_MS, Date.now(), performance.now()) ? handoff.state : {};
 if (session.bench) {
   // A page that died on a map (out of memory) is reloaded by the browser with window.name intact: try each
   // map twice, then report it as failed and go on with the next one.
@@ -92,6 +96,7 @@ if (session.bench) {
     job.done.push({ id, title: mapById(id)?.title ?? id, error: '页面在这张地图上中断了' });
     job.tries = 0;
     session.map = job.queue[0] ?? 'hello';
+    delete session.resume; // that was the view, hour and weather of the failed map
   }
   try {
     window.name = writeSession(handoff.host, { ...session, at: Date.now(), bench: { ...job, tries: job.tries + 1 } });
@@ -101,6 +106,7 @@ const clearHandoff = () => { try { window.name = handoff.host; } catch { /* igno
 
 const requested = String(session.map || hashId());
 const entry = mapById(requested) || mapById(isTouch ? DEFAULT_MAP_TOUCH : DEFAULT_MAP) || MAPS[0];
+const resume = session.resume && session.map === entry.id ? session.resume : null;
 
 // Tests can force a level before load (storage throws in the sandbox): window.__OPENMAP_QUALITY = 'low'.
 let qualityChoice = [session.quality, globalThis.__OPENMAP_QUALITY, query.get('quality'), store.get(STORE_KEY)].find(isChoice) || 'auto';
@@ -110,8 +116,10 @@ if (crashed) {
   qualityChoice = 'auto';
   store.set(STORE_KEY, 'auto');
 }
-let quality = startLevel(qualityChoice, isTouch); // the level in effect
+// The level in effect. A bench over several maps keeps the one it started with.
+let quality = !crashed && LEVELS.includes(session.bench?.level) ? session.bench.level : startLevel(qualityChoice, isTouch);
 const mobile = quality === 'mobile';
+const lightGrassBuilt = !mobile && quality === 'low'; // the grass is planted once, at load
 store.set(LOADING_KEY, qualityChoice);
 if (mobile) {
   // Before any material exists: programs are compiled for one tier only.
@@ -123,12 +131,14 @@ if (mobile) {
 
 let renderer = null, post = null, controls = null, world = null, map = null, env = null;
 let viewpoints = [];
-let hour = 12, authoredHour = null, timeFlow = false, weather = null;
+let hour = 12, authoredHour = null, timeFlow = !!resume?.timeFlow, weather = null;
 let blendUntil = -1; // uTime until which a weather change is still blending
-let wind = 1, windBeforeStorm = null;
+let wind = Number.isFinite(resume?.wind) ? resume.wind : 1, windBeforeStorm = null;
+let particles = resume?.particles || 'map';
 let baseShadowFar = 600;
 let reloading = false;
 let started = false;
+let readyAt = 0;
 let modal = false; // an overlay owns the keyboard
 let perfOn = session.perf === true || query.has('perf');
 let bench = null;
@@ -226,7 +236,7 @@ const handlers = {
     qualityChoice = isChoice(level) ? level : 'auto';
     store.set(STORE_KEY, qualityChoice);
     const next = startLevel(qualityChoice, isTouch);
-    if (needsReload(quality, next)) {
+    if (needsReload(quality, next) || (!mobile && (next === 'low') !== lightGrassBuilt)) {
       ui.toast(`正在切换到「${QUALITY_LABELS[next]}」画质，页面会重新加载…`);
       reloadPage({ resume: true });
       return;
@@ -259,7 +269,7 @@ const handlers = {
     modal = open;
     if (controls) controls.suspended = open || !!bench;
   },
-  onReload() { reloadPage(); },
+  onReload() { reloadPage({ resume: hook.ready }); },
   onPerf(on) {
     perfOn = !!on;
     ui.setPerf(perfOn ? perfNow() : null);
@@ -273,7 +283,7 @@ const ui = createUI({
   isTouch,
   lite: isTouch || mobile,
   maps: MAPS.map((m) => ({ id: m.id, title: m.title, subtitle: m.subtitle, note: m.note || (isTouch && m.heavy ? '较重' : null), thumb: THUMBS[m.id] || null })),
-  initial: { mapId: entry.id, mode: 'walk', hour, timeFlow, weather, particles: 'map', quality: qualityChoice, wind: 1, perf: perfOn },
+  initial: { mapId: entry.id, mode: 'walk', hour, timeFlow, weather, particles, quality: qualityChoice, wind, perf: perfOn },
   handlers,
 });
 
@@ -312,7 +322,8 @@ function reloadPage({ map: id = entry.id, resume = false, extra = null } = {}) {
   if (resume && controls && started) {
     const p = camera.position, d = camera.getWorldDirection(_look);
     state.resume = {
-      mode: controls.mode, position: p.toArray(), hour, weather,
+      mode: controls.mode, position: p.toArray(), hour, weather, particles, timeFlow: bench ? bench.timeFlow : timeFlow,
+      wind: windBeforeStorm ?? wind, windKept: weather === 'storm' && windBeforeStorm === null,
       target: [p.x + d.x * 50, p.y + d.y * 50, p.z + d.z * 50],
     };
   }
@@ -367,13 +378,37 @@ function createRenderer() {
   r.domElement.setAttribute('aria-label', '3D 地图画面');
   app.prepend(r.domElement);
   r.domElement.addEventListener('webglcontextlost', (e) => {
-    e.preventDefault();
+    e.preventDefault(); // allows the browser to give the context back
     contextLost = true;
     const error = new Error('图形上下文丢失（显卡重置或内存不足）。请重新加载，或换用更低的画质。');
+    if (hook.ready) { awaitContext(error); return; }
     fail(error);
     rejectLost(error);
   });
+  r.domElement.addEventListener('webglcontextrestored', recover);
   return r;
+}
+
+/** The context went away while the map runs: the browser usually returns it at once, or when the page is shown again. */
+function awaitContext(error) {
+  ui.toast('画面中断了，正在恢复…', 4000);
+  let visible = 0;
+  const timer = setInterval(() => {
+    if (reloading) clearInterval(timer);
+    else if (!document.hidden && (visible += 250) >= 2000) {
+      clearInterval(timer);
+      if (!benchFailed(error, bench?.job)) fail(error);
+    }
+  }, 250);
+}
+
+/** A new context is empty: load the page again and come back to this very view (not over and over). */
+function recover() {
+  if (!hook.ready || reloading) return;
+  const recoveries = performance.now() - readyAt > 60000 ? 0 : session.recoveries || 0;
+  if (recoveries >= RECOVERIES) return; // awaitContext() shows the error card
+  const job = bench?.job;
+  reloadPage({ resume: true, extra: { recoveries: recoveries + 1, ...(job && { bench: { ...job, tries: job.tries + 1 } }) } });
 }
 
 const pixelRatioFor = (level) => Math.min(devicePixelRatio || 1, QUALITY[level]?.pixelRatio ?? 2);
@@ -386,7 +421,7 @@ function applySize() {
   sizeDirty = false;
   if (!renderer) return;
   const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
-  if (mobile && camera.aspect !== w / h) drs.hold(performance.now(), 1000); // rotated: new buffers are no slow frame
+  if (mobile && camera.aspect !== w / h) newView(1000); // rotated: new buffers are no slow frame
   const ratio = mobile ? drs.scale : pixelRatioFor(quality);
   const key = `${w}x${h}@${ratio}`;
   if (key === sizeKey) return;
@@ -400,6 +435,13 @@ function applySize() {
     post?.setSize(w, h);
   }
 }
+/** Another place or window size: the frames of the next ms do not count, and what was too slow before may work here. */
+function newView(ms) {
+  drs.hold(performance.now(), ms);
+  drs.forget();
+  auto.hold(ms);
+}
+
 /** The size may have changed: now while loading, with the next frame once the loop runs. */
 function resize() {
   sizeDirty = true;
@@ -415,10 +457,14 @@ function shadowFarFor(level) {
 }
 
 /** The geometry knob: draw and LOD distances of the props, grass reach, shadow distance. */
+let shadowFar = null; // the distance asked for last (the environment may round it)
 function applyDetail(detail) {
   map?.scatterer.setDetailScale?.(detail);
   world?.grass?.setDetailScale?.(detail);
-  if (env) env.setShadowRange(env.shadowRange, shadowFarFor(quality));
+  const far = shadowFarFor(quality);
+  if (!env || far === shadowFar) return; // setting it redraws every shadow map
+  shadowFar = far;
+  env.setShadowRange(env.shadowRange, far);
 }
 
 // 'low' keeps the pipeline (one antialiased scene pass and the grade) and drops every other effect, the
@@ -494,6 +540,7 @@ function stormWind(on) {
 /** Particle systems per kind, built on first use, then only shown and hidden (no shader is rebuilt). */
 const particleSets = new Map();
 function setParticles(kind) {
+  particles = kind || 'none';
   if (!env) return;
   if (!particleSets.size) particleSets.set('map', env.particles);
   for (const p of env.particles) p.object.visible = false;
@@ -550,9 +597,7 @@ function landingSpot() {
 
 function goTo(pose) {
   controls.teleport(pose, { mode: pose.mode });
-  // Grass and props around the new place load now: that is not a slow machine.
-  drs.hold(performance.now(), 1000);
-  auto.hold(1000);
+  newView(1000); // grass and props around the new place load now: that is not a slow machine
 }
 
 // ------------------------------------------------------------------ loading
@@ -590,12 +635,15 @@ async function load() {
   await mod.default(map);
   hook.timings.script = Math.round(performance.now() - t0);
   // Slow desktops: fewer grass blades (built once, at load). Phones get MOBILE_GRASS from the shader tier.
-  if (!mobile && quality === 'low') map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
+  if (lightGrassBuilt) map.grass(lightGrass({ ...GRASS_DEFAULTS, ...map.grassOptions }));
   if (mobile) map.environment({ shadowMapSize: 1024 });
 
   setStep('正在生成模型与场景…', 0.5);
   await nextPaint();
   const t1 = performance.now();
+  // Finished rocks and trees that came with the page (tools/artifact.mjs); anything else is generated now.
+  hook.timings.packed = await openPack(globalThis.__OPENMAP_ASSETS).load(map.scatterer.instances.map((i) => i.name));
+  delete globalThis.__OPENMAP_ASSETS;
   world = map.build(scene);
   env = world.env;
   hook.timings.build = Math.round(performance.now() - t1);
@@ -611,7 +659,6 @@ async function load() {
   hour = authoredHour ?? env.time ?? PRESETS[env.presetName]?.hour ?? 12;
   weather = map.envOptions.weather || null;
   baseShadowFar = env.shadowFar;
-  const resume = session.resume && session.map === entry.id ? session.resume : null;
   if (resume) {
     if (Number.isFinite(resume.hour)) hour = resume.hour;
     if (resume.weather !== weather) {
@@ -620,7 +667,9 @@ async function load() {
       ui.setWeather(weather);
     }
   }
-  if (weather === 'storm') stormWind(true);
+  setWind(wind);
+  if (weather === 'storm' && !resume?.windKept) stormWind(true);
+  if (particles !== 'map') setParticles(particles);
   applyHour();
   ui.setHour(hour);
 
@@ -670,6 +719,7 @@ async function load() {
   setStep('完成', 1);
   await nextPaint();
   hook.ready = true;
+  readyAt = performance.now();
   store.set(LOADING_KEY, '');
   drs.hold(performance.now(), 2500);
   auto.level = quality;
@@ -697,6 +747,7 @@ document.addEventListener('visibilitychange', () => {
   pacer.reset();
   drs.hold(performance.now(), 1500);
   auto.hold(1500);
+  if (bench && !document.hidden) keepAwake(true); // the system took the lock away with the page
 });
 
 /** Draws the scene: through the post pipeline, or straight to the canvas with the grade in the materials. */
@@ -710,14 +761,15 @@ function draw(dt) {
   }
 }
 
-function onGpuSample(t, ms) {
+function onGpuSample(t, ms, least) {
   stats.pushGpu(t, ms);
-  if (fakeCost === null) drs.pushGpu(t, ms);
+  if (fakeCost === null) drs.pushGpu(t, ms, least);
   bench?.gpu(ms);
 }
 
 function tick(t) {
   requestAnimationFrame(tick);
+  if (contextLost) return;
   gpu.poll(onGpuSample);
   if (!pacer.tick(t)) return;
   const t0 = performance.now();
@@ -751,7 +803,7 @@ function tick(t) {
     stats.pushFrame(t, interval, cpu);
     bench?.frame(interval, cpu);
     if (mobile) {
-      const missed = interval > pacer.interval + pacer.period / 2;
+      const missed = interval > pacer.deadline;
       if (fakeCost === null) drs.pushFrame(t, cpu, missed);
       else drs.pushFrame(t, fakeCost, false);
     } else if (qualityChoice === 'auto' && !bench) stepAuto(interval);
@@ -790,6 +842,9 @@ function showStatus() {
 
 // ------------------------------------------------------------------ performance figures, bench
 
+/** Refresh rate of the display (Hz), null while no frame was short enough to tell. */
+const refreshRate = () => (pacer.measured ? Math.round(pacer.refreshHz) : null);
+
 /** Live figures: the 性能信息 overlay and window.__explore.perf. */
 function perfNow() {
   const canvas = renderer?.domElement;
@@ -804,7 +859,7 @@ function perfNow() {
     triangles,
     programs: renderer?.info.programs?.length ?? 0,
     heapMB: heap ? Math.round(heap / 1048576) : null,
-    hz: Math.round(pacer.refreshHz),
+    hz: refreshRate(),
     gpuTiming: gpu?.mode ?? null,
   };
 }
@@ -836,21 +891,32 @@ function capabilities() {
   return caps;
 }
 
+let awake = null; // the promise of a screen wake lock
+/** Keeps the screen on during a bench, where the browser and the frame allow it. */
+function keepAwake(on) {
+  awake?.then((lock) => lock?.release()).catch(() => {});
+  awake = null;
+  if (!on) return;
+  try { awake = navigator.wakeLock?.request('screen').catch(() => null) ?? null; } catch { /* not allowed in this frame */ }
+}
+
 /**
  * Bench: every map flies / walks its viewpoints for a minute. Several maps mean several page loads; the
- * results so far travel in the window.name hand-off: { seconds, queue: [ids left, this one first], done,
- * intervals, tries }.
+ * results so far travel in the window.name hand-off: { seconds, level, queue: [ids left, this one first], done,
+ * intervals and vsync (one entry per finished map), tries }.
  */
 function startBench(kind, seconds = BENCH_SECONDS) {
   if (bench || !hook.ready || !(seconds > 0)) return;
   const rest = kind === 'all' ? MAPS.filter((m) => m.id !== entry.id).sort((a, b) => !!a.heavy - !!b.heavy).map((m) => m.id) : [];
   if (!started) ui.start();
-  resumeBench({ seconds, queue: [entry.id, ...rest], done: [], intervals: [], tries: 0 });
+  const job = { seconds, level: quality, queue: [entry.id, ...rest], done: [], intervals: [], vsync: [], tries: 0 };
+  // An automatic drop to 'low' keeps the grass planted at load; the other maps would be measured with less.
+  if (rest.length && !mobile && (quality === 'low') !== lightGrassBuilt) { reloadPage({ extra: { bench: job } }); return; }
+  resumeBench(job);
 }
 
-/** A map that cannot be loaded: note it and go on. Returns false when no bench is running. */
-function benchLoadFailed(error) {
-  const job = session.bench;
+/** A map that cannot be loaded or drawn: note it and go on. Returns false when no bench is running. */
+function benchFailed(error, job) {
   if (!job?.queue.length) return false;
   const queue = job.queue.slice(1);
   const done = [...job.done, { id: entry.id, title: entry.title, error: String(error?.message || error) }];
@@ -864,7 +930,8 @@ function resumeBench(job) {
   const label = `性能测试 ${job.done.length + 1}/${total} · ${entry.title}`;
   const segments = benchSegments(viewpoints, job.seconds);
   const frames = [], gpuMs = [];
-  let start = null, index = -1, settledAt = 0;
+  const clock = new BenchClock();
+  let index = -1, settledAt = 0, busy = 0;
   const wasTimeFlow = timeFlow;
   timeFlow = false;
   const end = () => {
@@ -872,19 +939,23 @@ function resumeBench(job) {
     timeFlow = wasTimeFlow;
     controls.drive = null;
     controls.suspended = modal;
+    keepAwake(false);
     clearHandoff();
     ui.setBench(null);
   };
   bench = {
+    job,
+    timeFlow: wasTimeFlow,
     end,
-    gpu(ms) { if (start !== null && index >= 0) gpuMs.push(ms); },
+    gpu(ms) { if (index >= 0) gpuMs.push(ms); },
     frame(interval, cpu) {
+      busy = cpu;
       if (index < 0 || lastFrame < settledAt) return;
       frames.push({ interval, cpu, scale: mobile ? drs.scale : pixelRatioFor(quality), detail: mobile ? drs.detail : 1, draws, triangles });
     },
     step(t) {
-      start ??= t + 2000; // let the page settle first
-      const at = (t - start) / 1000;
+      if (clock.step(t, busy)) settledAt = t + 500; // the screen was off: go on where the run stopped
+      const at = clock.seconds;
       ui.setBench(`${label} · ${at < 0 ? '准备中' : `${Math.min(100, Math.floor((at / job.seconds) * 100))}%`}`);
       if (at < 0) return;
       if (at >= job.seconds) { finish(); return; }
@@ -892,20 +963,25 @@ function resumeBench(job) {
       if (i === index || i < 0) return;
       index = i;
       settledAt = t + 500; // the jump itself is not part of the run
+      newView(500);
       if (segments[i].vp) controls.teleport(segments[i].vp, { mode: segments[i].vp.mode });
       controls.drive = segments[i].drive;
     },
   };
   controls.suspended = true;
+  keepAwake(true);
 
   function finish() {
     end();
-    const target = 1000 / MOBILE.fps, vsync = pacer.period;
+    const vsync = pacer.refresh;
     job.done.push({
       id: entry.id, title: entry.title, level: quality,
-      ...summarizeRun({ frames, gpu: gpuMs, seconds: job.seconds, target, vsync }),
+      ...summarizeRun({ frames, gpu: gpuMs, seconds: job.seconds, target: 1000 / MOBILE.fps, vsync }),
+      measuredSeconds: Math.round(frames.reduce((sum, f) => sum + f.interval, 0) / 100) / 10,
+      interruptions: clock.interruptions,
     });
     job.intervals.push(frames.map((f) => Math.round(f.interval * 10) / 10));
+    job.vsync.push(vsync);
     const queue = job.queue.slice(1);
     if (queue.length) {
       reloadPage({ map: queue[0], extra: { bench: { ...job, queue, tries: 0 } } });
@@ -919,8 +995,8 @@ function resumeBench(job) {
 function showReport(job) {
   clearHandoff();
   hook.benchReport = {
-    app: 'openmap', date: new Date().toISOString(), level: quality, secondsPerMap: job.seconds, refreshHz: Math.round(pacer.refreshHz),
-    overall: summarizeIntervals(job.intervals, { target: 1000 / MOBILE.fps, vsync: pacer.period }), maps: job.done, caps: capabilities(),
+    app: 'openmap', date: new Date().toISOString(), level: job.level, secondsPerMap: job.seconds, refreshHz: refreshRate(),
+    overall: summarizeIntervals(job.intervals, { target: 1000 / MOBILE.fps, vsync: job.vsync }), maps: job.done, caps: capabilities(),
   };
   ui.showBenchResult(hook.benchReport);
 }
@@ -930,7 +1006,7 @@ function stopBench() {
 }
 
 load().catch((e) => {
-  if (benchLoadFailed(e)) return;
+  if (benchFailed(e, session.bench)) return;
   if (e && typeof e === 'object') e.fatal = true;
   fail(e);
 });

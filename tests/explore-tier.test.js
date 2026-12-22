@@ -3,8 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DESKTOP_LEVELS, DRS_DEFAULTS, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE, QUALITY_CHOICES, SampleRing,
-  benchSegments, bufferSize, cameraFov, hfovOf, isChoice, lightGrass, needsReload, percentile, percentileSorted,
+  BenchClock, DESKTOP_LEVELS, DRS_DEFAULTS, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE, QUALITY_CHOICES, SampleRing,
+  benchSegments, bufferSize, cameraFov, hfovOf, isChoice, isFresh, lightGrass, needsReload, percentile, percentileSorted,
   readSession, shadowFactor, startLevel, summarizeIntervals, summarizeRun, vfovForHfov, writeSession,
 } from '../src/explore/perf.js';
 
@@ -184,18 +184,72 @@ test('DRS: hysteresis between 22 and 30 ms, misses count, holds and a lowered ma
   assert.deepEqual(drive(off, 0, 5000, () => 80), []);
 });
 
-test('DRS: oscillation doubles the wait before the next step up', () => {
+test('DRS: a step up that fails is taken back exactly and tried again later and later', () => {
   const drs = new DrsController();
   // Fine at 1.0 but too slow at 1.1: cost depends on the scale.
   const cost = () => (drs.scale > 1.05 ? 34 : 12);
-  const ch = drive(drs, 0, 60000, cost);
-  const ups = ch.filter((c) => c.reason === 'up').map((c) => c.t);
-  assert.ok(ups.length >= 2, `${ups.length} up steps`);
-  assert.ok(ups[2] === undefined || ups[2] - ups[1] > ups[1] - ups[0], 'later retries wait longer');
-  assert.ok(ch.length <= 8, `${ch.length} changes in 60 s`);
+  const ch = drive(drs, 0, 20 * 60000, cost);
+  const ups = ch.filter((c) => c.reason === 'up').map((c) => c.t), backs = ch.filter((c) => c.reason === 'back');
+  assert.equal(ups.length, backs.length);
+  assert.ok(backs.every((c, i) => c.scale === 1 && c.t - ups[i] < 2000), 'back to 1.0 within two seconds');
+  const waits = ups.slice(1).map((t, i) => (t - ups[i]) / 60000);
+  assert.ok(waits.length >= 3 && waits.every((w, i) => Math.abs(w - 2 ** i) < 0.2 || w > 7), `waits ${waits.map((w) => w.toFixed(1))} min`);
+  // Another view: tried again at once.
+  drs.forget();
+  assert.equal(drive(drs, 20 * 60000, 21 * 60000, cost)[0]?.reason, 'up');
 });
 
-// ------------------------------------------------------------------ GPU timing
+test('pacer: a page that is busy past several refreshes does not pass for a slow display', () => {
+  // 60 Hz display, every frame takes 50 ms: the shortest gap ever seen is 50 ms.
+  const p = new FramePacer({ fps: 30 });
+  for (let i = 0; i < 100; i++) p.tick(i * 50);
+  assert.equal(Math.round(p.refreshHz), 20);
+  assert.equal(p.measured, false);
+  assert.ok(p.deadline < 45, `a 50 ms frame is late (deadline ${p.deadline})`);
+  for (const [hz, deadline] of [[60, 41.7], [90, 38.9], [120, 37.5]]) {
+    const q = new FramePacer({ fps: 30 });
+    for (let i = 0; i < 100; i++) q.tick((i * 1000) / hz);
+    assert.ok(q.measured && Math.abs(q.deadline - deadline) < 0.2, `${hz} Hz: ${q.deadline}`);
+  }
+});
+
+test('GpuTimer: a fence that never signals is dropped, not waited for', () => {
+  let now = 0;
+  const fences = [], deleted = [];
+  const gl = {
+    SIGNALED: 1, getExtension: () => null, getSyncParameter: (s) => (s.done ? 1 : 0), deleteSync: (s) => deleted.push(s),
+    fenceSync: () => { const s = { done: fences.length > 0 }; fences.push(s); return s; },
+  };
+  const timer = new GpuTimer(gl, { now: () => now }), got = [];
+  for (; now < 5000; now += 33) { timer.poll((t, ms, least) => got.push([t, ms, least])); timer.end(now); }
+  assert.ok(got.length > 20 && deleted.includes(fences[0]));
+  assert.ok(got.every(([, ms, least]) => least <= ms));
+});
+
+test('BenchClock: a gap the page did not cause is taken out and counted', () => {
+  const c = new BenchClock();
+  let t = 1000;
+  const run = (n, dt, busy) => { let hits = 0; for (let i = 0; i < n; i++) { t += dt; if (c.step(t, busy)) hits++; } return hits; };
+  run(91, 33.3, 10);
+  assert.ok(Math.abs(c.seconds - 1) < 0.05, `${c.seconds} s: two seconds settle`);
+  const before = c.seconds;
+  assert.equal(run(1, 60000, 10), 1); // the screen was off for a minute
+  assert.ok(c.seconds - before < 0.01 && c.interruptions === 1);
+  assert.equal(run(1, 1500, 1400), 0, 'a long frame of the page itself is measured');
+  assert.equal(run(1, 900, 5), 0);
+  // A software renderer with 1.5 s per frame still gets through (its frames wait for the GPU, the CPU is idle).
+  const slow = new BenchClock();
+  let s = 0;
+  for (let i = 0; i < 40; i++) slow.step((s += 1500), 20);
+  assert.ok(slow.seconds > 40, `${slow.seconds} s`);
+});
+
+test('hand-off: its age counts up to the navigation, not to the end of a slow download', () => {
+  const at = 1_000_000;
+  assert.equal(isFresh({ at }, 60000, at + 150000, 149000), true); // reloaded after 1 s, 149 s of download
+  assert.equal(isFresh({ at }, 60000, at + 90000, 2000), false);
+  assert.equal(isFresh(null, 60000, at, 0), false);
+});
 
 test('GpuTimer: fence midpoint estimate; timer query path', () => {
   let now = 0;
@@ -314,4 +368,11 @@ test('session: carried in window.name without losing the frame\'s own name', () 
   assert.deepEqual(readSession(writeSession('', state)), { state, host: '' });
   assert.deepEqual(readSession('{"openmapMap":"hello","at":7}'), { state: { map: 'hello', at: 7 }, host: '' }, 'older pages');
   assert.deepEqual(MOBILE.fps, 30);
+});
+
+test('bench: maps measured on displays of different speed keep their own limit', () => {
+  // 40 ms frames: late at 120 Hz (limit 37.5 ms), in time at 60 Hz (41.7 ms).
+  const list = Array(10).fill(40);
+  assert.equal(summarizeIntervals([list, list], { vsync: [1000 / 60, 1000 / 120] }).pctOver33, 50);
+  assert.equal(summarizeIntervals([list], { vsync: 1000 / 60 }).pctOver33, 0);
 });

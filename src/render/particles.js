@@ -32,7 +32,7 @@ export const PARTICLE_DENSITY = { off: 0, low: 0.4, medium: 1, high: 2 };
 const VERT = /* glsl */ `
 ${SCENE_GLSL}
 uniform sampler2D uHeightMap;
-uniform float uHasGround, uTerrainSize, uTerrainRes, uBox, uSize, uFlutter, uPixelScale;
+uniform float uHasGround, uTerrainSize, uTerrainRes, uBox, uSize, uFlutter, uPixelScale, uMaxPixels;
 uniform vec2 uBand;
 uniform vec3 uDrift, uCamPos;
 uniform float uShow;
@@ -61,7 +61,7 @@ void main() {
   vec4 mv = viewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float px = uSize * uPixelScale / max(-mv.z, 0.1);
-  gl_PointSize = clamp(px, 1.0, 28.0);
+  gl_PointSize = clamp(px, 1.0, uMaxPixels);
   // Sub-pixel particles fade instead of staying one bright pixel.
   vFade *= min(1.0, px * px);
   // Dust motes catch the light: bright when looking towards the sun, faint otherwise.
@@ -99,6 +99,9 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+const MAX_SIZE = 0.035; // largest particle, as a share of the picture's height
+const _size = new Vector2();
+
 export class AmbientParticles {
   /**
    * opts: { kind: 'motes' | 'fireflies' | 'petals' | 'leaves', density: 'medium' or a number,
@@ -132,7 +135,8 @@ export class AmbientParticles {
       uFlutter: { value: k.flutter },
       uDrift: { value: new Vector3(...k.drift) },
       uCamPos: { value: new Vector3() },
-      uPixelScale: { value: 600 },
+      uPixelScale: { value: 600 }, // see _fitPixels
+      uMaxPixels: { value: 28 },
       uColor: { value: new Color(k.color) },
       uGlow: { value: k.glow },
       uShow: { value: { day: 0, night: 1, always: 2 }[k.show] ?? 2 },
@@ -151,15 +155,21 @@ export class AmbientParticles {
     this.object.name = `particles.${opts.kind || 'motes'}`;
     this.object.frustumCulled = false;
     this.object.renderOrder = 6;
+    this.object.onBeforeRender = (renderer, scene, camera) => this._fitPixels(renderer, camera);
   }
 
   /** Follow the camera; call every frame. */
   update(camera, dt = 0) {
     this.uniforms.uCamPos.value.copy(camera.position);
-    // Point size in pixels for a particle of uSize metres at 1 m distance.
-    const h = typeof window !== 'undefined' ? window.innerHeight : 720;
-    this.uniforms.uPixelScale.value = h / (2 * Math.tan(((camera.fov || 50) * Math.PI) / 360));
     return this;
+  }
+
+  /** Point sizes are in pixels of the target being drawn into: its height changes with the render scale. */
+  _fitPixels(renderer, camera) {
+    const h = renderer.getRenderTarget()?.height ?? renderer.getDrawingBufferSize(_size).y;
+    // Pixels of 1 m at 1 m distance.
+    this.uniforms.uPixelScale.value = h / (2 * Math.tan(((camera.fov || 50) * Math.PI) / 360));
+    this.uniforms.uMaxPixels.value = h * MAX_SIZE;
   }
 
   dispose() {

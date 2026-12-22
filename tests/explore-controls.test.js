@@ -160,6 +160,35 @@ test('walk: a 60 degree descent is fallen into once, then followed without bounc
   near(s.y, descent.heightAt(s.x) + 1.7, 1e-9);
 });
 
+test('walk: jumping or falling into a steep face never lifts the body onto it', () => {
+  // A 3 m face over 0.6 m, met straight on and at an angle, at 20, 30 and 60 fps.
+  const face = { ...square(400), heightAt: (x) => 3 * Math.min(Math.max((x - 6) / 0.6, 0), 1), waterAt: () => -Infinity };
+  for (const dt of [1 / 20, 1 / 30, 1 / 60]) {
+    for (const yaw of [EAST, EAST + 0.8]) {
+      for (let start = 0; start < 3; start += 0.25) {
+        const s = walker(face, start);
+        for (let i = 0; i < 3 / dt; i++) {
+          const y = s.y, air = !s.grounded;
+          stepWalk(s, { forward: 1, yaw, run: true, jump: true }, dt, face);
+          if (air) assert.ok(s.y - y <= Math.max(WALK.airStep, WALK.runSpeed * dt * 1.2) + 0.05, `rose ${(s.y - y).toFixed(2)} m in one frame`);
+        }
+        if (yaw !== EAST) assert.ok(Math.abs(s.z) > 4, 'slides along the face');
+        else assert.ok(s.x > 6.6, 'gets up there in the end');
+      }
+    }
+  }
+  // Jumping up an ordinary slope keeps the momentum, even with long frames.
+  for (const dt of [1 / 60, 0.1]) {
+    const g = ramp(40), s = walker(g);
+    let slowest = Infinity;
+    for (let t = 0; t < 2; t += dt) {
+      stepWalk(s, { forward: 1, yaw: EAST, run: true, jump: true }, dt, g);
+      if (t > 0.5) slowest = Math.min(slowest, s.speed);
+    }
+    assert.ok(slowest > 5, `slowed down to ${slowest}`);
+  }
+});
+
 test('walk: jump apex ~ v0^2 / (2g), no double jump, coyote time and jump buffer', () => {
   const g = flat();
   const s = walker(g);
@@ -693,6 +722,50 @@ test('PlayerControls: touch joystick, look and buttons', () => {
   assert.equal(root.dataset.mode, 'orbit');
   canvas.dispatch('pointerdown', { pointerId: 13, pointerType: 'touch', clientX: 100, clientY: 500 });
   assert.ok(!root.classList.contains('omc-sticking'), 'orbit: no joystick');
+  controls.dispose();
+});
+
+test('PlayerControls: 快 flies four times as fast by touch and does not carry over between modes', () => {
+  const { canvas, layer, controls, run } = setup({ touch: true });
+  const root = layer.find('omc-root'), btn = root.find('omc-run');
+  const press = () => { btn.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch' }); btn.dispatch('pointerup', { pointerId: 1, pointerType: 'touch' }); };
+  press();
+  controls.setMode('fly');
+  assert.ok(btn.textContent === '快' && btn.getAttribute('aria-pressed') === 'false', 'running does not start a flight at 100 m/s');
+  canvas.dispatch('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 500 });
+  canvas.dispatch('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 380 });
+  run(30);
+  const slow = controls.state.speed;
+  press();
+  run(60);
+  assert.ok(btn.getAttribute('aria-pressed') === 'true' && controls.state.speed > slow * 3, `${slow} -> ${controls.state.speed}`);
+  controls.setMode('walk');
+  assert.ok(btn.textContent === '跑' && btn.getAttribute('aria-pressed') === 'false');
+  controls.dispose();
+});
+
+test('PlayerControls: suspended (dialogs, bench) ignores pointers and buttons; a drive keeps its own pace', () => {
+  const { canvas, layer, camera, controls, run } = setup({ touch: true });
+  const btn = layer.find('omc-root').find('omc-run');
+  btn.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch' });
+  btn.dispatch('pointerup', { pointerId: 1, pointerType: 'touch' });
+  controls.suspended = true;
+  controls.drive = { forward: 1 };
+  canvas.dispatch('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 600, clientY: 300 });
+  canvas.dispatch('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 700, clientY: 300 });
+  btn.dispatch('click', { detail: 0 });
+  const heading = controls.state.heading;
+  run(60);
+  near(controls.state.speed, 4.5, 1e-9, 'the walk of the bench does not run');
+  near(controls.state.heading, heading, 1e-9, 'no look drag');
+  controls.drive = null;
+  controls.setMode('orbit');
+  assert.equal(controls.orbit.enabled, false);
+  const at = camera.position.clone();
+  run(30);
+  near(camera.position.distanceTo(at), 0, 1e-6);
+  controls.suspended = false;
+  assert.equal(controls.orbit.enabled, true);
   controls.dispose();
 });
 

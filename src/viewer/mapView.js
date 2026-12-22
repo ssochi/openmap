@@ -83,7 +83,7 @@ export async function showMap(ctx, name) {
   // Grass and small plants have noisy depth: keep outlines off them and AO faint (see post.setMask).
   ctx.post?.setMask([world.grass?.material, world.grass?.near?.material, ...(map.scatterer.smallMaterials?.() ?? [])]);
   // The map's own post wishes; anything given in the URL wins.
-  if (map.postOptions && ctx.post) {
+  if (map.postOptions && ctx.post?.enabled) { // post.set() would switch the pipeline back on after ?post=0
     const wishes = Object.fromEntries(Object.entries(map.postOptions).filter(([k]) => !params.has(k)));
     ctx.post.set(wishes);
   }
