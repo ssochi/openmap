@@ -46,6 +46,10 @@ const SIGNS = {
   home: `<path d="M3.500 11.500L12 4l8.500 7.500M6 10v9.500h12V10" fill="${PAPER}"/><path d="M10.200 19.400v-5h3.600v5" fill="${FIRE}"/>`,
   shield: `<path d="M12 3q4 2.400 8 2.400 0 10.800-8 15.600Q4 16.200 4 5.400 8 5.400 12 3z" fill="#9fcfc4"/>`,
   star: `<path d="M12 3.400l2.500 5.600 6 .6-4.500 4 1.300 6L12 16.500l-5.300 3.100 1.300-6-4.500-4 6-.6z" fill="${FIRE}"/>`,
+  // What the hero rides: a roadster with a basket, a motorcycle behind its sidecar, the slip both come out of.
+  bike: `<g stroke-width="1.700"><circle cx="5.600" cy="16.200" r="4.400" fill="${PAPER}"/><circle cx="18.400" cy="16.200" r="4.400" fill="${PAPER}"/><path d="M5.600 16.200L8.600 9.400l6.900-.5M8.600 9.400l2.800 6.800H5.600M11.400 16.200l4.100-7.300M18.400 16.200L14.900 5.400l-3-.4"/><path d="M16.600 4.800l6-.2-1.100 4.900-4 .1z" fill="#e8b56a"/><path d="M6.300 8.200q2.300-1.100 4.400 0" stroke="#a8622f" stroke-width="2.600"/></g>`,
+  moto: `<g stroke-width="1.700"><circle cx="19" cy="16.800" r="3.900" fill="${PAPER}"/><path d="M19 16.800L16.300 5.600l-3.300-.8"/><path d="M10.200 8.200q3.600-2 6.700.4l-.8 3-5.900.2z" fill="#e23c2c"/><path d="M4.400 9.700q2.600-1.300 5.200-.1" stroke="#a8622f" stroke-width="2.600"/><path d="M1.700 12.200q7.500-1.500 14.400 1 .2 5.700-6.300 6.100-6.900.3-8.100-7.100z" fill="#f3e6c4"/><circle cx="5.900" cy="17.700" r="3.700" fill="${PAPER}"/><circle cx="19" cy="7.400" r="1.900" fill="#ffe9a8"/></g>`,
+  ride: `<path d="M5.500 2.900l13.200.4-.4 18-3-1.300-3.200 1.600-3-1.600-3.200 1.300z" fill="${SLIP}"/><g stroke="#b8361f" stroke-width="1.700"><circle cx="9" cy="13.400" r="2.100"/><circle cx="15.200" cy="13.400" r="2.100"/><path d="M9 13.400l1.500-3.600h3.300l1.400 3.600M12.900 7.600l.9 2.200M10.400 6h3.200"/></g>`,
 };
 export const icon = (name) => svg('24 24', SIGNS[name] ?? SIGNS.star);
 
