@@ -2,7 +2,7 @@
 // simulated display, main thread and GPU. The controller has to settle, and at the best scale that lasts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DRS_DEFAULTS, DrsController, FramePacer, GpuTimer, MOBILE } from '../src/explore/perf.js';
+import { DESKTOP, DRS_DEFAULTS, DrsController, FramePacer, GpuTimer, MOBILE, scaleRange } from '../src/explore/perf.js';
 import { rng } from '../src/modeler/math.js';
 
 /** WebGL stand-in: fences and timer queries that finish at the times the simulated GPU gives them. */
@@ -23,19 +23,22 @@ function fakeGl(mode, clock) {
  * Runs `seconds` of the explorer's frame loop. load(scale, detail) -> { cpu, gpu } in ms, noise = relative
  * spread of both. Callbacks come at the refreshes the main thread is free for; at most two frames wait for the GPU.
  * fixed: a scale (and fixedDetail) to hold instead of controlling. Returns { drs, changes, late (share of frames
- * that came more than half a refresh after their slot), gpu (true p90, ms) }.
+ * that came more than half a refresh after their slot), gpu (true p90, ms), scale (mean) }.
+ * desktop: full pixel ratio of a computer (60 fps). throttle: the browser calls back only every n-th refresh.
  */
-function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, fixedDetail = 1, seed = 1, events = null }) {
+function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, fixedDetail = 1, seed = 1, events = null, desktop = 0, throttle = 0 }) {
   const period = 1000 / hz, clock = { now: 0 }, r = rng(`drs:${hz}:${mode}:${seed}`);
   const gl = fakeGl(mode, clock);
   const timer = new GpuTimer(gl, { now: () => clock.now });
-  const pacer = new FramePacer({ fps: MOBILE.fps });
-  const drs = new DrsController();
+  const fps = desktop ? DESKTOP.fps : MOBILE.fps;
+  const pacer = new FramePacer({ fps });
+  const drs = new DrsController(desktop ? { ...DESKTOP.drs, start: desktop * DESKTOP.start } : {});
+  if (desktop) drs.range(scaleRange('medium', desktop));
   if (fixed !== null) { drs.set(fixed, fixedDetail); drs.enabled = false; }
   const spread = () => 1 + noise * (r() + r() - 1);
   const changes = [], queue = [];
   const costs = [];
-  let gpuFree = 0, lastFrame = null, late = 0;
+  let gpuFree = 0, lastFrame = null, late = 0, scales = 0;
   for (let i = 1; i * period < seconds * 1000;) {
     const t = i * period;
     clock.now = t + 0.1 + 0.2 * r();
@@ -56,15 +59,20 @@ function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, fixe
       if (interval > 0) drs.pushFrame(t, cpu, interval > pacer.deadline);
       const change = drs.update(t);
       if (change) changes.push({ t, ...change });
-      if (interval > 1000 / MOBILE.fps + period / 2) late++; // the pacer's own deadline is looser while its refresh estimate is off
+      if (interval > Math.max(1000 / fps, period) + period / 2) late++; // the pacer's own deadline is looser while its refresh estimate is off
       costs.push(gpu);
+      scales += drs.scale;
+      if (desktop && mode === 'fence') {
+        for (const ms of [5, 9, 13]) { clock.now = busy + ms; timer.poll((ts, g, least) => drs.pushGpu(ts, g, least)); }
+      }
     }
     while (queue.length && queue[0] <= busy) queue.shift();
     if (queue.length > 2) busy = Math.max(busy, queue[queue.length - 3]);
     i = Math.max(i + 1, Math.ceil(busy / period));
+    if (throttle) i = Math.ceil(i / throttle) * throttle;
   }
   costs.sort((a, b) => a - b);
-  return { drs, changes, late: late / costs.length, gpu: costs[Math.floor(costs.length * 0.9)] };
+  return { drs, changes, late: late / costs.length, gpu: costs[Math.floor(costs.length * 0.9)], scale: scales / costs.length };
 }
 
 const LOADS = {
@@ -226,6 +234,38 @@ test('DRS closed loop: a teleport or a pause in the middle of a test step leaves
       const events = (t, c) => { if (!done && t >= at) { done = true; act(t, c); } };
       const { drs, changes } = simulate({ hz: 60, mode: 'fence', noise: 0.05, seconds: 60, load: () => ({ cpu: 36, gpu: 5 }), events });
       assert.ok(drs.scale === 1 && drs.detail === 1, `at ${at} ms: ends at ${drs.scale}/${drs.detail}: ${log(changes)}`);
+    }
+  }
+});
+
+test('DRS closed loop: hitches and loads that change by themselves do not make the resolution jump', () => {
+  const loads = {
+    // A 40 ms hitch of four frames every five seconds.
+    hitches: (s, d, t) => ({ cpu: 12 + 6 * d + (t % 5000 < 130 ? 40 : 0), gpu: 8 }),
+    // Every ten seconds a load that no knob changes.
+    'on and off': (s, d, t) => ({ cpu: Math.floor(t / 10000) % 2 ? 15 : 36, gpu: 5 }),
+  };
+  for (const [name, load] of Object.entries(loads)) {
+    for (const hz of [60, 120]) {
+      const { changes, scale } = simulate({ hz, mode: 'fence', noise: 0.1, seconds: 600, load });
+      const drops = changes.filter((c, i) => i && changes[i - 1].scale - c.scale > 0.25).length;
+      assert.ok(drops <= 8, `${name}, ${hz} Hz: ${drops} drops: ${log(changes)}`);
+      assert.ok(scale > 1.1, `${name}, ${hz} Hz: mean scale ${scale}`);
+    }
+  }
+});
+
+test('DRS closed loop, computers: 60 fps on a slow GPU, full resolution on a fast one, no loss when the browser holds 30 fps', () => {
+  for (const hz of [60, 120]) {
+    for (const mode of ['fence', 'timer']) {
+      const run = (load, more) => simulate({ hz, mode, noise: 0.1, seconds: 120, desktop: 1.5, load, ...more });
+      const label = `${hz} Hz, ${mode}`;
+      const slow = run((s) => ({ cpu: 4, gpu: 3 + 15 * s * s })); // 37 ms at full resolution
+      assert.ok(slow.drs.scale >= 0.75 && slow.drs.scale <= 0.9 && slow.late < 0.12, `${label}: ${slow.drs.scale}, ${(slow.late * 100).toFixed(1)} % late, ${log(slow.changes)}`);
+      const fast = run((s) => ({ cpu: 4, gpu: 2 + 3 * s * s }));
+      assert.ok(fast.drs.scale === 1.5 && fast.late < 0.01, `${label}: ${fast.drs.scale}, ${log(fast.changes)}`);
+      const held = run((s) => ({ cpu: 4, gpu: 2 + s * s }), { throttle: hz / 30 });
+      assert.ok(held.drs.scale === 1.5 && held.drs.detail === 1, `${label}, held at 30 fps: ${held.drs.scale}, ${log(held.changes)}`);
     }
   }
 });

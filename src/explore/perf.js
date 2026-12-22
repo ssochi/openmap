@@ -43,6 +43,22 @@ export const MOBILE = Object.freeze({
   hfovMax: 80, // landscape: horizontal FOV limit (deg)
 });
 
+/**
+ * Computers: 60 fps with dynamic resolution. The render scale runs between half (never below 0.75) and the full
+ * pixel ratio of the level; the controller gets the budgets of a 16.7 ms frame.
+ */
+export const DESKTOP = Object.freeze({
+  fps: 60,
+  start: 0.8, // share of the full pixel ratio a page begins with
+  drs: Object.freeze({ budget: 15, severe: 21, room: 13.5, idle: 7, real: true, bigStep: 0.3 }),
+});
+
+/** Controller options of a level at full pixel ratio `ratio` (x CSS pixels). 'ultra' always draws every pixel. */
+export function scaleRange(level, ratio) {
+  if (level === 'mobile') return { min: MOBILE.scaleMin, max: Math.min(MOBILE.scaleMax, Math.max(1, ratio)) };
+  return { min: level === 'ultra' ? ratio : Math.min(ratio, Math.max(0.75, ratio / 2)), max: ratio };
+}
+
 /** Lighter grass for 'low' (phones use MOBILE_GRASS of world/Grass.js; grass is built once, at load). g: the map's grass options merged with the defaults. */
 export function lightGrass(g) {
   return {
@@ -146,6 +162,9 @@ export class SampleRing {
 
 const SLOWEST_REFRESH = 1000 / 50; // ms
 
+/** Refreshes per rendered frame: rather a little faster than the target than clearly slower (60 fps at 90 Hz: 1). */
+const refreshesPerFrame = (fps, period) => Math.max(1, Math.floor(1000 / fps / period + 0.4));
+
 /**
  * Caps the frame rate by rendering on every Nth display refresh: 60 / 90 / 120 Hz -> N = 2 / 3 / 4 for
  * 30 fps. The refresh period is measured from the requestAnimationFrame timestamps themselves (the
@@ -159,7 +178,7 @@ export class FramePacer {
     this.fps = fps;
     this.enabled = enabled;
     this.period = 1000 / 60; // refresh period estimate (ms) until measured
-    this.every = Math.max(1, Math.round(1000 / fps / this.period));
+    this.every = refreshesPerFrame(fps, this.period);
     this._gaps = new Float64Array(90); // recent callback gaps (about 1.5 s at 60 Hz)
     this._n = 0;
     this._i = 0;
@@ -229,46 +248,50 @@ export class FramePacer {
     let min = Infinity;
     for (let k = 0; k < this._n; k++) if (this._gaps[k] < min) min = this._gaps[k];
     this.period = min;
-    this.every = Math.max(1, Math.round(1000 / this.fps / min));
+    this.every = refreshesPerFrame(this.fps, min);
   }
 }
 
 // ------------------------------------------------------------------ automatic desktop level
 
 /**
- * Automatic quality of the desktop levels. push() takes the interval of every rendered frame (ms) and the
- * GPU time when known; it returns the new level when it changes. Below ~27 fps over 3 s: one level down (a
- * display capped at 30 fps is left alone). Above 50 fps with GPU headroom: one level up, at most to 'high'
- * and never again after a step down.
+ * Automatic quality of the desktop levels, on top of the dynamic resolution. push() takes every rendered frame:
+ * its interval, the GPU time when known (ms), and whether the resolution controller is at its floor or its ceiling.
+ * Down when 3 s in a row stay below ~50 fps although the resolution and the detail are at their floor and the
+ * machine is really busy (a page held at 30 fps by the browser is left alone). Up, at most to 'high', when full
+ * resolution leaves more than half of the GPU time free; never again after a step down.
  */
 export class AutoLevel {
-  constructor(level = 'medium', { slow = 37, fast = 20, gpuRoom = 10, window = 3000, top = 'high' } = {}) {
-    Object.assign(this, { level, slow, fast, gpuRoom, window, top });
+  constructor(level = 'medium', { slow = 20, gpuRoom = 6, window = 3000, top = 'high' } = {}) {
+    Object.assign(this, { level, slow, gpuRoom, window, top });
     this.steppedDown = false;
     this._wait = 0;
     this._reset();
   }
-  _reset() { this._sum = 0; this._n = 0; this._worst = 0; }
+  _reset() { this._sum = 0; this._n = 0; this._worst = 0; this._floor = this._ceiling = true; }
   /** Ignore the next ms milliseconds (loading, a teleport, a level change). */
   hold(ms) {
     this._wait = Math.max(this._wait, ms);
     this._reset();
   }
-  push(interval, gpuMs = null) {
+  push(interval, { gpu = null, busy = true, floor = true, ceiling = true } = {}) {
     if (!(interval > 0)) return null;
     if (this._wait > 0) { this._wait -= interval; return null; }
     this._sum += interval;
     this._n++;
     this._worst = Math.max(this._worst, interval);
+    this._floor &&= floor;
+    this._ceiling &&= ceiling;
     if (this._sum < this.window || this._n < 3) return null;
     // One hitch (a shader compile, a garbage collection) is not a slow machine.
     const mean = this._n >= 10 ? (this._sum - this._worst) / (this._n - 1) : this._sum / this._n;
+    const atFloor = this._floor, atCeiling = this._ceiling;
     this._reset();
     const i = DESKTOP_LEVELS.indexOf(this.level);
-    if (mean > this.slow && i > 0) {
+    if (mean > this.slow && atFloor && busy && i > 0) {
       this.steppedDown = true;
       this.level = DESKTOP_LEVELS[i - 1];
-    } else if (mean < this.fast && !this.steppedDown && i < DESKTOP_LEVELS.indexOf(this.top) && !(gpuMs > this.gpuRoom)) {
+    } else if (mean < this.slow && atCeiling && !this.steppedDown && i < DESKTOP_LEVELS.indexOf(this.top) && gpu !== null && gpu <= this.gpuRoom) {
       this.level = DESKTOP_LEVELS[i + 1];
     } else return null;
     this.hold(2000);
@@ -295,6 +318,7 @@ export const DRS_DEFAULTS = Object.freeze({
   downWindow: 1000, // ms of samples a down decision looks at
   upWindow: 3000, // ms of good samples needed for a step up
   minGap: 2000, // ms between two changes (a failed step up is taken back after downWindow)
+  real: false, // late frames count only when the CPU or the GPU was busy (computers: browsers may hold a page at 30 fps)
   missLimit: 2, // missed frames in the down window that count as an overload (4 = severe)
   trial: 4000, // ms after a step up in which an overload means that the step failed
   retry: 60000, // ms before a value that failed is tried again, doubling up to retryMax
@@ -370,6 +394,21 @@ export class DrsController {
     if (Number.isFinite(ms)) this._gpu.push(t, ms, least);
   }
 
+  /** Another range of scales (another level or window): the scale keeps its place in it. */
+  range({ min, max }) {
+    if (min === this.o.min && max === this.max) return;
+    const full = this.scale >= this.max - 1e-6;
+    this.o.min = min;
+    this.max = max;
+    this.scale = full ? max : r2(Math.min(max, Math.max(min, this.scale)));
+    this._cpuFrom = null;
+    this.forget();
+  }
+
+  /** At the bottom: neither pixels nor detail are left to give. */
+  get atFloor() { return this.scale <= this.o.min + 1e-6 && this.detail <= this.o.detailMin + 1e-6; }
+  get atCeiling() { return this.scale >= this.max - 1e-6 && this.detail >= 1; }
+
   /** Set scale / detail from outside (debug); samples so far are dropped. */
   set(scale, detail = this.detail, t = -Infinity) {
     this.scale = scale;
@@ -396,6 +435,7 @@ export class DrsController {
     const field = s.gpuLeast < this.o.idle ? 'c' : 'b';
     s.misses = 0;
     for (const m of this._frames.sorted(from, field, this._tmp)) s.misses += m;
+    if (this.o.real && s.gpuLeast < this.o.idle && s.cpu < this.o.idle) s.misses = 0;
     return s;
   }
 

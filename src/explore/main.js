@@ -8,6 +8,7 @@
 // The page picks the map from location.hash (#bench-vista); switching maps sets the hash and reloads.
 //
 // Two render paths, fixed per page load:
+//   every level             frame pacing (30 / 60 fps) and dynamic resolution (perf.js)
 //   level 'mobile' (phones)  mobile shader tier with the colour grade folded into the materials, straight to
 //                            an antialiased canvas; 30 Hz pacing and dynamic resolution (perf.js)
 //   desktop levels           through the post pipeline ('low' too: MSAA + grade only, so every level shares
@@ -25,8 +26,8 @@ import { DEFAULT_MAP, DEFAULT_MAP_TOUCH, MAPS, mapById } from './catalog.js';
 import { PlayerControls } from './controls.js';
 import { groundOf, isDry, nearestDry } from './ground.js';
 import {
-  AutoLevel, BenchClock, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE,
-  benchSegments, bufferSize, cameraFov, isChoice, isFresh, lightGrass, needsReload, readSession, shadowFactor,
+  AutoLevel, BenchClock, DESKTOP, DrsController, FramePacer, FrameStats, GpuTimer, LEVELS, MOBILE,
+  benchSegments, bufferSize, cameraFov, isChoice, isFresh, lightGrass, needsReload, readSession, scaleRange, shadowFactor,
   startLevel, summarizeIntervals, summarizeRun, writeSession,
 } from './perf.js';
 import { pickGround } from './physics.js';
@@ -143,9 +144,12 @@ let modal = false; // an overlay owns the keyboard
 let perfOn = session.perf === true || query.has('perf');
 let bench = null;
 
-const pacer = new FramePacer({ fps: MOBILE.fps, enabled: mobile });
-const drs = new DrsController({ max: Math.min(MOBILE.scaleMax, Math.max(1, devicePixelRatio || 1)) });
-drs.enabled = mobile;
+/** Full pixel ratio of a desktop level. */
+function pixelRatioFor(level) { return Math.min(devicePixelRatio || 1, QUALITY[level]?.pixelRatio ?? 2); }
+
+const pacer = new FramePacer({ fps: mobile ? MOBILE.fps : DESKTOP.fps });
+const drs = new DrsController(mobile ? {} : { ...DESKTOP.drs, start: pixelRatioFor(quality) * DESKTOP.start });
+drs.range(scaleRange(quality, mobile ? devicePixelRatio || 1 : pixelRatioFor(quality)));
 const stats = new FrameStats();
 const auto = new AutoLevel();
 let gpu = null;
@@ -174,7 +178,7 @@ const hook = {
   debug: {
     /** Fixes the render scale (null: automatic again). */
     setScale(v) {
-      drs.enabled = mobile && v === null;
+      drs.enabled = v === null;
       if (v !== null) drs.set(v);
       applyScale();
     },
@@ -282,7 +286,7 @@ const handlers = {
 const ui = createUI({
   root: uiLayer,
   isTouch,
-  lite: isTouch || mobile,
+  lite: true, // no backdrop blur over the moving picture: the compositor would blur it again every frame
   maps: MAPS.map((m) => ({ id: m.id, title: m.title, subtitle: m.subtitle, note: m.note || (isTouch && m.heavy ? '较重' : null), thumb: THUMBS[m.id] || null })),
   initial: { mapId: entry.id, mode: 'walk', hour, timeFlow, weather, particles, quality: qualityChoice, wind, perf: perfOn },
   handlers,
@@ -412,8 +416,6 @@ function recover() {
   reloadPage({ resume: true, extra: { recoveries: recoveries + 1, ...(job && { bench: { ...job, tries: job.tries + 1 } }) } });
 }
 
-const pixelRatioFor = (level) => Math.min(devicePixelRatio || 1, QUALITY[level]?.pixelRatio ?? 2);
-
 // The canvas is resized at the start of a frame, right before it is drawn: resizing clears it, and a
 // cleared canvas would flash.
 let sizeKey = '';
@@ -422,8 +424,9 @@ function applySize() {
   sizeDirty = false;
   if (!renderer) return;
   const w = Math.max(1, app.clientWidth), h = Math.max(1, app.clientHeight);
-  if (mobile && camera.aspect !== w / h) newView(1000); // rotated: new buffers are no slow frame
-  const ratio = mobile ? drs.scale : pixelRatioFor(quality);
+  if (camera.aspect !== w / h) newView(1000); // rotated: new buffers are no slow frame
+  if (!mobile && drs.enabled) drs.range(scaleRange(quality, pixelRatioFor(quality)));
+  const ratio = drs.scale;
   const key = `${w}x${h}@${ratio}`;
   if (key === sizeKey) return;
   sizeKey = key;
@@ -482,18 +485,20 @@ function applyQuality(level) {
     post.set({ ...NO_OVERRIDES, ...map?.postOptions, ...(level === 'low' ? LOW_POST : null) });
   }
   resize();
-  applyDetail(mobile ? drs.detail : level === 'low' ? 0.75 : 1);
+  applyDetail(detailNow());
   auto.hold(1500);
+  drs.hold(performance.now(), 1000);
   ui.setQuality(qualityChoice, quality);
 }
 
 /** After the resolution controller changed its mind. */
 let detailApplied = 1;
+const detailNow = () => (quality === 'low' ? Math.min(0.75, drs.detail) : drs.detail);
 function applyScale() {
   resize();
   if (drs.detail === detailApplied) return;
   detailApplied = drs.detail;
-  applyDetail(detailApplied);
+  applyDetail(detailNow());
 }
 
 // ------------------------------------------------------------------ time, weather, particles
@@ -769,6 +774,13 @@ function onGpuSample(t, ms, least) {
   bench?.gpu(ms);
 }
 
+/** Computers without timer queries: look for finished fences a few times within the frame. */
+function pollFence(times) {
+  if (contextLost) return;
+  gpu.poll(onGpuSample);
+  if (times > 1) setTimeout(pollFence, 4, times - 1);
+}
+
 function tick(t) {
   requestAnimationFrame(tick);
   if (contextLost) return;
@@ -792,10 +804,10 @@ function tick(t) {
   bench?.step(t);
   controls.update(dt);
   world.update(camera, dt);
-  const timed = mobile || perfOn || bench || qualityChoice === 'auto';
-  if (timed) gpu.begin(t);
+  gpu.begin(t);
   draw(dt);
-  if (timed) gpu.end(t);
+  gpu.end(t);
+  if (!mobile && gpu.mode === 'fence') setTimeout(pollFence, 5, 3); // finer than one look per refresh
   draws = renderer.info.render.calls;
   triangles = renderer.info.render.triangles;
   if (slowMs) while (performance.now() - t0 < slowMs) { /* debug.slowFrames */ }
@@ -804,13 +816,12 @@ function tick(t) {
   if (interval > 0) {
     stats.pushFrame(t, interval, cpu);
     bench?.frame(interval, cpu);
-    if (mobile) {
-      const missed = interval > pacer.deadline;
-      if (fakeCost === null) drs.pushFrame(t, cpu, missed);
-      else drs.pushFrame(t, fakeCost, false);
-    } else if (qualityChoice === 'auto' && !bench) stepAuto(interval);
+    const missed = interval > pacer.deadline;
+    if (fakeCost === null) drs.pushFrame(t, cpu, missed);
+    else drs.pushFrame(t, fakeCost, false);
+    if (!mobile && qualityChoice === 'auto' && !bench) stepAuto(interval);
   }
-  if (mobile && drs.update(t)) applyScale();
+  if (drs.update(t)) applyScale();
 
   if (t - statAt >= 500) {
     statAt = t;
@@ -820,7 +831,10 @@ function tick(t) {
 
 function stepAuto(interval) {
   const before = quality;
-  const next = auto.push(interval, stats.summary(lastFrame).gpuP90);
+  const s = stats.summary(lastFrame), idle = DESKTOP.drs.idle;
+  const next = auto.push(interval, {
+    gpu: s.gpuP90, busy: !(s.gpuP90 < idle && s.cpuP90 < idle), floor: drs.atFloor, ceiling: drs.atCeiling,
+  });
   if (!next) return;
   applyQuality(next);
   if (auto.steppedDown) ui.toast(`画面较卡，已自动从「${QUALITY_LABELS[before]}」降到「${QUALITY_LABELS[next]}」画质`, 4000);
@@ -854,8 +868,8 @@ function perfNow() {
   return {
     ...stats.summary(lastFrame ?? 0),
     level: quality,
-    scale: mobile ? drs.scale : pixelRatioFor(quality),
-    detail: mobile ? drs.detail : 1,
+    scale: drs.scale,
+    detail: detailNow(),
     buffer: canvas ? [canvas.width, canvas.height] : null,
     draws,
     triangles,
@@ -953,7 +967,7 @@ function resumeBench(job) {
     frame(interval, cpu) {
       busy = cpu;
       if (index < 0 || lastFrame < settledAt) return;
-      frames.push({ interval, cpu, scale: mobile ? drs.scale : pixelRatioFor(quality), detail: mobile ? drs.detail : 1, draws, triangles });
+      frames.push({ interval, cpu, scale: drs.scale, detail: detailNow(), draws, triangles });
     },
     step(t) {
       if (clock.step(t, busy)) settledAt = t + 500; // the screen was off: go on where the run stopped

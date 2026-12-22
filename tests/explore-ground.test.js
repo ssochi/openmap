@@ -137,22 +137,26 @@ test('catalog: walk viewpoints stand on dry, free ground; the camera clears grou
   }
 });
 
-test('AutoLevel: one step down below 27 fps, up only with headroom and never after a step down', () => {
-  const run = (a, ms, seconds, gpu = null) => {
+test('AutoLevel: down only at the floor of the resolution, up only with headroom at full resolution, never after a step down', () => {
+  const run = (a, ms, seconds, state) => {
     const out = [];
-    for (let t = 0; t < seconds * 1000; t += ms) { const l = a.push(ms, gpu); if (l) out.push(l); }
+    for (let t = 0; t < seconds * 1000; t += ms) { const l = a.push(ms, state); if (l) out.push(l); }
     return out;
   };
+  const floor = { gpu: 30, floor: true, ceiling: false }, full = { gpu: 5, floor: false, ceiling: true };
   const a = new AutoLevel('medium');
-  assert.deepEqual(run(a, 1000 / 30, 20), [], 'a 30 Hz display is not slow');
-  assert.deepEqual(run(a, 60, 4), ['low']);
-  assert.deepEqual(run(a, 60, 20), [], 'nothing below low');
-  assert.deepEqual(run(a, 1000 / 60, 30), [], 'no way back up');
+  assert.deepEqual(run(a, 37, 20, { gpu: 30, floor: false, ceiling: false }), [], 'the resolution can still go down');
+  assert.deepEqual(run(a, 1000 / 30, 20, { ...floor, gpu: 3, busy: false }), [], 'held at 30 fps by the browser');
+  assert.deepEqual(run(a, 37, 4, floor), ['low'], '27 fps is not good enough');
+  assert.deepEqual(run(a, 37, 20, floor), [], 'nothing below low');
+  assert.deepEqual(run(a, 1000 / 60, 30, full), [], 'no way back up');
   const b = new AutoLevel('medium');
-  assert.deepEqual(run(b, 1000 / 60, 20, 14), [], 'the GPU is nearly full');
-  assert.deepEqual(run(b, 1000 / 60, 20, 5), ['high'], 'at most high');
+  assert.deepEqual(run(b, 1000 / 60, 20, { ...full, gpu: 9 }), [], 'the GPU has no room for the effects');
+  assert.deepEqual(run(b, 1000 / 60, 20, { ...full, gpu: null }), [], 'GPU time unknown');
+  assert.deepEqual(run(b, 1000 / 60, 20, { ...full, ceiling: false }), [], 'not at full resolution');
+  assert.deepEqual(run(b, 1000 / 60, 20, full), ['high'], 'at most high');
   const c = new AutoLevel('high');
-  for (let i = 0; i < 170; i++) assert.equal(c.push(i === 90 ? 900 : 1000 / 60), null, 'one hitch is no reason');
+  for (let i = 0; i < 170; i++) assert.equal(c.push(i === 90 ? 900 : 1000 / 60, floor), null, 'one hitch is no reason');
 });
 
 test('modeKeys: every mode explains its own controls', () => {
