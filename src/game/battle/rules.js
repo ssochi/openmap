@@ -231,7 +231,6 @@ export function act(state, choice) {
         else if (kind === 'shell' && !n.used) { n.used = true; say('的杯子“当”地响了一声'); }
         else if (kind === 'grit' && n.blows <= RULES.habit.gritMax) say(['更犟了', '更更犟了', '犟得冒烟了', '犟到顶了'][n.blows - 1]);
         else if (kind === 'shy' && !b.status && amount >= b.maxHp * RULES.habit.heavy) { afflict(target, '稳', 2); say('羞得捂紧了脸'); }
-        else if (kind === 'sprout' && !n.used && b.hp < b.maxHp / 2) { n.used = true; afflict(target, '旺', 3); say('一看青苗歪了，急了！'); }
       }
       if (YAO[y.id].habit.kind === 'tug' && move.kind === 'hit' && t.qi > 0) { t.qi--; s.qi = Math.min(RULES.qiCap, s.qi + 1); push('habit', side, { kind: 'tug', text: `${y.name}拽走了一点炁` }); qiNow(); }
     }
@@ -330,6 +329,10 @@ export function act(state, choice) {
     }
     s.short = st.qi ?? 0;
     if (--y.status.turns <= 0) { y.status = null; push('statusEnd', side); }
+  }
+  for (const side of ['me', 'foe']) { // after the round, so that its blow never hurts more than announced
+    const s = state[side], y = active(s), n = notes(s, y);
+    if (YAO[y.id].habit.kind === 'sprout' && !n.used && y.hp > 0 && y.hp < y.maxHp / 2) { n.used = true; afflict(side, '旺', 3); push('habit', side, { kind: 'sprout', text: `${y.name}一看青苗歪了，急了！` }); }
   }
   const lost = !standing(me.team), won = !standing(foe.team);
   if (won) return finish('win');

@@ -52,6 +52,7 @@ export class BattleUI {
   constructor(ctx) {
     this.ctx = ctx;
     this.isOpen = false;
+    this.known = new Set(); // slips explained since the page was opened
     this.speedNow = ctx.setting('speed') === 2 ? 2 : 1;
     this.tracer = new Trace(ctx);
     /** Optional: (side) => { x, y, z } above the head of the one in front; numbers then rise there. */
@@ -182,7 +183,8 @@ export class BattleUI {
         picked = picked === t.id ? null : t.id;
         ctx.sfx('paw');
         told?.();
-        told = picked && ctx.toast(talisman(picked).text, { seconds: 2 });
+        told = null;
+        if (picked && !this.known.has(picked)) { this.known.add(picked); told = ctx.toast(talisman(picked).text, { seconds: 2 }); }
         refresh();
       } }, h('span', { html: slip(t.id) }), h('span', {}, talisman(t.id).name.replace(/符$/, ''), ' ', h('span.cost', { text: `${talisman(t.id).qi}炁` })), h('span.kbd', { text: 'ZXC'[i] })));
       const moves = now.moves.map((m, i) => h('button.b', { type: 'button', onclick: () => { const x = now.moves[i]; if (x.ok) finish({ type: 'move', id: x.id }); else deny(x.why); },
@@ -306,7 +308,8 @@ export class BattleUI {
     const at = this.locate?.(side), cam = this.ctx.game.camera;
     if (at && cam && project(cam, at.x, at.y, at.z, w, hgt)) { x = clamp(P.x, 50, w - 50); y = clamp(P.y, 90, hgt * 0.7); }
     this.count = ((this.count ?? 0) + 1) % 3;
-    x += (this.count - 1) * 44;
+    const half = Math.max(50, note.length * w * (w < 700 ? 0.027 : 0.009)); // the note stays on the screen
+    x = clamp(x + (this.count - 1) * 44, half, w - half);
     e.className = `num ${cls}`;
     e.replaceChildren(...[text, note && h('small', { text: note })].filter(Boolean));
     const at0 = (dy, s) => `translate(${x.toFixed(0)}px,${(y + dy).toFixed(0)}px) translate(-50%,-50%) scale(${s})`;
