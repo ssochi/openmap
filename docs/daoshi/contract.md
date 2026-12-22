@@ -1,0 +1,98 @@
+# 《道士下山》接口约定
+
+设计见 [design.md](design.md)，地点与坐标见 `src/game/data/places.js`（只有一份，任何模块都从那里取）。
+代码在 `src/game/`，地图脚本 `maps/yunjiao.js`，开发页 `game.html`。`node tools/game-shot.mjs --help` 式用法见该文件头部注释。
+
+规矩：逐帧推进只用 `update(dt)` 和 `game.wait()`，不用 `setTimeout`、`Date.now()`；随机只用 `rng(seed)`；没有 fetch、没有外部文件、没有第三方库；页面跑在严格 CSP 的沙箱 iframe 里（`localStorage` 会抛错）。屏幕文字一律简体中文，遵守 design.md 第 3 节的用词。数据与规则写成不碰 three.js 和 DOM 的纯模块，用 `tests/game-*.test.js` 测。
+
+## game 对象（main.js）
+
+`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, rig, companion, wild, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
+每帧顺序：input → player → wild → companion → stage → story → rig（写相机）→ ui → audio。
+mode：`field` 时玩家能走、野怪会来；`talk | battle | menu | cut` 时玩家停住、野怪不接触。谁改了 mode 谁负责改回。
+
+## 角色 Actors（actors.js，已完成，只有整合者能改）
+
+`game.actors.add(kind, { x, y, z, yaw, scale }) -> Actor`，`remove(actor)`，`prepare(kind)`。
+Actor：`x y z yaw heading speed scale visible fade flash mood look{yaw,pitch} seed`，`play(anim, { duration, then, speed, restart }) -> Promise`，`faceTo(x, z)`。y 由持有者每帧设为 `game.ground.heightAt(x, z)`。模型朝 +Z；yaw 0 朝 +Z（南），正方向转向 +X（东）。
+定义：`defineActor({ id, size, height, radius, far, stride, lean, capacity, model(level 0..2) -> { mesh, rig }, pose(out, a) })`；pose 每帧先得到全 0 的 16 个通道，读 `a.anim, a.animTime, a.speed, a.phase, a.time, a.seed, a.look, a.mood, a.duration`，写通道与 `BODY.lift/pitch/roll/squash`。骨架与建模件：`src/assets/animals-kit.js`。最多 20 根骨头。顶点色，合并成一个网格；材质统一。
+三角面：主角 L0 ≤ 3500，其余人 ≤ 2600，妖怪 ≤ 2200；L1 约 40%，L2 约 12%。
+
+- 人的 anim：`idle`（speed>0 时自动走、跑）`talk wave point phone think draw`（右手持笔画符）`stamp`（落印）`call`（扬手叫妖怪上）`cheer sad sit stretch`（压腿）`write`（伏案写字）`bow`。mood：`calm happy angry sad closed`。
+- 妖怪的 anim：`idle`（speed>0 时按自己的方式移动）`alert`（发现）`paw`（刨地预警）`attack`（近身一击，前冲由 stage 移动）`cast`（原地放招）`guard hurt down`（累了坐下）`happy sleep eat shy bite`（咬走半张符）。mood：`calm happy angry hurt closed`。
+- kind 列表：`hero-mang hero-dong` 与 design.md 第 4、5 节的 id，另有 `folk1`…`folk6`。
+
+## 数据与规则（纯模块）
+
+`data/yao.js`：`YAO = { id: { id, name, element: 'mu|huo|tu|jin|shui', hp, atk, def, agi, catch, moves: [[level, moveId], …], temper: 'shy|curious|fierce', evolve: { level, flag, to } | null, book: [三句图鉴], source: 典籍出处 } }`；`data/moves.js`：`MOVES = { id: { id, name, element, kind: 'hit|small|big|change', qi, power, status, text } }`；`data/talismans.js`：`TALISMANS = { hu, lei, ding, chun, yin }`（护身、雷、定身、回春、引气）`{ id, name, qi, limit, text }`；`data/elements.js`：`ELEMENTS`（名、颜色、形状字）、`effect(招, 目标) -> 1.5|1|0.7`、`feeds(a, b)`。
+
+`battle/rules.js`：
+```js
+startBattle({ kind: 'wild'|'duel', me: { team: Yao[], talismans: id[], paper }, foe: { name, team: Yao[], talismans: id[], ai }, opening: 'normal'|'ambush'|'chased', seed, sure }) -> state
+// state: { kind, turn, over: null|'win'|'lost'|'caught'|'fled', me: side, foe: side, needReplace: bool, intent }
+// side:  { team, active, qi, link: element|null, talismans: [{ id, left, ready }], paper }     state.intent: { element, weight: 'light|heavy|change', talisman }
+legal(state) -> { moves: [{ id, qi, ok, why, damage: [min, max], effect: 1.5|1|0.7, link: bool }], talismans: [{ id, ok, why }], switches: [index], catch: { ok, why, chance }, flee: { ok, why, cost } }
+act(state, choice) -> Event[]    // 改写 state
+// choice: { talisman?: id, element?: 引气的五行, action: { type: 'move', id } | { type: 'switch', index } | { type: 'catch', grade: 'ok'|'good'|'perfect' } | { type: 'flee' } | { type: 'replace', index } }
+```
+Yao（可存档的普通对象）：`{ uid, id, name, level, xp, hp, maxHp, moves: id[], status: { kind, turns }|null }`，由 `createYao(id, level, { rng, uid })`、`heal(yao)` 产生。
+Event：`{ type, side: 'me'|'foe', … }`，type：`turn, talisman{id}, move{id, kind, element}, damage{amount, effect, link, hp, maxHp}, heal{amount, hp}, status{kind}, statusEnd, tick{amount, hp}, stunned, guard, link{element}, qi{me, foe}, switch{index}, faint, next{index}, catchTry{chance, grade, ok}, caught{yao}, flee{ok}, over{outcome}, text{text}`。伤害类事件的 side 是**挨打的一方**。
+
+`team.js`：`gainXp(team, foes, { fought: index[], kind, flags }) -> [{ uid, gained, from, to, learned: moveId[] }]`，`need(level)`，`canEvolve(yao, flags)`，`evolve(yao)`，`restore(team)`，`addToTeam(state, yao) -> 'team'|'home'`（随行上限 6）。
+
+## 战斗演出 `battle/stage.js`
+
+`await game.stage.fight(spec) -> { outcome: 'win'|'lost'|'caught'|'fled', caught, report }`
+spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win, lose } }, actor?: 野怪的 Actor, opening, place?: { x, z, axis: [x, z], radius }, canFlee, canCatch, sure, choose: 0|3（切磋选三只）, tutorial?: 'fight'|'pact', music }`。
+它负责：选平地（不改地形）、双方滑入站位、镜头（`game.rig.shot`，被地形、房屋、树挡住就换备选机位）、让围着的野怪退开、逐事件演出（动作、数字、粒子、文字并行，单回合 ≤ 2.5 秒，2× 速）、收妖演出、发经验、学招、写回 `game.state.party`、把活着的野怪放走或移除、把镜头还回去。不处理剧情。
+
+## 野外 `field/`
+
+- `ground.js` `createGround(map)`：在 `groundOf` 上加 `COLLIDERS` 方盒与 `DECKS` 桥面：`heightAt, waterAt, inBounds, props.resolve, normalAt, sight(ax, ay, az, bx, by, bz) -> 0..1`（镜头扫掠：第一个遮挡物处的比例）。
+- `player.js`：`x y z yaw actor control`，`teleport(x, z, yaw)`，`walkTo(x, z, { run }) -> Promise`，`face(x, z)`，`setHero('mang'|'dong')`。走 4.5、跑 7 m/s；能跳；不能游泳，深水边停住；自动沿 `stepWalk`（explore/physics.js，可传参数表）。
+- `camera.js` `CameraRig`：第三人称跟随，拖动环视，被挡则拉近；`shot({ from: [x,y,z], at: [x,y,z], fov, seconds }) -> Promise`，`track(fn)`（每帧返回 `{ from, at }`），`release(seconds)`，`shake(k)`。
+- `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed')`；键盘 WASD/方向键/Shift/空格/E/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
+- `companion.js`：领头的妖怪跟在脚边；`refresh()` 在队伍变化后调用；`visible`。
+- `wild.js` `Wild`：按 `REGIONS` 布置野怪，保底数量，近处才模拟；性情见 research/mechanics.md 6.10【核对】后的参数。`enabled`，`list`（`{ species, level, actor, state, region, home }`），`spawn({ species, level, x, z, still })`，`remove(w, { seconds })`（之后在别处补）`release(w)`（战后放走，10 秒不理人），`calm(regionId)`（该区更温和）。碰到时调用 `wild.onContact(w, opening)`（由 story 设置）。头顶标记用 `ui.anchor`。
+
+## 剧情 `story/`
+
+`Story`：`prepare()`（放人、放队伍）、`begin()`（标题 → 新游戏或继续）、`update(dt)`、`step`、`objective()`；步骤 id 见 design.md 第 8 节。用 `game.state`（存档对象）：
+`{ v: 1, hero, step, flags: {}, party: Yao[], home: Yao[], bag: { paper }, talismans: id[], loadout: id[], seen: {}, caught: {}, seals: [], pos: [x, z, yaw], hour, rest: 歇脚亭 id, time }`。
+`save.js` `createStore()`：`load() save(state) clear() exportCode(state) importCode(text) setting(key) set(key, value)`；localStorage 不可用时用 `window.name` 留住刷新，再提供导出码。
+开发钩子：`game.story.jump(stepId)` 直接到某一步（带合理队伍），`?step=hall` 同效。
+
+## 界面 `ui/`
+
+`createUI({ root, isTouch, game })`：
+`loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
+`battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，`battle.speed`（1 或 2）。
+手机竖屏优先，按钮 ≥ 44 px，单手可打完一场；电脑可全键盘。
+
+## 声音 `audio/`
+
+`createAudio()`：`start()`（第一次手势）、`setVolume({ music, sfx })`、`music(名|null, { fade })`：`title mountain town battle duel master night`；`sfx(名, { x, y, z, gain, pitch })`：`step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash`；`hum(0..1, { x, y, z })`（山里的嗡嗡声）；`melody(n)`（收音机旋律的前 n 句）；`update(dt, camera)`。全部 WebAudio 合成，旋律原创，五声音阶打底。
+
+## 镇子 `town/` 与地图
+
+- `src/assets/town*.js`：`defineAsset` 注册的 `town.*` 模型（`settle: true`，由聚落层合批）。`src/game/town/buildings.js` 导出 `HOUSES[id]`（`town.house` 的参数，键同 `BUILDINGS`）。
+- 其余模型名：`town.temple town.hallRoof town.hallFront town.silo town.stand town.fence town.gate town.arena town.pavilion town.bridge town.pole town.lamp town.busStop town.scooter town.marker town.bench town.bin town.planter town.parcels town.hoop town.rail town.wall town.step town.repeller town.tub town.tealeaf`（茶垄）`town.van town.drying`（晾衣）`town.stall town.mailbox`。
+- 地图上的层：`createRoads(ctx)`（柏油、标线、水泥路、石板，读 `ROAD TEA_ROAD OLD_LANE SQUARE COURT`）、`createWires(ctx, poles)`、`createSigns(ctx)`（招牌：一张画布图集、一次绘制）；用 `map.layer(...)` 挂上。
+- `maps/yunjiao.js`：地形、水、植被、摆放、环境。没有动物、没有野怪。
+
+## 归属
+
+| 归属 | 文件 |
+|---|---|
+| 规则与声音 | `battle/rules.js battle/ai.js team.js data/{yao,moves,talismans,elements}.js audio/` `tests/game-rules.test.js tests/game-audio.test.js` |
+| 妖怪模型 | `models/yao.js models/yao/` `tests/game-yao.test.js` |
+| 人物模型 | `models/people.js models/people/` `tests/game-people.test.js` |
+| 镇子模型 | `src/assets/town*.js src/game/town/`，在 `src/assets/index.js` 加一行导入，`docs/assets.md` |
+| 地图 | `maps/yunjiao.js src/game/data/places.js` `tests/game-map.test.js` |
+| 界面 | `ui/` `tests/game-ui.test.js` |
+| 野外 | `field/` `tests/game-field.test.js` |
+| 战斗演出 | `battle/stage.js battle/fx.js battle/place.js` `tests/game-stage.test.js` |
+| 剧情 | `story/` `data/{story,lines}.js` `tests/game-story.test.js` |
+| 整合者 | `main.js engine.js actors.js`、本文件、`tools/game-*.mjs` |
+
+别人的文件只读。接口不够用时，先按约定做，把想改的写进交付说明。

@@ -166,16 +166,17 @@ class CreatureMesh {
  * tint are filled at index n and add() is called, then commit().
  *   size       metres, decides the level distances;   far  draw distance
  *   casters    layers of the shadow cascades it casts into
+ *   build      (level) => { mesh, rig } for creatures that are no registered animal (src/game/actors.js)
  */
 export class CreatureSpecies {
-  constructor(name, { size, far, capacity, mobile = false, casters = [], levels = [0, 1, 2] }) {
+  constructor(name, { size, far, capacity, mobile = false, casters = [], levels = [0, 1, 2], build = null }) {
     this.name = name;
     this.size = size;
     this.far = far;
     this.mobile = mobile;
     this.capacity = capacity;
     this.detail = 1;
-    const small = name === 'small', model = (l) => (small ? smallLifeModel(l) : animalModel(`animal.${name}`, l));
+    const small = name === 'small', model = build ?? ((l) => (small ? smallLifeModel(l) : animalModel(`animal.${name}`, l)));
     const models = levels.map(model), rig = rigUniforms(models[0].rig), geometries = models.map((m) => creatureGeometry(m.mesh));
     this.material = litMaterial(rig, far);
     this.levels = geometries.map((g) => new CreatureMesh(g, this.material, capacity));
