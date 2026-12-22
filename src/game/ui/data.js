@@ -7,16 +7,15 @@ import { REGIONS } from '../data/places.js';
 
 /** The five elements in the order in which one feeds the next: 木 火 土 金 水. `bg` carries a white shape, `ink` is text on paper. */
 export const ELEMENT = {
-  mu: { name: '木', bg: '#3f8a4f', soft: '#dcebcb', ink: '#2b6a3a' },
-  huo: { name: '火', bg: '#dd5230', soft: '#fbdcc6', ink: '#ab3513' },
-  tu: { name: '土', bg: '#ad752b', soft: '#f1ddb8', ink: '#7f5215' },
-  jin: { name: '金', bg: '#788394', soft: '#e2e5e6', ink: '#4d5766' },
-  shui: { name: '水', bg: '#2f82b8', soft: '#d3e6ee', ink: '#1d6190' },
-  none: { name: '', bg: '#6b5f55', soft: '#efe3cb', ink: '#5d5148' },
+  mu: { name: '木', bg: '#2d7b45', soft: '#dcebcb', ink: '#2b6a3a' },
+  huo: { name: '火', bg: '#c93f23', soft: '#fbdcc6', ink: '#ab3513' },
+  tu: { name: '土', bg: '#96641c', soft: '#f1ddb8', ink: '#7f5215' },
+  jin: { name: '金', bg: '#5f6d82', soft: '#e2e5e6', ink: '#4d5766' },
+  shui: { name: '水', bg: '#23709f', soft: '#d3e6ee', ink: '#1d6190' },
+  none: { name: '', bg: '#5c5a5e', soft: '#efe3cb', ink: '#5d5148' },
 };
 export const ORDER = ['mu', 'huo', 'tu', 'jin', 'shui'];
 export const element = (id) => ELEMENT[id] ?? ELEMENT.none;
-/** The element that `id` feeds. */
 
 const NAMELESS = { name: '？？？', element: null, moves: [], book: [], habit: { name: '', text: '' }, source: '' };
 export const species = (id) => YAO[id] ?? NAMELESS;

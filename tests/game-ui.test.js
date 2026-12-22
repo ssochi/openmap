@@ -61,10 +61,12 @@ const { createUI } = await import('../src/game/ui/ui.js');
 const { Clock, nextFocus } = await import('../src/game/ui/dom.js');
 const { allSpecies, allTalismans, pages, range, reason, xpSteps } = await import('../src/game/ui/data.js');
 const { P, project } = await import('../src/game/ui/hud.js');
-const { face, hero, icon, logo, mark, slip } = await import('../src/game/ui/icons.js');
-const { pickable, reorder, toggleSlot } = await import('../src/game/ui/menu.js');
+const { badge, brush, face, hero, icon, logo, mark, seal, slip } = await import('../src/game/ui/icons.js');
+const { pickable, reorder, toggleSlot, trade } = await import('../src/game/ui/menu.js');
 const { RING, SLIP, Tracer, VARIANT_COUNT, grade, ringAt, strokePath } = await import('../src/game/ui/stroke.js');
-const { TIPS, hills, roadPage, wayAt } = await import('../src/game/ui/road.js');
+const { STEP_COUNT, TIPS, roadPage, stairsLeft, stepsDone, wayAt } = await import('../src/game/ui/road.js');
+const { eased } = await import('../src/game/ui/frame.js');
+const { piece, rich, whose } = await import('../src/game/ui/words.js');
 const { compile, unit } = await import('../src/game/ui/style.js');
 const { act, createYao, legal, startBattle } = await import('../src/game/battle/rules.js');
 const { need } = await import('../src/game/team.js');
@@ -152,6 +154,20 @@ test('talisman slots, order of the party, who may be picked', () => {
   assert.deepEqual(pickable([{ hp: 0 }, { hp: 0 }]), [0, 1]);
 });
 
+test('changing places: inside the party, with the temple, into an empty place', () => {
+  const party = ['a', 'b', 'c'], home = ['x', 'y'];
+  assert.equal(trade(party, home, 0, 2), 2);
+  assert.deepEqual(party, ['c', 'b', 'a']);
+  assert.equal(trade(party, home, 1, 4), 4, 'b goes home, y comes along');
+  assert.deepEqual([party, home], [['c', 'y', 'a'], ['x', 'b']]);
+  assert.equal(trade(party, home, 3, 'empty'), 3);
+  assert.deepEqual([party, home], [['c', 'y', 'a', 'x'], ['b']]);
+  assert.equal(trade(party, home, 0, 'empty'), -1, 'only somebody from the temple');
+  assert.equal(trade(party, home, 4, 'empty', 4), -1, 'full');
+  assert.deepEqual([trade(party, home, 1, 1), trade(party, home, 0, 9), trade(party, home, 9, 0)], [-1, -1, -1]);
+  assert.deepEqual([party, home], [['c', 'y', 'a', 'x'], ['b']]);
+});
+
 test('project(): centre of the picture, behind the camera', () => {
   assert.ok(project(camera(), 0, 0, 0, 200, 100));
   assert.deepEqual([P.x, P.y, P.depth], [100, 50, 5]);
@@ -169,7 +185,8 @@ test('there is a picture for every creature, talisman and hero, without anything
   for (const id of allSpecies()) assert.notEqual(face(id), none, id);
   const slips = allTalismans().map(slip);
   assert.equal(new Set(slips).size, slips.length);
-  for (const s of [...allSpecies().map(face), ...slips, hero('mang'), hero('dong'), logo({ rim: true }), icon('flag'), mark('!'), mark('zzz')]) {
+  for (const id of ['mang', 'dong']) assert.notEqual(hero(id), hero('nobody'), id);
+  for (const s of [...slips, logo({ rim: true }), logo({ tone: 'ivory', rim: true }), seal(), seal('hall'), brush(), badge('mu'), icon('flag'), mark('!'), mark('zzz')]) {
     assert.match(s, /^<svg /);
     assert.doesNotMatch(s, /undefined|NaN|href|url\(/);
   }
@@ -177,7 +194,7 @@ test('there is a picture for every creature, talisman and hero, without anything
 
 test('what is written follows the rules of the design', () => {
   const dir = new URL('../src/game/ui/', import.meta.url);
-  for (const f of readdirSync(dir)) {
+  for (const f of readdirSync(dir).filter((n) => /\.\w+$/.test(n))) {
     const s = readFileSync(new URL(f, dir), 'utf8');
     assert.doesNotMatch(s, /人妖|妖人|宝可|精灵球|训练家|徽章|塞尔达/, f);
     assert.doesNotMatch(s, /Math\.random|\beval\(|\bfetch\(|https?:\/\/|[\u{1F300}-\u{1FAFF}]/u, f);
@@ -260,13 +277,15 @@ test('the way down: the walkers go from the temple to the town, and the page bef
   let last = -1;
   for (let k = 0; k <= 1.001; k += 0.01) {
     const p = wayAt(k);
-    assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1, `${k}`);
-    assert.ok(p.y >= last - 1e-9, 'never uphill, but for the turns'.concat(` ${k}`));
+    assert.ok(p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1 && p.s > 0.3 && p.s <= 1.01, `${k}`);
+    assert.ok(p.y >= last - 1e-9, `never uphill ${k}`);
     last = p.y;
   }
   assert.deepEqual([wayAt(-1), wayAt(2).left], [wayAt(0), false]);
-  assert.ok(wayAt(0.3).left && !wayAt(0.1).left);
-  assert.doesNotMatch(roadPage('等一等') + hills('dong'), /undefined|NaN|href|url\(/);
+  assert.ok(wayAt(0.6).left && !wayAt(0.1).left);
+  assert.deepEqual([stepsDone(0), stepsDone(1), stairsLeft(1)], [0, STEP_COUNT, 0]);
+  assert.equal(roadPage('等一等').match(/class="st"/g).length, STEP_COUNT);
+  assert.doesNotMatch(roadPage('等一等'), /undefined|NaN|href|url\(/);
   assert.ok(TIPS.length >= 10 && TIPS.every((t) => t.length <= 32 && /[。！]$/.test(t)));
 });
 
@@ -304,6 +323,47 @@ test('title: progress is read in from a code, or arrives from an earlier visit',
   s.game.restarted = false;
   s.game.store.onArrive();
   assert.ok(s.game.restarted && !old.done);
+});
+
+test('title: what waits behind the first line, two heroes to choose from, and the way back', async () => {
+  const s = setup();
+  s.game.store.load = () => ({ hero: 'dong', party: [createYao('zaobeng', 9)], seals: ['mancang'], time: 2820 });
+  const answer = s.watch(s.ui.title({ hasSave: true }));
+  assert.match(s.text(), /灶蹦 9 级，1 枚印，走了 47 分钟/);
+  s.label('从头开始').click();
+  assert.match(s.text(), /原来的进度会被盖掉/);
+  assert.deepEqual(s.all('.hero').map((b) => b.getAttribute('aria-pressed')), ['true', 'false']);
+  s.label('阿冬').click();
+  assert.deepEqual(s.all('.hero').map((b) => b.getAttribute('aria-pressed')), ['false', 'true']);
+  await s.press('Escape');
+  assert.ok(s.label('继续') && !s.all('.hero').length && !answer.done);
+  s.label('读入进度').click();
+  s.label('用这段进度').click();
+  assert.match(s.text(), /还没有贴进来/);
+  s.label('回去').click();
+  assert.ok(s.label('继续'));
+  s.game.store.load = () => { throw new Error('broken'); }; // the line is there all the same
+  s.watch(s.ui.title({ hasSave: true }));
+  await s.run(0.6);
+  assert.ok(s.label('继续') && s.all('.title').length === 1);
+});
+
+test('the end of a chapter: a card after the other over the picture, places keep their banner', async () => {
+  const s = setup();
+  s.game.mode = 'cut';
+  s.ui.banner('半山观', '镇子上头');
+  assert.equal(s.one('.card'), null);
+  s.ui.banner('第一章 完', '云脚镇，今晚睡得很安静');
+  await s.run(1);
+  assert.equal(s.one('.done').textContent, '完');
+  s.ui.banner('道士下山', '掌勺：灶蹦　配乐：一台没坏的收音机');
+  await s.run(1);
+  assert.equal(s.all('.card').length, 1);
+  assert.equal(s.one('.done'), null);
+  assert.deepEqual(s.all('.card').flatMap((c) => c.querySelectorAll('.pt')).length, 1);
+  assert.match(s.text(), /掌勺灶蹦配乐一台没坏的收音机/);
+  await s.run(4.5);
+  assert.equal(s.one('.card'), null);
 });
 
 test('an earlier visit that turns up late is offered, never forced', async () => {
@@ -346,6 +406,72 @@ test('speech: letters appear, a tap completes, the next one goes on; calls and c
   await s.run(1);
   assert.equal(s.one('.say'), null);
   assert.ok(!(await s.press('KeyE')).swallowed, 'the game gets its keys back');
+});
+
+test('words that matter: names in mint, places and things in gold, each the first time; nothing is lost', () => {
+  const text = '收音机没坏，是竹林里的叮当雀。收音机给我。', parts = rich(text);
+  assert.equal(parts.map((p) => p.text).join(''), text);
+  assert.deepEqual(parts.filter((p) => p.tone).map((p) => [p.text, p.tone]), [['收音机', 'gold'], ['竹林', 'gold'], ['叮当雀', 'mint']]);
+  assert.deepEqual(piece(parts, 1, 5), [{ text: '音机', tone: 'gold' }, { text: '没坏', tone: '' }]);
+  assert.equal([0, 1, 2, 3, 4, 5].map((i) => piece(parts, i * 4, i * 4 + 4).map((p) => p.text).join('')).join(''), text);
+  assert.equal(whose('师父'), 'chu');
+  assert.equal(whose('路过的人'), null);
+});
+
+test('the frame of gold: on the first answer at once, it follows the keys and is gone with the question', async () => {
+  const s = setup(), w = s.watch(s.ui.choose({ prompt: '去吗？', options: [{ label: '去' }, { label: '不去' }] }));
+  await s.run(0.3);
+  const frame = s.one('.k-frame'), here = () => s.all('.b').filter((b) => b.classList.contains('here')).map((b) => b.textContent);
+  assert.equal(frame.dataset.on, '1');
+  assert.equal(here().length, 1);
+  assert.match(here()[0], /^去/);
+  s.label('不去').fire('pointerdown', { pointerType: 'touch' });
+  await s.run(0.05);
+  assert.match(here()[0], /不去/);
+  await s.press('Enter');
+  await s.run(0.2);
+  assert.equal(w.value, 1);
+  assert.equal(frame.dataset.on, '');
+  assert.ok(eased(0) < 1e-6 && eased(1) === 1 && Math.max(...[0.6, 0.7, 0.8].map(eased)) > 1.02);
+});
+
+test('while walking almost nothing is on the screen; standing still or a tap brings it back', async () => {
+  const s = setup(), low = (c) => s.one(c).classList.contains('low');
+  s.game.player = { speed: 4, x: 0, z: 0 };
+  for (const y of s.game.state.party) y.hp = y.maxHp;
+  s.ui.hud({ visible: true, objective: '沿石阶下山', paper: 5, party: s.game.state.party });
+  await s.run(1);
+  assert.ok(!low('.goal') && !low('.dots') && !low('.purse'), 'what is new is shown');
+  await s.run(8);
+  assert.ok(low('.goal') && low('.dots') && low('.purse'), 'then it goes');
+  s.one('.goal').click();
+  await s.run(0.2);
+  assert.ok(!low('.goal') && !low('.dots'));
+  await s.run(7);
+  assert.ok(low('.goal'));
+  s.game.player.speed = 0;
+  await s.run(3);
+  assert.ok(!low('.goal') && !low('.purse'), 'standing still');
+  s.game.player.speed = 4;
+  await s.run(2);
+  assert.ok(low('.goal'));
+  s.game.state.party[1].hp = 3;
+  s.ui.hud({ party: s.game.state.party });
+  await s.run(9);
+  assert.ok(!low('.dots') && s.all('.hurt').length === 1, 'who is not well stays in sight');
+});
+
+test('a question without words of its own keeps the line before it on the screen', async () => {
+  const s = setup();
+  s.watch(s.ui.say({ name: '丁小鹤', text: '来一场？' }));
+  await s.run(1);
+  await s.press('KeyE');
+  const w = s.watch(s.ui.choose({ options: [{ label: '来吧' }, { label: '等等' }] }));
+  await s.run(0.6);
+  assert.ok(!w.done && /来一场/.test(s.one('.say').textContent) && s.one('.opts'));
+  await s.press('Digit1');
+  await s.run(0.5);
+  assert.ok(w.done && !s.one('.say'));
 });
 
 test('questions without a possible answer do not hang', async () => {
@@ -453,9 +579,9 @@ test('picking three: order of the taps, the button fills up', async () => {
   s.game.state.party[1].hp = 0;
   const w = s.watch(s.ui.pick({ party: s.game.state.party, count: 3, foe: { name: '田穗', team: [createYao('wulian', 8)] } }));
   await s.press('Digit4'); await s.press('Digit2');
-  s.one('.pick').querySelector('.main').click();
+  s.one('.mn-go').click();
   assert.ok(!w.done);
-  s.one('.pick').querySelector('.main').click();
+  s.one('.mn-go').click();
   await s.run(0.1);
   assert.deepEqual(w.value, [3, 0, 2]);
 });
@@ -464,34 +590,62 @@ test('menu: takes the mode along, changes party and loadout, keeps settings', as
   const s = setup(), w = s.watch(s.ui.menu.open()), { state } = s.game, { party } = state;
   assert.equal(s.game.mode, 'menu');
   assert.equal(s.ui.menu.open('party') instanceof Promise, true);
-  s.all('.mate')[2].click();
+  s.all('.mn-cell')[2].click();
+  assert.match(s.one('.mn-who').textContent, /借壳蟹/);
   s.label('领头').click();
   assert.deepEqual(state.party.map((y) => y.id), ['jieke', 'zaobeng', 'weishan']);
   assert.equal(state.party, party, 'the same array');
   assert.ok(s.events.some(([type]) => type === 'party'));
+  await s.press('Escape');
+  await s.press('KeyX');
+  s.all('.mn-cell')[1].click();
+  assert.deepEqual(state.party.map((y) => y.id), ['zaobeng', 'jieke', 'weishan']);
+  s.all('.mn-cell')[1].click();
+  await s.press('KeyF');
+  assert.deepEqual([state.party.length, state.home[0].id], [2, 'jieke']);
+  assert.equal(state.party, party);
+  s.all('.mn-bed')[0].focus();
+  await s.press('KeyF');
+  assert.deepEqual([state.party.at(-1).id, state.home.length], ['jieke', 0]);
   s.ui.menu.open('book');
+  assert.match(s.text(), /见过2/);
+  s.all('.mn-cell')[0].click();
   assert.match(s.text(), /典|《/);
-  s.all('.tile').at(-1).click();
-  assert.match(s.text(), /还没见过/);
+  await s.press('KeyD');
+  assert.match(s.text(), /第 2 页/);
+  await s.press('Escape');
+  s.all('.mn-cell').at(-1).focus();
+  assert.match(s.one('.mn-who').textContent, /？？？/);
   s.ui.menu.open('talismans');
-  s.label('定身符').click();
+  s.all('.mn-card')[2].click();
   assert.deepEqual(state.loadout, ['hu', 'lei', 'ding']);
-  s.label('还没学会').click();
+  assert.match(s.one('.mn-take').textContent, /放下/);
+  s.all('.mn-card')[4].click();
   assert.equal(state.loadout.length, 3);
+  assert.equal(s.one('.mn-take').getAttribute('aria-disabled'), 'true');
   s.ui.menu.open('settings');
   s.label('描符手势').click();
   assert.equal(s.saved.gesture, false);
-  s.label('特大').click();
+  const row = s.label('字号');
+  row.querySelectorAll('[data-way]')[3].click();
   assert.equal(s.saved.text, 1.28);
-  s.label('带走进度').click();
-  assert.equal(s.root.querySelectorAll('.pane')[0].querySelectorAll('.row').length, 1);
+  row.focus();
+  await s.press('ArrowLeft');
+  assert.equal(s.saved.text, 1.14);
+  s.label('音乐').focus();
+  await s.press('ArrowRight');
+  assert.equal(s.saved.music, 0.85);
+  s.label('少些动静').click();
+  assert.ok(s.saved.calm && s.root.classList.contains('calm'));
+  s.label('带走').click();
+  assert.equal(s.one('.mn-code').querySelectorAll('.b').length, 2);
   s.label('算了').click();
-  s.label('从头开始').click();
+  s.label('重来').click();
   assert.ok(!s.saved.cleared, 'asks first');
   s.label('忘掉').click();
   assert.ok(s.saved.cleared && s.game.restarted);
   await s.press('Escape');
-  assert.ok(w.done && s.game.mode === 'field' && !s.one('.menu'));
+  assert.ok(w.done && s.game.mode === 'field' && !s.one('.mn'));
 });
 
 test('menu with nobody and nothing', async () => {
@@ -510,7 +664,7 @@ test('battle: a whole fight by keys, events shown, numbers of the rules on the b
     const can = legal(state), w = s.watch(s.ui.battle.choose(state, can));
     if (turn === 0) {
       const d = can.moves[1].damage;
-      assert.ok(s.all('.moves')[0].children[1].textContent.includes(range(d)));
+      assert.ok(s.all('.b-mv')[1].textContent.includes(range(d)));
       await s.press('KeyZ');
     }
     await s.press(state.needReplace ? `Digit${can.switches[0] + 1}` : can.moves[1].ok ? 'Digit2' : 'Digit1');
@@ -527,7 +681,7 @@ test('battle: a whole fight by keys, events shown, numbers of the rules on the b
   assert.ok(r.done);
   s.ui.battle.close();
   await s.run(3);
-  assert.equal(s.one('.bt'), null);
+  assert.equal(s.one('.b-root'), null);
 });
 
 test('battle: buttons that cannot be used say why; leaving asks once more; a talisman changes what is possible', async () => {
@@ -569,7 +723,7 @@ test('battle: the screen says what the other one is up to, how much it hurts, an
   state.foe.team.push(createYao('dingdang', 8));
   s.ui.battle.sync(state);
   s.ui.battle.show({ type: 'switch', side: 'foe', index: 1 });
-  assert.ok(s.one('.habit').hidden, 'the habit of the one who left');
+  assert.ok(s.one('.b-habit').hidden, 'the habit of the one who left');
 });
 
 test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {
@@ -606,7 +760,7 @@ test('drawing: left alone, by key, by hand, and without the gesture', async () =
     const hit = (1 - RING.from) / (RING.to - RING.from) * RING.seconds;
     if (how === 'key') { await s.press('Space'); await s.run(1.1 + hit - 0.1); await s.press('Space'); await s.run(1); assert.ok(w.done && w.value.grade !== 'ok', w.value?.grade); }
     if (how === 'hand') {
-      const el = s.one('.trace'), p = strokePath(0);
+      const el = s.one('.t-root'), p = strokePath(0);
       el.fire('pointerdown', { clientX: p[0], clientY: p[1] });
       for (let i = 0; i < p.length; i += 6) el.fire('pointermove', { clientX: p[i], clientY: p[i + 1] });
       el.fire('pointermove', { clientX: p.at(-2), clientY: p.at(-1) }); el.fire('pointerup');
@@ -615,7 +769,7 @@ test('drawing: left alone, by key, by hand, and without the gesture', async () =
       await s.run(0.8);
       assert.deepEqual(w.value, { grade: 'perfect' });
     }
-    assert.equal(s.one('.trace'), null);
+    assert.equal(s.one('.t-root'), null);
   }
 });
 
@@ -627,6 +781,9 @@ test('result: a new companion, a seal, a flight', async () => {
   assert.match(s.text(), /立约成了/);
   await s.press('Space');
   assert.ok(!w.done && /行山证/.test(s.text()));
+  await s.press('Space');
+  assert.ok(!w.done, 'the seal comes down first');
+  await s.run(1);
   await s.press('Space');
   assert.ok(w.done);
 });

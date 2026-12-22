@@ -221,6 +221,7 @@ export class CreatureSpecies {
     this.detail = 1;
     const small = name === 'small', model = build ?? ((l) => (small ? smallLifeModel(l) : animalModel(`animal.${name}`, l)));
     const models = levels.map(model), rig = rigUniforms(models[0].rig), geometries = models.map((m) => creatureGeometry(m.mesh));
+    this.rig = rig; // its uniforms, for whoever draws one of them alone (src/game/ui/figure.js)
     this.material = litMaterial(rig, far, geometries.some((g) => g.userData.surfaces));
     this.levels = geometries.map((g) => new CreatureMesh(g, this.material, capacity));
     this.reach = mobile ? [7 * size, 24 * size + 6] : [15 * size + 5, 45 * size + 12];

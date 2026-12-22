@@ -1,10 +1,13 @@
 // Keyboard, mouse and touch for walking about (docs/daoshi/contract.md, "field/").
 //
 // Keys: WASD / arrows walk, Shift runs, Space jumps, E / F / Enter act, R rides, T changes the vehicle, Esc / Tab / M
-// menu, Q speed. Mouse: drag to look, or
-// click once to hold the pointer (Esc lets go; where the page may not hold it, dragging stays). Touch: a stick appears
-// under the left thumb (pushed to the rim: run), the right half looks, act and jump sit bottom right.
+// menu, Q speed. Mouse: drag to look, or click once to hold the pointer (Esc lets go; where the page may not hold it,
+// dragging stays). Touch: a stick appears under the left thumb (pushed to the rim: run), the right half looks, jump sits
+// bottom right, the vehicle above it, and the ivory disc of the action beside them only while there is something to do.
+// Colours and sizes come from the design system (ui/style.js).
 import { STICK, stickInput } from '../../explore/physics.js';
+import { icon } from '../ui/icons.js';
+import { compile } from '../ui/style.js';
 
 const LOOK_MOUSE = 0.0028, LOOK_TOUCH = 0.0062; // rad per CSS px
 const MAX_MOVE = 140; // px per event: some browsers jump when the pointer is caught
@@ -14,48 +17,41 @@ const KEYS = { KeyE: 'act', KeyF: 'act', Enter: 'act', Space: 'jump', Escape: 'm
 const MOVES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const NAMES = ['act', 'jump', 'menu', 'speed', 'ride', 'swap'];
 const FIELD = new Set(['act', 'jump', 'ride', 'swap']);
+const SIGN = { 说话: 'talk', 看看: 'eye', 歇脚: 'rest' }; // on the disc of the action; anything else gets the hand
+const TOLD = 6; // s the keys of a new vehicle are shown
 
-const CSS = `
-.gi{position:absolute;inset:0;pointer-events:none;font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;transition:opacity .2s}
-.gi[data-off="1"]{opacity:0;visibility:hidden}
-.gi-stick,.gi-rest{position:absolute;width:124px;height:124px;margin:-62px 0 0 -62px;border-radius:50%;box-sizing:border-box}
-.gi-stick{left:0;top:0;border:2px solid rgba(255,250,236,.75);background:rgba(31,79,74,.26);opacity:0;transition:opacity .12s}
-.gi-rest{left:calc(92px + env(safe-area-inset-left,0px));bottom:calc(30px + env(safe-area-inset-bottom,0px));margin:0 0 0 -62px;border:2px dashed rgba(255,250,236,.5);background:rgba(31,79,74,.12);transition:opacity .2s}
-.gi-rest::after{content:"";position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(255,250,236,.38)}
-.gi[data-stick="1"] .gi-stick{opacity:1}
-.gi[data-stick="1"] .gi-rest{opacity:0}
-.gi-knob{position:absolute;left:50%;top:50%;width:56px;height:56px;margin:-28px 0 0 -28px;border-radius:50%;background:#fffaec;box-shadow:0 2px 8px rgba(31,45,40,.3)}
-.gi-stick[data-run="1"]{border-color:#f0803c}
-.gi-stick[data-run="1"] .gi-knob{background:#f0803c}
-.gi-btn{position:absolute;box-sizing:border-box;margin:0;padding:0 6px;border-radius:50%;pointer-events:auto;touch-action:none;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;
-  font-family:inherit;font-weight:700;line-height:1.15;display:flex;align-items:center;justify-content:center;transition:transform .08s,opacity .18s;box-shadow:0 3px 0 rgba(31,45,40,.28),0 6px 16px rgba(31,45,40,.18)}
-.gi-btn:active,.gi-btn[data-down="1"]{transform:translateY(2px) scale(.95)}
-.gi-act{right:calc(18px + env(safe-area-inset-right,0px));bottom:calc(96px + env(safe-area-inset-bottom,0px));width:84px;height:84px;font-size:19px;color:#fffaec;background:#1f4f4a;border:3px solid #f6d77a}
-.gi-act[data-off="1"]{opacity:0;transform:scale(.7);pointer-events:none}
-.gi-jump{right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));width:60px;height:60px;color:#1f4f4a;background:rgba(255,250,236,.86);border:2px solid rgba(31,79,74,.5)}
-.gi-jump svg{width:28px;height:28px}
-.gi-ride{right:calc(94px + env(safe-area-inset-right,0px));bottom:calc(26px + env(safe-area-inset-bottom,0px));width:58px;height:58px;padding:0;color:#7a3a1c;background:rgba(246,215,122,.94);border:2px solid rgba(122,58,28,.55)}
-.gi-ride svg{width:38px;height:38px}
-.gi-ride[data-on="1"]{color:#fffaec;background:#c4552d;border-color:#f6d77a}
-.gi-swap{right:calc(120px + env(safe-area-inset-right,0px));bottom:calc(92px + env(safe-area-inset-bottom,0px));width:42px;height:42px;padding:0;color:#1f4f4a;background:rgba(255,250,236,.9);border:2px solid rgba(31,79,74,.45)}
-.gi-swap::after{content:"";position:absolute;inset:-5px;border-radius:50%}
-.gi-swap svg{width:27px;height:27px}
-.gi-ride[data-off="1"],.gi-swap[data-off="1"]{display:none}
-.gi-ride[data-new="1"]{animation:gi-new 1s ease-in-out infinite alternate}
-@keyframes gi-new{to{transform:scale(1.14);box-shadow:0 0 0 7px rgba(246,215,122,.4),0 3px 0 rgba(31,45,40,.28)}}
-.gi-key{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 18px 7px 8px;border-radius:22px;background:rgba(255,250,236,.94);color:#2a2523;font-size:18px;font-weight:600;
-  box-shadow:0 3px 0 rgba(31,45,40,.2),0 8px 22px rgba(31,45,40,.2);transition:opacity .15s,transform .15s;white-space:nowrap}
-.gi-key[data-off="1"]{opacity:0;transform:translate(-50%,8px)}
-.gi-key b{display:grid;place-items:center;min-width:30px;height:30px;border-radius:9px;background:#1f4f4a;color:#fffaec;font-size:16px}
-@media (max-height:460px){.gi-act{bottom:calc(74px + env(safe-area-inset-bottom,0px));width:76px;height:76px;font-size:18px}.gi-jump{bottom:calc(12px + env(safe-area-inset-bottom,0px));right:calc(92px + env(safe-area-inset-right,0px))}.gi-ride{right:calc(104px + env(safe-area-inset-right,0px));bottom:calc(82px + env(safe-area-inset-bottom,0px))}.gi-swap{right:calc(166px + env(safe-area-inset-right,0px));bottom:calc(114px + env(safe-area-inset-bottom,0px))}.gi-rest{bottom:18px}}
-@media (prefers-reduced-motion:reduce){.gi,.gi *{transition:none!important;animation:none!important}}`;
-
-const WHEEL = (d) => `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
-/** Both seen from the side, going to the right: the bicycle with its basket, the motorcycle with its tub. */
-const WHEELS = {
-  bike: WHEEL('<circle cx="7.500" cy="21.500" r="5"/><circle cx="24.500" cy="21.500" r="5"/><path d="M7.500 21.500L11.500 13.500H21L15 21.500H7.500M11.500 13.500L15 21.500M24.500 21.500L20.500 9.500H17.500M9.500 11H13.500"/><path d="M22.500 9H29L28 13.500H23.800Z" fill="currentColor"/>'),
-  moto: WHEEL('<circle cx="6.800" cy="22" r="4.600"/><circle cx="25.700" cy="22" r="4.600"/><path d="M5 14H14.500Q17 10.500 20.500 13L21.500 17.500 17 20.500H11.500Q11 16.500 5 14Z" fill="currentColor"/><path d="M25.700 22L20.800 8.500H17.500M24 11.500H27.500"/>'),
-};
+const CSS = compile(`
+.gi { position: absolute; inset: 0; pointer-events: none; color: var(--ivory); font: 500 16t/1.3 var(--ui-text); font-synthesis: none; transition: opacity .18s; }
+.gi[data-off="1"] { opacity: 0; visibility: hidden; }
+.gi svg { display: block; }
+/* the stick: a thin ring, gold while one runs */
+.gi-stick, .gi-rest { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; border-radius: 50%; box-sizing: border-box; }
+.gi-stick { left: 0; top: 0; border: 1.5px solid rgba(251,244,226,.75); background: radial-gradient(closest-side, rgba(27,28,32,.12) 60%, rgba(27,28,32,.34)); box-shadow: 0 0 0 1px rgba(27,28,32,.3), inset 0 0 0 1px rgba(27,28,32,.3); opacity: 0; transition: opacity .12s; }
+.gi-rest { left: calc(88px + var(--sl)); bottom: calc(26px + var(--sb)); margin: 0 0 0 -62px; border: 1.5px solid rgba(251,244,226,.42); background: radial-gradient(closest-side, transparent 74%, rgba(27,28,32,.14)); transform: scale(.86); transition: opacity .2s; }
+.gi-rest::after { content: ""; position: absolute; left: 50%; top: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: rgba(251,244,226,.3); box-shadow: 0 0 0 1px rgba(27,28,32,.16); }
+.gi[data-stick="1"] .gi-stick { opacity: 1; } .gi[data-stick="1"] .gi-rest { opacity: 0; }
+.gi-knob { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(251,244,226,.92); box-shadow: 0 0 0 1px rgba(27,28,32,.35), 0 2px 8px rgba(20,21,26,.35); }
+.gi-stick[data-run="1"] { border-color: var(--gold); box-shadow: 0 0 0 1px rgba(27,28,32,.3), 0 0 12px rgba(255,211,107,.5); } .gi-stick[data-run="1"] .gi-knob { background: var(--gold); }
+/* round things under the right thumb */
+.gi-btn { position: absolute; box-sizing: border-box; margin: 0; padding: 0; border: 0; display: grid; place-items: center; border-radius: 50%; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; font: inherit; color: var(--ivory);
+  background: rgba(27,28,32,.52); box-shadow: inset 0 0 0 1.5px rgba(251,244,226,.6), 0 0 0 1px rgba(27,28,32,.25); transition: transform .12s var(--pop), opacity .16s; }
+.gi-btn:active, .gi-btn[data-down="1"] { transform: scale(.91); }
+.gi-jump { right: calc(18u + var(--sr)); bottom: calc(26u + var(--sb)); width: 62u; height: 62u; } .gi-jump svg { width: 31u; height: 31u; }
+.gi-act { right: calc(94u + var(--sr)); bottom: calc(52u + var(--sb)); width: 80u; height: 80u; align-content: center; gap: 1u; font: 700 17t/1.2 var(--ui-title); color: var(--coal); background: var(--ivory); box-shadow: 0 0 0 1px rgba(27,28,32,.4), 0 0 0 4u rgba(27,28,32,.22), 0 2u 14u rgba(20,21,26,.35); }
+.gi-act svg { width: 27u; height: 27u; } .gi-act[data-off="1"] { opacity: 0; transform: scale(.6); pointer-events: none; }
+.gi-act[data-bell="1"] { width: 56u; height: 56u; right: calc(98u + var(--sr)); bottom: calc(38u + var(--sb)); color: var(--ivory); background: rgba(27,28,32,.52); box-shadow: inset 0 0 0 1.5px rgba(251,244,226,.6), 0 0 0 1px rgba(27,28,32,.25); } .gi-act[data-bell="1"] span { display: none; }
+.gi-ride { right: calc(20u + var(--sr)); bottom: calc(102u + var(--sb)); width: 58u; height: 58u; } .gi-ride svg { width: 37u; height: 37u; stroke-width: 1.5; } .gi-ride[data-on="1"] { color: var(--gold); box-shadow: inset 0 0 0 2px var(--gold), 0 0 0 1px rgba(27,28,32,.3); }
+/* the other vehicle: a badge at its corner, the target larger than what one sees */
+.gi-swap { right: calc(61u + var(--sr)); bottom: calc(136u + var(--sb)); width: 46u; height: 46u; background: none; box-shadow: none; } .gi-swap::before { content: ""; position: absolute; inset: 6u; border-radius: 50%; background: rgba(27,28,32,.82); box-shadow: inset 0 0 0 1px rgba(251,244,226,.6); } .gi-swap svg { position: relative; width: 23u; height: 23u; }
+.gi-ride[data-off="1"], .gi-swap[data-off="1"] { display: none; }
+.gi-ride[data-new="1"]::after { content: ""; position: absolute; inset: -3u; border-radius: 50%; border: 2.5px solid var(--gold); animation: gi-new 1.1s ease-out infinite; } @keyframes gi-new { from { opacity: 1; } to { opacity: 0; transform: scale(1.5); } }
+/* computers: the key and what it does, low in the middle; the keys of the vehicle in the corner */
+.gi-key { position: absolute; left: 50%; bottom: 8.5%; transform: translateX(-50%); display: flex; align-items: center; gap: 10u; min-height: 42u; padding: 6u 20u 6u 9u; border-radius: 21u; background: rgba(27,28,32,.76); box-shadow: inset 0 0 0 1px var(--line); font: 700 19t/1.3 var(--ui-title); transition: opacity .13s, transform .16s var(--pop); white-space: nowrap; }
+.gi-key[data-off="1"] { opacity: 0; transform: translate(-50%, 8px) scale(.94); }
+.gi-key .k-key { min-width: 28u; height: 28u; font-size: 17u; line-height: 27u; border-radius: 7u; }
+.gi-tips { position: absolute; right: 24u; bottom: 20u; display: flex; gap: 18u; padding: 7u 14u 8u; border-radius: 4u; background: rgba(27,28,32,.62); font-size: 15t; transition: opacity .2s; } .gi-tips[data-off="1"] { opacity: 0; } .gi-tips span { display: flex; align-items: center; gap: 7u; } .gi-tips .none { display: none; }
+@media (max-height: 460px) { .gi-jump { bottom: calc(16u + var(--sb)); } .gi-act { bottom: calc(40u + var(--sb)); } .gi-act[data-bell="1"] { bottom: calc(24u + var(--sb)); } .gi-ride { bottom: calc(90u + var(--sb)); } .gi-swap { bottom: calc(124u + var(--sb)); } .gi-rest { bottom: 16px; } }
+@media (prefers-reduced-motion: reduce) { .gi, .gi * { transition: none !important; animation: none !important; } }`);
 
 const isField = (t) => !!t && (t.isContentEditable || t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
 
@@ -78,6 +74,9 @@ export class Input {
     this.stick = { id: null, x: 0, y: 0, out: { forward: 0, right: 0, deflection: 0, run: false } };
     this.drag = { id: null, x: 0, y: 0, far: 0, k: LOOK_MOUSE };
     this.quiet = 0;
+    this.riding = false;
+    this.told = 0; // s the keys of the vehicle still show
+    this.rideKind = null;
     this.canLock = !game.isTouch;
     this.relock = false;
     this.held = false; // the pointer was held once: this page may
@@ -92,9 +91,35 @@ export class Input {
     if (text === this.prompt) return;
     this.prompt = text;
     if (text) this.label.textContent = text;
-    this.chip.dataset.off = text ? '' : '1';
-    this.chip.setAttribute?.('aria-label', text ?? '');
+    this.showAct();
   }
+  /** The disc of the action: with something to do it is large and ivory; on wheels it is a small bell. */
+  showAct() {
+    const { prompt, chip, game } = this, bell = game.isTouch && !prompt && this.riding;
+    chip.dataset.off = prompt || bell ? '' : '1';
+    chip.setAttribute?.('aria-label', prompt ?? (bell ? '打铃' : ''));
+    if (!game.isTouch) return;
+    chip.dataset.bell = bell ? '1' : '';
+    if (prompt || bell) this.sign.innerHTML = icon(bell ? 'bell' : SIGN[prompt] ?? 'hand');
+  }
+
+  /** The vehicle: which one the button brings, what the badge beside it would change to, whether one rides. */
+  setRide(kind, other, on) {
+    const key = `${kind}|${other}|${on}`, { rideBtn: a, swapBtn: b } = this;
+    if (key === this.rideKey) return;
+    if (kind && !this.rideKind) this.told = TOLD;
+    this.rideKey = key; this.rideKind = kind; this.riding = !!on;
+    this.showAct();
+    if (this.tips) { this.tips.dataset.off = ''; this.tipRide.textContent = on ? '收车' : '骑车'; this.tipSwap.parentNode.className = other ? '' : 'none'; this.tipBell.parentNode.className = on ? '' : 'none'; }
+    if (!a) return;
+    a.dataset.off = kind ? '' : '1'; b.dataset.off = other ? '' : '1';
+    a.dataset.on = on ? '1' : '';
+    if (on) a.dataset.new = '';
+    if (kind) { a.innerHTML = icon(kind); a.setAttribute('aria-label', on ? '收车' : kind === 'bike' ? '骑自行车' : '骑摩托车'); }
+    if (other) { b.innerHTML = icon(other); b.setAttribute('aria-label', other === 'bike' ? '换自行车' : '换摩托车'); }
+  }
+  /** It has just been won: the button asks to be pressed. */
+  newRide() { this.told = TOLD; if (this.rideBtn) this.rideBtn.dataset.new = '1'; }
 
   /** True during the frame after a key or button went down. */
   pressed(name) { return this.enabled && this.now[name] === true; }
@@ -109,34 +134,26 @@ export class Input {
       this.rest = el('div', 'gi-rest', this.box);
       this.pad = el('div', 'gi-stick', this.box);
       this.knob = el('div', 'gi-knob', this.pad);
-      this.chip = this.label = this.button('gi-btn gi-act', 'act');
+      this.chip = this.button('gi-btn gi-act', 'act');
+      this.sign = el('i', '', this.chip);
+      this.label = el('span', '', this.chip);
       const jump = this.button('gi-btn gi-jump', 'jump');
       jump.setAttribute('aria-label', '跳');
+      jump.innerHTML = icon('jump');
       this.rideBtn = this.button('gi-btn gi-ride', 'ride');
       this.swapBtn = this.button('gi-btn gi-swap', 'swap');
       this.rideBtn.dataset.off = this.swapBtn.dataset.off = '1';
-      jump.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l7-7 7 7M12 6v13"/></svg>';
     } else {
       this.chip = el('div', 'gi-key', this.box);
-      el('b', '', this.chip).textContent = 'E';
+      el('b', 'k-key', this.chip).textContent = 'E';
       this.label = el('span', '', this.chip);
+      const tip = (key, text) => { const t = el('span', '', this.tips); el('b', 'k-key', t).textContent = key; const words = el('span', '', t); words.textContent = text; return words; };
+      this.tips = el('div', 'gi-tips', this.box);
+      this.tipRide = tip('R', '骑车'); this.tipSwap = tip('T', '换车'); this.tipBell = tip('E', '打铃');
+      this.tips.dataset.off = '1';
     }
     this.chip.dataset.off = '1';
   }
-
-  /** The button of the vehicle: which one it brings, what the badge beside it would change to, whether one rides. */
-  setRide(kind, other, on) {
-    const key = `${kind}|${other}|${on}`, { rideBtn: a, swapBtn: b } = this;
-    if (!a || key === this.rideKey) return;
-    this.rideKey = key;
-    a.dataset.off = kind ? '' : '1'; b.dataset.off = other ? '' : '1';
-    a.dataset.on = on ? '1' : '';
-    if (on) a.dataset.new = '';
-    if (kind) { a.innerHTML = WHEELS[kind]; a.setAttribute('aria-label', on ? '收车' : kind === 'bike' ? '骑自行车' : '骑摩托车'); }
-    if (other) { b.innerHTML = WHEELS[other]; b.setAttribute('aria-label', other === 'bike' ? '换自行车' : '换摩托车'); }
-  }
-  /** It has just been won: the button asks to be pressed. */
-  newRide() { if (this.rideBtn) this.rideBtn.dataset.new = '1'; }
 
   button(cls, name) {
     const b = document.createElement('button');
@@ -260,6 +277,8 @@ export class Input {
     const show = on && game.mode === 'field';
     if (show !== this.shown) { this.shown = show; this.box.dataset.off = show ? '' : '1'; if (!show) this.letGo(); }
     this.quiet = Math.max(0, this.quiet - dt);
+    if (this.told > 0) this.told -= dt;
+    if (this.tips) { const off = this.rideKind && (this.riding || this.told > 0) ? '' : '1'; if (this.tips.dataset.off !== off) this.tips.dataset.off = off; }
     let x = (d.has('KeyD') || d.has('ArrowRight') ? 1 : 0) - (d.has('KeyA') || d.has('ArrowLeft') ? 1 : 0);
     let y = (d.has('KeyW') || d.has('ArrowUp') ? 1 : 0) - (d.has('KeyS') || d.has('ArrowDown') ? 1 : 0);
     if (x && y) { x *= Math.SQRT1_2; y *= Math.SQRT1_2; }

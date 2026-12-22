@@ -2,6 +2,7 @@
 import { PerspectiveCamera } from 'three';
 import { act, createYao, legal, startBattle } from '../battle/rules.js';
 import { gainXp } from '../team.js';
+import { portrait } from './art.js';
 import { createUI } from './ui.js';
 
 const query = new URLSearchParams(location.search), settings = { quality: 'auto' }, camera = new PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 100);
@@ -16,6 +17,14 @@ const game = window.__game = {
   mode: 'field', state, camera, mobile: query.has('touch'), log: [],
   setMode(m) { this.mode = m; }, emit() {}, input: { pressed: () => false },
   store: { setting: (k) => settings[k] ?? null, set: (k, v) => { settings[k] = v; }, exportCode: (s) => btoa(encodeURIComponent(JSON.stringify(s))).slice(0, 900), importCode: () => null, save() {}, clear() {} },
+};
+// Without a renderer the portrait stands where the living figure would.
+const stand = document.createElement('div');
+stand.style.cssText = 'position:absolute;z-index:7;display:grid;place-items:center;pointer-events:none';
+game.figure = {
+  open() { return this; }, hop() { return this; }, turn() {}, hide() { stand.remove(); }, close() { stand.remove(); },
+  show(who, r) { stand.replaceChildren(portrait(who.hero ?? who.species, { size: Math.min(r.w, r.h), mood: who.mood === 'happy' ? 'happy' : who.mood === 'calm' ? 'calm' : 'hurt', state: who.unseen ? 'shadow' : '' })); document.querySelector('.dsu').append(stand); this.place(r); },
+  place(r) { Object.assign(stand.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); },
 };
 if (query.has('text')) settings.text = Number(query.get('text'));
 if (query.has('nogesture')) settings.gesture = false;
@@ -47,7 +56,11 @@ const screens = {
   loading: () => ui.loading('种下松林、竹林和茶树…', 0.55),
   title: () => { game.mode = 'title'; ui.title({ hasSave: false }).then(said('title')); },
   titleSave: () => { game.mode = 'title'; ui.title({ hasSave: true }).then(said('title')); },
-  heroes: () => { game.mode = 'title'; ui.title({ hasSave: true }).then(said('title')); document.querySelector('.title .go2').click(); },
+  heroes: () => { game.mode = 'title'; ui.title({ hasSave: true }).then(said('title')); [...document.querySelectorAll('.title .line')].find((b) => /从头开始/.test(b.textContent)).click(); },
+  paste: () => { game.mode = 'title'; ui.title({ hasSave: false }).then(said('title')); [...document.querySelectorAll('.title .line')].pop().click(); },
+  chapter: () => { game.mode = 'cut'; ui.banner('第一章 完', '云脚镇，今晚睡得很安静'); },
+  credits: () => { game.mode = 'cut'; ui.banner('道士下山', '掌勺：灶蹦　配乐：一台没坏的收音机'); },
+  nap: () => { game.engine = {}; ui.loading('磨墨…', 1); ui.hideLoading(); game.engine.onSleep(true); },
   fatal: () => ui.fatal(new Error('画面中断了（显存不足或显卡重置）。进度已经保存，请重新打开页面。')),
   hud: () => { hud(); ui.toast('得到黄符 5 张', { kind: 'item', seconds: 60 }); ui.toast('灶蹦学会了大火收汁', { kind: 'good', seconds: 60 }); ui.banner('旧采石场', '叮当雀 · 犟墩牛'); ui.anchor('a', { x: -1.2, y: 1.6, z: 0 }, { icon: '!', tone: 'alert', text: '犟墩牛 7 级' }); ui.anchor('b', { x: 1.3, y: 1.2, z: 0 }, { icon: '?', text: '老倪' }); ui.anchor('c', { x: 0.2, y: 2.6, z: -6 }, { icon: 'zzz', tone: 'quiet' }); ui.anchor('d', { x: 0, y: 0.4, z: 2 }, { icon: '♪', tone: 'calm' }); ui.anchor('e', { x: 0, y: 2, z: 20 }, { icon: '!' }); },
   say: () => { hud(); game.mode = 'talk'; ui.say({ name: '老倪', text: long }).then(said('say')); },
@@ -59,14 +72,23 @@ const screens = {
   book: () => ui.menu.open('book').then(said('menu')),
   talismans: () => ui.menu.open('talismans').then(said('menu')),
   settings: () => ui.menu.open('settings').then(said('menu')),
+  member: () => { ui.menu.open('party').then(said('menu')); ui.menu.enter(); },
+  swap: () => { ui.menu.open('party').then(said('menu')); ui.menu.lift(); },
+  leaf: () => { ui.menu.open('book').then(said('menu')); ui.menu.unfold(); },
+  unseen: () => { ui.menu.at.book = 'wulian'; ui.menu.open('book').then(said('menu')); },
+  nobody: () => { state.party = []; state.home = []; ui.menu.open('party').then(said('menu')); },
+  code: () => { ui.menu.open('settings').then(said('menu')); ui.menu.saving = 'out'; ui.menu.draw(); },
+  clear: () => { ui.menu.open('settings').then(said('menu')); ui.menu.saving = 'clear'; ui.menu.draw(); },
   fight: () => fight(wild('weishan', 5), { tutorial: 'fight' }),
   pact: () => fight(wild('weishan', 4, { sure: true, hp: 0.4 }), { tutorial: 'pact' }),
   battle: () => fight(wild('juedun', 7)),
+  long: () => { const s = wild('juedun', 9, { hp: 0.7 }), y = s.me.team[0]; s.me.team[0] = { ...foe('jieke', 12), uid: y.uid, moves: ['duanxi', 'shaoyu'] }; s.me.qi = 2; s.me.link = '木'; s.me.team[0].status = { kind: '灼', turns: 2 }; s.foe.team[0].status = { kind: '沉', turns: 2 }; return fight(s); },
   duel: () => fight(duel(), { foeName: '丁小鹤', canFlee: true }),
   replace: () => { const s = wild(); party[0].hp = 0; s.needReplace = true; ui.battle.open(s); ui.battle.choose(s, { ...legal(s) }).then(said('replace')); },
   trace: () => { ui.battle.open(wild()); ui.battle.trace({ chance: 0.62 }).then(said('trace')); },
   won: () => { ui.battle.open(wild()); ui.battle.result({ outcome: 'caught', xp: gainXp(party, [foe('juedun', 9), foe('juedun', 9)], { fought: [0, 1] }), caught: foe('weishan', 5) }).then(said('result')); },
-  lost: () => { ui.battle.open(wild()); ui.battle.result({ outcome: 'lost' }).then(said('result')); },
+  learned: () => { ui.battle.open(wild()); ui.battle.result({ outcome: 'won', xp: gainXp(party.slice(0, 3), [foe('juedun', 9), foe('juedun', 9)], { fought: [0, 1] }).map((l, i) => (i ? l : { ...l, learned: ['shaoyu'] })) }).then(said('result')); },
+  lost: () => { ui.battle.open(wild()); ui.battle.result({ outcome: 'lost', tip: '犟墩牛怕木。让尾扇鼠上去试试。' }).then(said('result')); },
   seal: () => ui.stamp({ name: '满仓' }).then(said('seal')),
   numbers: () => { ui.battle.open(wild()); const s = ui.battle; s.show({ type: 'damage', side: 'foe', amount: 38, effect: 1.5, link: true, hp: 5, maxHp: 40 }); s.show({ type: 'damage', side: 'me', amount: 7, effect: 0.7, hp: 20, maxHp: 57 }); s.show({ type: 'heal', side: 'me', amount: 17, hp: 37 }); s.show({ type: 'status', side: 'foe', kind: '缠' }); },
 };

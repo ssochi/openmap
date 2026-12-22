@@ -805,10 +805,8 @@ export class Story {
     } else if (found && input.prompt === null) input.setPrompt(found.prompt ?? WORDS.talk);
     if (found?.actor) { const a = found.actor; n.x = a.x; n.z = a.z; n.y = a.y + a.def.height + 0.3; }
     if (found && input.pressed('act')) { this.found = null; this.act(); }
-    if (found) { this.rung = null; return; }
-    // Nothing to do, but a bell to ring. Keys are told once per ride, a button shows it all the time.
-    const { ride, isTouch } = this.game, word = ride?.kind && (isTouch || ride.time < 5) ? ride.word : null;
-    if (word !== (this.rung ?? null) || (word && input.prompt !== word)) { this.rung = word; input.setPrompt(word); }
+    if (found) return;
+    const { ride } = this.game; // nothing to do, but a bell to ring: field/input.js shows it on wheels
     if (ride?.kind && input.pressed('act')) ride.ring();
   }
 

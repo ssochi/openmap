@@ -167,6 +167,7 @@ function move(S, out, a, A) {
     out[3] = -0.07 - open - clink;
     out[9] = clamp(open * 1.5) * S.flame * (1.1 + 0.12 * wave(a.time, 4.1)) * (A.power > 0.1 ? 1.7 : 1);
   }
+  A.sink = 0.055 * S.k * max(sit, 0.4 * A.doze); // the pot comes down on its bottom
   out[4] = A.twist;
   out[5] = 0.25 * wave(a.time, 0.42, a.seed) * still + 0.75 * air + 1.5 * A.cheer + 1.35 * A.power + 0.6 * A.startle - 0.3 * A.strike - 0.35 * sit + 0.9 * A.hide + 0.5 * A.munch;
   out[6] = 0.7 * A.bob + 0.35 * A.sit + 0.3 * A.doze - 0.35 * A.startle - 0.3 * A.power + 0.12 * wave(a.time, 0.55, a.seed) + 0.25 * bump(habit(a, 4.1, 0.5, 0.6)) * wave(a.time, 6);
