@@ -9,10 +9,8 @@ import { col } from './rocks-sdf.js';
 
 const WOOD = { color: '#ffffff' };
 const BARE = { color: '#ffffff', detail: 'wood' };
-const MOSS = { color: '#ffffff', detail: 'painterly', soft: true, rim: 0.6 };
 const UP = new Vector3(0, 1, 0), X = new Vector3(1, 0, 0);
 
-const mossMaterial = (m) => m.select((f) => f.hasTag('moss')).material(MOSS, { sel: true }).selectAll();
 const centroid = (ring) => ring.reduce((s, q) => s.add(q), new Vector3()).multiplyScalar(1 / ring.length);
 
 /**
@@ -20,16 +18,16 @@ const centroid = (ring) => ring.reduce((s, q) => s.add(q), new Vector3()).multip
  * tree-ring colours. ring: Vert positions (Vector3[]) of the tube end in order,
  * center: Vector3; returns a PolyMesh whose faces face away from `inward`.
  */
-function ringCap(ring, center, { rings = 4, colors = ['#4b3626', '#d9b98a', '#bf9663', '#a87b4c'], seed = 1, outward = null } = {}) {
+function ringCap(ring, center, { rings = 5, colors = ['#4b3626', '#d9b98a', '#bf9663', '#a87b4c'], seed = 1, outward = null } = {}) {
   const m = new PolyMesh();
   const nz = new Noise(seed);
   const levels = [];
   for (let k = 0; k <= rings; k++) {
-    const t = 1 - k / rings; // 1 = rim
+    const t = k === 0 ? 1 : 0.9 * (1 - (k - 1) / (rings - 1)); // 1 = rim; the bark ring is thin
     if (k === rings) { levels.push([new Vert(center.clone())]); break; }
     levels.push(ring.map((q, j) => {
       const wob = k === 0 ? 0 : nz.noise3(j * 0.7, k * 1.3, 0) * 0.08;
-      return new Vert(center.clone().lerp(q, t * (k === 0 ? 1 : (1 - 0.08) + wob)));
+      return new Vert(center.clone().lerp(q, t * (1 + wob)));
     }));
   }
   // Orientation: the cap normal must point along `outward`.
@@ -37,13 +35,15 @@ function ringCap(ring, center, { rings = 4, colors = ['#4b3626', '#d9b98a', '#bf
   const flip = outward && a.cross(b).dot(outward) < 0;
   const add = (vs, c) => { m.addFace(flip ? [...vs].reverse() : vs, { col: c }); };
   const bandCol = (k) => (k === 0 ? colors[0] : k === rings - 1 ? colors[3] : k % 2 ? colors[1] : colors[2]);
+  const crack = nz.noise3(3, 1, 4) * 0.5 + 0.5; // a drying crack darkens one wedge of the face
   const nr = ring.length;
+  const shade = (k, j) => col(bandCol(k)).multiplyScalar(k > 0 && j === Math.floor(crack * nr) ? 0.7 : 1 + nz.noise3(j * 0.9, k, 8) * 0.12);
   for (let k = 0; k < rings; k++) {
     const A = levels[k], B = levels[k + 1];
     for (let j = 0; j < nr; j++) {
       const j1 = (j + 1) % nr;
-      if (B.length === 1) add([A[j], A[j1], B[0]], bandCol(k));
-      else add([A[j], A[j1], B[j1], B[j]], bandCol(k));
+      if (B.length === 1) add([A[j], A[j1], B[0]], shade(k, j));
+      else add([A[j], A[j1], B[j1], B[j]], shade(k, j));
     }
   }
   return m;
@@ -62,20 +62,24 @@ function paintBark(m, rng, { bark, moss = null, mossAmount = 0, axis = 'x', radi
     const ridge = v.ridge ?? 0.5;
     const streak = st(q);
     const blotch = nz.fbm(q.x * 1.2 + 5, q.y * 1.2, q.z * 1.2, { octaves: 2 });
-    const c = dark.clone().lerp(light, clamp(0.15 + ridge * 0.62 + streak * 0.3 + blotch * 0.35));
+    const c = dark.clone().lerp(light, clamp(0.06 + ridge * 0.72 + streak * 0.35 + blotch * 0.35));
     const sky = 0.74 + 0.32 * smoothstep(-0.7, 0.9, n.y);
     const contact = 0.58 + 0.42 * smoothstep(0, radius * 0.9, q.y - ground);
     return c.multiplyScalar(sky * contact);
   });
   if (moss && mossAmount > 0) {
-    const mc = col(moss), ml = mc.clone().lerp(col('#a8c860'), 0.35);
-    const f = 0.66 / radius;
+    const mc = col(moss), ml = mc.clone().lerp(col('#b7c47c'), 0.45), md = mc.clone().multiplyScalar(0.6);
+    const f = 0.55 / radius;
+    const swell = [];
     m.colorBy((q, v, n) => {
-      const e = nz.fbm(q.x * f + 9, q.y * f, q.z * f, { octaves: 3 });
+      const e = nz.fbm(q.x * f + 9, q.y * f, q.z * f, { octaves: 2 });
       // `low` > 0: the moss also climbs up from the ground (stumps, root flares).
-      const k = smoothstep(0.0, 0.1, n.y * 0.8 + e * 0.8 + low * (1 - smoothstep(0, radius * 1.6, q.y - ground)) - (1 - mossAmount) * 0.95);
-      return v.col.clone().lerp(mc.clone().multiplyScalar(0.8).lerp(ml, clamp(e + 0.45)), k * 0.92);
+      const cover = n.y * 0.75 + e * 1.1 + low * (1 - smoothstep(0, radius * 1.6, q.y - ground)) - (1 - mossAmount) * 0.85;
+      const k = smoothstep(-0.02, 0.16, cover);
+      if (k > 0) swell.push([v, n.clone(), k]);
+      return v.col.clone().lerp(md.clone().lerp(mc, clamp(k * 1.4 - 0.4)).lerp(ml, clamp(cover * 0.9 + e * 0.6) * (0.4 + 0.6 * smoothstep(0, 0.9, n.y))), k * 0.95);
     });
+    for (const [v, n, k] of swell) v.p.addScaledVector(n, k * radius * 0.09); // a cushion, not paint
   }
   return m;
 }
@@ -113,7 +117,7 @@ function barkTube(path, radiusAt, rng, { sides = 10, groove = 0.08, lump = 0.12,
     const ring = [];
     for (let j = 0; j < sides; j++) {
       const a = (j / sides) * TAU + twist * t;
-      const rr = surf(t, a) * (1 - groove * (j % 2));
+      const rr = surf(t, a) * (1 - groove * (j % 2 ? 1.1 + nz.noise3(j * 3.7, t * 5, ph) * 0.9 : nz.noise3(j * 2.3, t * 4, 7) * 0.35));
       const q = f.c.clone().addScaledVector(f.u, Math.cos(a) * rr).addScaledVector(f.w, Math.sin(a) * rr);
       if (jag) q.addScaledVector(f.tan, (i === 0 ? -1 : 1) * jag(j, a));
       ring.push(q);
@@ -139,57 +143,8 @@ function splinters(rng, sides, r, { long = 0.5, dir = null, tongue = 1 } = {}) {
   return (j, a) => r * (0.08 + k[j] * long + (dir === null ? 0 : Math.max(0, Math.cos(a - dir)) ** 2 * tongue));
 }
 
-/**
- * A cushion of moss hugging a trunk built by barkTube(): spans t0..t1 along the trunk and
- * +-arc radians around `mid` (PI/2 = top). Faces are tagged 'moss'.
- */
-function mossPad(tube, rng, { t0, t1, mid = Math.PI / 2, arc = 0.9, thickness = 0.04, colors, nu = 4, nv = 4 }) {
-  const m = new PolyMesh();
-  const nz = new Noise(rng.int(1, 1e6));
-  const [dark, light, rim] = colors;
-  const grid = [];
-  for (let iu = 0; iu <= nu; iu++) {
-    const su = iu / nu, t = lerp(t0, t1, su);
-    // Ragged outline, widest somewhere in the middle.
-    const wide = arc * (0.5 + 0.5 * Math.sin(su * Math.PI) ** 0.7) * (1 + nz.noise3(su * 3, 0, 1) * 0.35);
-    const row = [];
-    for (let iv = 0; iv <= nv; iv++) {
-      const sv = (iv / nv) * 2 - 1;
-      const edge = Math.min(1 - Math.abs(sv), Math.min(su, 1 - su) * 2); // 0 on the outline
-      const e = nz.noise3(su * 4 + 3, sv * 3, 5);
-      const dome = edge <= 0 ? -0.35 : Math.sqrt(clamp(edge * 1.5)) * (1 + e * 0.3);
-      const v = new Vert(tube.at(t, mid + sv * wide, 0.955, thickness * dome));
-      v.col = edge <= 0 ? rim.clone() : dark.clone().lerp(light, clamp(dome * 0.75 + e * 0.5 - 0.1));
-      row.push(v);
-    }
-    grid.push(row);
-  }
-  for (let iu = 0; iu < nu; iu++) for (let iv = 0; iv < nv; iv++) m.addFace([grid[iu][iv], grid[iu][iv + 1], grid[iu + 1][iv + 1], grid[iu + 1][iv]]);
-  const f = m.faces[(nu * nv) >> 1];
-  if (f.normal().dot(f.center().sub(tube.at((t0 + t1) / 2, mid, 0))) < 0) m.flip(true);
-  for (const g of m.faces) g.tags = ['moss'];
-  return m.shadeSmooth(180);
-}
-
-/** Moss pads spread along the top of a lying trunk. */
-function mossPads(tube, rng, { amount, radius, moss, length = [0.16, 0.3], arc = [0.7, 1.2], range = [0.06, 0.94] }) {
-  const mc = col(moss);
-  const colors = [mc.clone().multiplyScalar(0.78), mc.clone().lerp(col('#b4d264'), 0.4), mc.clone().multiplyScalar(0.5)];
-  const count = Math.round(amount * 7 * rng.range(0.75, 1.2));
-  const out = [];
-  for (let k = 0; k < count; k++) {
-    const tc = lerp(range[0], range[1], (k + rng.range(0.2, 0.8)) / count);
-    const len = rng.range(length[0], length[1]);
-    out.push(mossPad(tube, rng, {
-      t0: Math.max(tc - len / 2, 0.01), t1: Math.min(tc + len / 2, 0.99), mid: Math.PI / 2 + rng.range(-0.45, 0.45),
-      arc: rng.range(arc[0], arc[1]), thickness: radius * rng.range(0.1, 0.17), colors,
-    }));
-  }
-  return out;
-}
-
 /** Close a tube end: sawn (flat, growth rings) or broken (dished, splintered wood). */
-function endCap(ring, outward, rng, { bark, wood, broken = false, radius = 0.3, rings = 3 }) {
+function endCap(ring, outward, rng, { bark, wood, broken = false, radius = 0.3, rings = 4 }) {
   const c = centroid(ring);
   if (!broken) return ringCap(ring, c, { rings, colors: [bark[0], ...wood].map(col), seed: rng.int(1, 999), outward });
   c.addScaledVector(outward.clone().normalize(), -radius * 0.3);
@@ -212,14 +167,14 @@ defineAsset('log.fallen', {
   params: {
     length: 3,
     radius: 0.3,
-    bark: ['#4a3628', '#8f6f52'],
-    wood: ['#e2c592', '#c9a06c', '#a87c4e'], // cut-end ring colours: light, mid, heart
-    moss: '#56852f',
+    bark: ['#4f453a', '#a08e77'],
+    wood: ['#e9dab8', '#cdb68c', '#a98c62'], // cut-end ring colours: light, mid, heart
+    moss: '#66803a',
     mossAmount: 0.3,
   },
   build(p, rng) {
     const L = p.length * rng.range(0.85, 1.15), R = p.radius * rng.range(0.85, 1.15);
-    const seg = 8, sides = 12;
+    const seg = 9, sides = 16;
     const bend = rng.range(-0.18, 0.18), sag = rng.range(-0.05, 0.05);
     const path = [];
     for (let i = 0; i <= seg; i++) {
@@ -232,13 +187,13 @@ defineAsset('log.fallen', {
     const radius = (t) => R * lerp(1, taper, t) * (1 + 0.28 * Math.exp(-t * 12)) * (1 + knots.reduce((s, k) => s + 0.1 * Math.exp(-(((t - k) / 0.07) ** 2)), 0));
     const brokenA = rng.chance(0.3), brokenB = rng.chance(0.65);
     const tube = barkTube(path, radius, rng, {
-      sides, twist: rng.range(-0.7, 0.7),
+      sides, groove: 0.13, twist: rng.range(-0.7, 0.7),
       jag0: brokenA ? splinters(rng, sides, R, { long: 0.5 }) : null,
       jag1: brokenB ? splinters(rng, sides, R * taper, { long: 0.7, dir: rng() * TAU, tongue: rng.range(0.4, 1.3) }) : null,
     });
     const ground = R * 0.2; // sunk this deep
     tube.mesh.shadeSmooth(50);
-    paintBark(tube.mesh, rng, { bark: p.bark, moss: p.moss, mossAmount: p.mossAmount * 0.8, radius: R, ground });
+    paintBark(tube.mesh, rng, { bark: p.bark, moss: p.moss, mossAmount: 0.15 + p.mossAmount * 1.2, radius: R, ground });
     const parts = [
       tube.mesh,
       endCap(tube.first, path[0].clone().sub(path[1]), rng, { bark: p.bark, wood: p.wood, broken: brokenA, radius: R }),
@@ -250,10 +205,9 @@ defineAsset('log.fallen', {
       const dir = tube.at(k, a, 1.6).sub(from).normalize().add(new Vector3(rng.range(-0.35, 0.35), 0.15, 0)).normalize();
       parts.push(...branchStub(from, dir, R * rng.range(0.24, 0.34), R * rng.range(1.0, 2.0), rng, p));
     }
-    if (p.mossAmount > 0.02) parts.push(...mossPads(tube, rng, { amount: p.mossAmount, radius: R, moss: p.moss }));
     const m = merge(parts);
     m.rotateY(rng() * TAU).translate(0, -ground, 0);
-    return mossMaterial(m.material(WOOD));
+    return m.material(WOOD);
   },
 });
 
@@ -263,14 +217,14 @@ defineAsset('log.hollow', {
   params: {
     length: 4.5,
     radius: 0.6,
-    bark: ['#43322a', '#85694f'],
-    wood: ['#d8bb8a', '#b99263', '#8f6a45'], // broken rim / inner wall colours: light, mid, dark
-    moss: '#56852f',
+    bark: ['#4b4238', '#988771'],
+    wood: ['#dcc9a2', '#b69e78', '#8b7455'], // broken rim / inner wall colours: light, mid, dark
+    moss: '#66803a',
     mossAmount: 0.5,
   },
   build(p, rng) {
     const L = p.length * rng.range(0.9, 1.1), R = p.radius * rng.range(0.9, 1.1);
-    const seg = 8, sides = 14;
+    const seg = 9, sides = 18;
     const bend = rng.range(-0.14, 0.14);
     const path = [];
     for (let i = 0; i <= seg; i++) {
@@ -281,13 +235,13 @@ defineAsset('log.hollow', {
     const radius = (t) => R * lerp(1, taper, t) * (1 + 0.3 * Math.exp(-t * 9));
     const low = -Math.PI / 2 + rng.range(-0.5, 0.5); // the long tongue of the broken end lies on the ground
     const tube = barkTube(path, radius, rng, {
-      sides, groove: 0.07, lump: 0.15, twist: rng.range(-0.5, 0.5),
+      sides, groove: 0.12, lump: 0.15, twist: rng.range(-0.5, 0.5),
       jag0: splinters(rng, sides, R, { long: 0.22 }),
       jag1: splinters(rng, sides, R, { long: 0.5, dir: low, tongue: rng.range(0.9, 1.6) }),
     });
     const ground = R * 0.24;
     tube.mesh.shadeSmooth(50);
-    paintBark(tube.mesh, rng, { bark: p.bark, moss: p.moss, mossAmount: p.mossAmount * 0.7, radius: R, ground });
+    paintBark(tube.mesh, rng, { bark: p.bark, moss: p.moss, mossAmount: 0.15 + p.mossAmount * 0.9, radius: R, ground });
     // Inner wall: the outer rings pulled towards the axis; nearly black deep inside.
     const nz = new Noise(rng.int(1, 1e6));
     const wall = rng.range(0.15, 0.2);
@@ -321,12 +275,9 @@ defineAsset('log.hollow', {
       const dir = tube.at(k, a, 1.6).sub(from).normalize().add(new Vector3(rng.range(-0.3, 0.3), 0.2, 0)).normalize();
       parts.push(...branchStub(from, dir, R * rng.range(0.2, 0.28), R * rng.range(1.0, 1.6), rng, p));
     }
-    if (p.mossAmount > 0.02) {
-      parts.push(...mossPads(tube, rng, { amount: p.mossAmount * 0.8, radius: R * 1.1, moss: p.moss, length: [0.2, 0.36], arc: [0.6, 1.0], range: [0.08, 0.86] }));
-    }
     const m = merge(parts);
     m.rotateY(rng() * TAU).translate(0, -ground, 0);
-    return mossMaterial(m.material(WOOD));
+    return m.material(WOOD);
   },
 });
 
@@ -381,14 +332,14 @@ defineAsset('stump', {
   params: {
     height: 0.6,
     radius: 0.36,
-    bark: ['#4a3628', '#8f6f52'],
-    wood: ['#e2c592', '#c9a06c', '#a87c4e'],
-    moss: '#56852f',
+    bark: ['#4f453a', '#a08e77'],
+    wood: ['#e9dab8', '#cdb68c', '#a98c62'],
+    moss: '#66803a',
     mossAmount: 0.2,
   },
   build(p, rng) {
     const H = p.height * rng.range(0.8, 1.2), R = p.radius * rng.range(0.85, 1.15);
-    const sides = 14;
+    const sides = 18;
     const lobes = rng.int(4, 6), ph = rng() * TAU;
     const nz = new Noise(rng.int(1, 1e6));
     const tilt = new Vector3(rng.range(-0.12, 0.12), 0, rng.range(-0.12, 0.12));
@@ -403,7 +354,7 @@ defineAsset('stump', {
       const ring = [];
       for (let j = 0; j < sides; j++) {
         const a = (j / sides) * TAU;
-        const r = R * (1 + flare * (0.2 + 0.8 * lobeAt(a)) * flareK + nz.noise3(Math.cos(a), Math.sin(a), t * 2) * 0.08 - (j % 2) * 0.04) * (1 - t * 0.08);
+        const r = R * (1 + flare * (0.2 + 0.8 * lobeAt(a)) * flareK + nz.noise3(Math.cos(a), Math.sin(a), t * 2) * 0.08 - (j % 2) * (0.075 + nz.noise3(j * 2.1, t * 2, 3) * 0.05)) * (1 - t * 0.08);
         let top = 0;
         if (t === 1) {
           // Sawn: a slightly tilted cut. Snapped: a ragged edge with a tall splintered hinge on one side.
@@ -433,7 +384,7 @@ defineAsset('stump', {
     } else {
       const ctr = centroid(topRing);
       ctr.y -= H * 0.03;
-      cap = ringCap(topRing, ctr, { rings: 4, colors: [p.bark[0], ...p.wood], seed: rng.int(1, 999), outward: UP });
+      cap = ringCap(topRing, ctr, { rings: 5, colors: [p.bark[0], ...p.wood], seed: rng.int(1, 999), outward: UP });
     }
     // A couple of surface roots snaking away into the ground.
     const roots = [];
