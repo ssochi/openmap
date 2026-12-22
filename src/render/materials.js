@@ -16,7 +16,7 @@
 //   specular: 0, gloss: 24  toon highlight strength / exponent ('glossy' things: berries, wet rock)
 //   translucency: 0         back-light through the surface (0.6 for foliage / alpha cut-outs)
 //   shadowTint: 0.25        0..1 how far shade drifts to the scene's shadow tint, or a colour override
-//   detail: 'painterly'     'none' | 'painterly' | 'rock' | 'bark' | 'wood' | 'fabric' (procedural albedo
+//   detail: 'painterly'     'none' | 'painterly' | 'rock' | 'bark' | 'wood' | 'fabric' | 'leafy' (procedural albedo
 //                           variation); default picked from the asset category (rock / tree trunk ...)
 //   detailStrength: 1
 //   emissive: '#fff', emissiveIntensity: 1, pulse: 0 | { amount, speed }   glow, optionally pulsing

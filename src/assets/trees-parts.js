@@ -12,7 +12,7 @@ const luma = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
 
 export const BARK = { color: '#ffffff', detail: 'bark', detailStrength: 1.8, softness: 0.1, noise: 0.1, rim: 0.6, shadowTint: 0.15 };
 /** Dark inner volume of a clump: thick, so hardly any light comes through. */
-export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'painterly', detailStrength: 1.4 };
+export const LEAF_CORE = { foliage: true, wind: 1, translucency: 0.3, rim: 0.5, shadowTint: 0.35, detail: 'leafy' };
 /**
  * Leaf cards (one-sided: they face out of the crown, the far side is hidden by the cores): thin cut-outs that glow when back-lit. The cut-out threshold sits below the mean
  * alpha of the 'leaf' texture (~0.36): far away, where the mip-mapped alpha flattens out, the
@@ -234,7 +234,7 @@ function rel(p, cl, out = new Vector3()) {
 export function buildCrown(clumps, opts = {}) {
   const {
     colors, h, seed = 1, cards = 600, cardSize = 0.5, sway = 0.14, flutter = 0.05, hang = 0, up = 0,
-    core = 0.76, coreShade = 0.8, tiles = 2, openBelow = false, detail = 1, under = 0.55, accent = null, accentAmount = 0,
+    core = 0.72, coreShade = 0.8, tiles = 2, openBelow = false, detail = 1, under = 0.55, accent = null, accentAmount = 0,
     globalNormals = 0.55, tilt = 0.6, lift = 0.05, noise = 0.16, cardMaterial = LEAF_CARD, coreMaterial = LEAF_CORE,
   } = opts;
   const r = makeRng(seed);

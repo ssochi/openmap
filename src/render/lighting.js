@@ -25,7 +25,7 @@ import { SCENE_GLSL, sceneUniforms } from './scene.js';
 import { cascadeCount, shadowUniforms } from './shadows.js';
 import { defineBlock, shaderKey } from './tier.js';
 
-export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5 };
+export const DETAIL_MODES = { none: 0, painterly: 1, rock: 2, bark: 3, wood: 4, fabric: 5, leafy: 6 };
 
 /** Default per-material lighting settings (see makeMaterial in materials.js for the descriptor). */
 export const LIT_DEFAULTS = {
@@ -170,8 +170,9 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   if (mode < 0.5 || k <= 0.0) return albedo;
 #ifdef OM_MOBILE
   // Phones: one noise per pixel, stretched per material (bark along the trunk, wood across the grain).
-  vec3 m = mode < 1.5 ? vec3(2.2) : mode < 2.5 ? vec3(1.7) : mode < 3.5 ? vec3(7.0, 1.2, 7.0) : vec3(3.0, 12.0, 3.0);
+  vec3 m = mode < 1.5 ? vec3(2.2) : mode < 2.5 ? vec3(1.7) : mode < 3.5 ? vec3(7.0, 1.2, 7.0) : mode < 5.5 ? vec3(3.0, 12.0, 3.0) : vec3(6.0);
   float b = olNoise3(p * m) - 0.5;
+  if (mode > 5.5) b = clamp(b * 5.0, -0.9, 0.9);
   return albedo * mix(vec3(1.0), (1.0 + b * 0.2) * (vec3(1.0) + b * vec3(0.05, 0.0, -0.05)), k);
 #else
   float v = 0.0;
@@ -199,6 +200,8 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     float warp = olNoise3(p * vec3(2.2, 0.9, 2.2)) * 1.5;
     float ridge = abs(olNoise3(vec3(p.x * 7.0 + warp, p.y * 1.0, p.z * 7.0 - warp)) - 0.5) * 2.0;
     float furrow = 1.0 - smoothstep(0.04, 0.26, ridge);
+    // The plates run along the trunk; where the surface turns up or down (limbs, forks) they would smear.
+    furrow *= 1.0 - smoothstep(0.25, 0.6, abs(n.y));
     float fib = olNoise3(vec3(p.x * 26.0, p.y * 3.2, p.z * 26.0));
     v = (fib - 0.5) * 0.12 - furrow * 0.17 + (warp / 1.5 - 0.5) * 0.1;
     hue = mix(vec3(1.02, 1.0, 0.97), vec3(0.97, 1.0, 1.0), furrow);
@@ -207,6 +210,12 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     // wood: fine grain lines
     float g = sin((p.y + p.x * 0.3) * 38.0 + olNoise3(p * 3.0) * 7.0) * 0.5 + 0.5;
     v = (g - 0.5) * 0.12 + (olNoise3(p * 1.5) - 0.5) * 0.1;
+  } else if (mode > 5.5) {
+    // leafy: overlapping dabs, the inside of a crown seen between its leaf cards
+    float a = smoothstep(0.36, 0.64, olNoise3(p * 5.5)), c = smoothstep(0.4, 0.6, olNoise3(p * 11.0 + 9.0));
+    v = (a - 0.5) * 0.34 + (c - 0.5) * 0.26;
+    hue = mix(vec3(0.95, 1.0, 1.02), vec3(1.05, 1.02, 0.88), a);
+    olRelief = a * 0.05 + c * 0.03;
   } else {
     // fabric: soft weave
     vec3 q = p * 140.0;
@@ -387,7 +396,7 @@ if (uOmPulse.x > 0.0) totalEmissiveRadiance *= 1.0 + uOmPulse.x * sin(uTime * uO
 `;
 
 const LIT_DETAIL = /* glsl */ `
-diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, vec3(0.0), uOmSurf.x, uOmSurf.y);
+diffuseColor.rgb = olDetail(diffuseColor.rgb, vOmLocal + vOmOrigin * 0.37, inverseTransformDirection(normal, viewMatrix), uOmSurf.x, uOmSurf.y);
 #ifndef OM_MOBILE
 if (olRelief != 0.0) {
   float olNear = 1.0 - smoothstep(12.0, 34.0, vViewPosition.z);

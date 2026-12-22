@@ -21,6 +21,7 @@ import { GRASS_DEFAULTS, Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
 import { buildAsset } from '../assets/index.js';
 import { createBackdrop } from './Backdrop.js';
+import { createLightShafts } from './LightShafts.js';
 import * as features from './features.js';
 
 // Nothing in the built world moves (wind and water animate in the shaders), so local matrices are composed
@@ -342,6 +343,15 @@ export class WorldMap {
     return this;
   }
 
+  /**
+   * Sunbeams between the trees (cheap world geometry, also on phones); may be called for several places:
+   *   lightShafts({ area: { x, z, radius }, count: 14, length: [14, 22], width: [1.2, 3.6], strength: 0.5, mask, seed })
+   */
+  lightShafts(options = {}) {
+    (this.shaftOptions ||= []).push({ seed: this.shaftOptions?.length + 1 || 1, ...options });
+    return this;
+  }
+
   /** Default camera for the viewer: view({ position: [x,y,z], target: [x,y,z] }). */
   view(options) {
     this.viewOptions = options;
@@ -443,6 +453,11 @@ export class WorldMap {
         isWet: (x, z) => this.waterLevelAt(x, z) > -Infinity,
       });
       group.add(grass.object);
+    }
+
+    for (const o of this.shaftOptions || []) {
+      const beams = createLightShafts(terrain, o);
+      if (beams) group.add(beams);
     }
 
     group.traverse(freeze);
