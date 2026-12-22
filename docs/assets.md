@@ -125,25 +125,25 @@
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `rock.cliff` | Weathered outcrop of stacked, jointed strata (~5x4 m) with ledges and a grassy top; stack and overlap along slopes to build cliffs. | 5.6 × 4.4 | 2.6 | 1078 | `width: 5`<br/>`height: 4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#7f9a4a"`<br/>`grassAmount: 0.25` |
-| `rock.cliffFace` | Wide cliff wall segment (~12x8 m) of jointed strata facing +Z; the plain back is meant to be buried in a slope. Place several side by side (overlap ~1-2 m, vary seeds) to build long cliff walls. | 12.0 × 9.0 | 6 | 1210 | `width: 12`<br/>`height: 8`<br/>`depth: 4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#7f9a4a"`<br/>`grassAmount: 0.3` |
-| `rock.plateau` | Flat-topped mesa block / rock platform (~8 m wide, 2.6 m high) with a level grassy top to stand on and a lower step on some sides. | 9.4 × 3.3 | 4.2 | 814 | `width: 8`<br/>`height: 2.6`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#7f9a4a"`<br/>`grassAmount: 0.5` |
-| `rock.pillar` | Free-standing rock pillar / sea stack (~9 m high, 3 m wide): stacked beds with an undercut foot, ledges and a grassy cap. | 3.8 × 8.2 | 1.9 | 654 | `height: 9`<br/>`width: 3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#7f9a4a"`<br/>`grassAmount: 0.3` |
-| `rock.arch` | Natural rock arch (~9 m wide, 5 m high): a hump of jointed rock spanning an eroded opening, banded by level strata, turf on the crown. The opening faces +Z / -Z. | 9.4 × 5.5 | 5 | 906 | `span: 6`<br/>`height: 4.5`<br/>`thickness: 1.1`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.25`<br/>`grass: "#7f9a4a"`<br/>`grassAmount: 0.3` |
+| `rock.cliff` | Weathered bedrock outcrop (~5x4 m): one mass of irregular beds with worn ledges, an overhanging turf cap and broken blocks at the foot; overlap several along a slope. | 4.6 × 4.8 | 2.6 | 674 | `width: 5`<br/>`height: 4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`grassAmount: 0.25` |
+| `rock.cliffFace` | Wide cliff wall segment (~12x8 m) facing +Z: buttresses, wavering ledges, erosion grooves, a ragged turf cap; the plain back is meant to be buried in a slope. Place several side by side for long escarpments. | 13.1 × 9.6 | 6 | 1500 | `width: 12`<br/>`height: 8`<br/>`depth: 4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`grassAmount: 0.3` |
+| `rock.plateau` | Flat-topped mesa block / rock platform (~8 m wide, 2.6 m high): level turf top to stand on with a ragged fringe hanging over worn beds, and a lower step on some sides. | 8.5 × 3.4 | 4.2 | 1405 | `width: 8`<br/>`height: 2.6`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`grassAmount: 0.5` |
+| `rock.pillar` | Free-standing rock pillar (~9 m high, 3 m wide): eroded beds on an undercut foot, a slimmer waist, a heavy overhanging head and a shaggy turf cap. | 4.0 × 10.6 | 1.9 | 667 | `height: 9`<br/>`width: 3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`grassAmount: 0.3` |
+| `rock.arch` | Natural rock arch (~9 m wide, 5 m high): one eroded sweep of bedded rock from foot to foot, thinned by weather at the crown, with turf along the back. | 11.5 × 5.9 | 5 | 1499 | `span: 6`<br/>`height: 4.5`<br/>`thickness: 1.1`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.25`<br/>`grassAmount: 0.3` |
 
 ### log
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `log.fallen` | Fallen tree trunk lying on its side (~3 m): sawn or splintered ends with growth rings, branch stubs, cushions of moss on top. | 2.9 × 0.7 | 1.6 | 418 | `length: 3`<br/>`radius: 0.3`<br/>`bark: ["#4a3628","#8f6f52"]`<br/>`wood: ["#e2c592","#c9a06c","#a87c4e"]`<br/>`moss: "#56852f"`<br/>`mossAmount: 0.3` |
-| `log.hollow` | Big hollow fallen trunk (~4.5 m long, 1.2 m across), half sunk into the ground: dark hollow you can look through, one splintered end, thick moss cushions on top. | 5.4 × 1.9 | 2.4 | 642 | `length: 4.5`<br/>`radius: 0.6`<br/>`bark: ["#43322a","#85694f"]`<br/>`wood: ["#d8bb8a","#b99263","#8f6a45"]`<br/>`moss: "#56852f"`<br/>`mossAmount: 0.5` |
+| `log.fallen` | Fallen tree trunk lying on its side (~3 m): sawn or splintered ends with growth rings, branch stubs, cushions of moss on top. | 2.9 × 0.8 | 1.6 | 554 | `length: 3`<br/>`radius: 0.3`<br/>`bark: ["#4f453a","#a08e77"]`<br/>`wood: ["#e9dab8","#cdb68c","#a98c62"]`<br/>`moss: "#66803a"`<br/>`mossAmount: 0.3` |
+| `log.hollow` | Big hollow fallen trunk (~4.5 m long, 1.2 m across), half sunk into the ground: dark hollow you can look through, one splintered end, thick moss cushions on top. | 5.7 × 2.0 | 2.4 | 762 | `length: 4.5`<br/>`radius: 0.6`<br/>`bark: ["#4b4238","#988771"]`<br/>`wood: ["#dcc9a2","#b69e78","#8b7455"]`<br/>`moss: "#66803a"`<br/>`mossAmount: 0.5` |
 | `log.driftwood` | Sun-bleached driftwood trunk (~2.6 m): barkless, twisted grain, worn root prongs at the thick end; for beaches, river banks and dry ground. | 2.4 × 0.9 | 1.5 | 253 | `length: 2.6`<br/>`radius: 0.2`<br/>`colors: ["#7d7466","#dcd3c0"]` |
 
 ### stump
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `stump` | Tree stump (~0.6 m) with buttress roots: sawn flat with growth rings, or snapped with a splintered hinge; moss climbing up from the ground. | 1.6 × 1.1 | 0.6 | 286 | `height: 0.6`<br/>`radius: 0.36`<br/>`bark: ["#4a3628","#8f6f52"]`<br/>`wood: ["#e2c592","#c9a06c","#a87c4e"]`<br/>`moss: "#56852f"`<br/>`mossAmount: 0.2` |
+| `stump` | Tree stump (~0.6 m) with buttress roots: sawn flat with growth rings, or snapped with a splintered hinge; moss climbing up from the ground. | 1.4 × 1.2 | 0.6 | 354 | `height: 0.6`<br/>`radius: 0.36`<br/>`bark: ["#4f453a","#a08e77"]`<br/>`wood: ["#e9dab8","#cdb68c","#a98c62"]`<br/>`moss: "#66803a"`<br/>`mossAmount: 0.2` |
 
 ### branch
 
@@ -155,9 +155,61 @@
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `rock.boulder` | Field boulder with chiselled facets and worn edges - the workhorse rock. Seeds vary between lumps, blocks, wedges, tall and split stones. | 2.2 × 1.5 | 1.3 | 222 | `size: 1.4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.25` |
-| `rock.mossy` | Boulder whose top-facing surfaces are blanketed in a thick cushion of green moss. | 2.9 × 2.3 | 1.3 | 292 | `size: 1.3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`moss: "#3f6a26"`<br/>`mossLight: "#6f9c38"`<br/>`mossAmount: 0.35` |
-| `rock.small` | A small cluster of 2-4 pebbles and stones (~0.3 m) for ground detail. | 0.6 × 0.2 | 0.3 | 118 | `size: 0.3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"` |
-| `rock.slab` | Flat layered slab / stepping stone, ~1.5 m wide and 0.4 m high, with a level top. | 1.5 × 0.5 | 0.9 | 194 | `width: 1.5`<br/>`height: 0.4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.2` |
-| `rock.spire` | Jagged pinnacle / standing rock, ~3.6 m high: a sheaf of leaning, chisel-tipped shards of different heights fused at the foot. | 2.2 × 4.2 | 1 | 596 | `height: 3.6`<br/>`width: 0.75`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.2` |
-| `rock.scree` | Rock fall / scree patch (~4 m across): one bigger block with a spill of smaller stones and pebbles. | 3.4 × 1.3 | 2.2 | 590 | `radius: 2`<br/>`size: 0.8`<br/>`count: 8`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.15` |
+| `rock.boulder` | Weathered field boulder: calm planed faces, worn round edges, a crack or two - the workhorse rock. Seeds vary between lumps, blocks, low, tall and wedge shapes. | 2.7 × 1.9 | 1.3 | 429 | `size: 1.4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.25` |
+| `rock.mossy` | Boulder whose top-facing surfaces are blanketed in a thick, ragged cushion of green moss. | 2.4 × 1.7 | 1.3 | 620 | `size: 1.3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`moss: "#4a6632"`<br/>`mossLight: "#839c50"`<br/>`mossAmount: 0.35` |
+| `rock.small` | A small cluster of 2-4 pebbles and stones (~0.3 m) for ground detail. | 0.5 × 0.2 | 0.3 | 144 | `size: 0.3`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"` |
+| `rock.slab` | Flat layered slab / stepping stone, ~1.5 m wide and 0.4 m high, with a level top. | 1.4 × 0.6 | 0.9 | 230 | `width: 1.5`<br/>`height: 0.4`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.2` |
+| `rock.spire` | Weathered pinnacle / standing rock, ~3.6 m high: leaning blades of different heights fused at the foot, with slanted worn tips. | 2.4 × 4.1 | 1 | 659 | `height: 3.6`<br/>`width: 0.75`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.2` |
+| `rock.scree` | Rock fall / scree patch (~4 m across): one bigger block with a spill of smaller stones and pebbles. | 3.6 × 1.0 | 2.2 | 584 | `radius: 2`<br/>`size: 0.8`<br/>`count: 8`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#9aa070"`<br/>`lichenAmount: 0.15` |
+| `rock.bluff` | Big cliff section (~34 m wide, 24 m high) facing +Z: tall buttresses and gullies, thick wavering beds, a stepped turf skyline and a fan of fallen blocks; the plain back is meant to be buried in a hillside. Its origin is at the foot of the face (place it where the slope begins). Overlap several (or scale them) for long escarpments. | 37.2 × 25.4 | 15 | 2963 | `width: 34`<br/>`height: 24`<br/>`depth: 11`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`grassAmount: 0.35` |
+| `rock.seastack` | Sea stack (~13 m high): a leaning tower of thick beds on a wave-cut foot with a dark wet skirt, a lower companion and a turf cap; stands in shallow water (reaches 1.5 m below y = 0). | 8.5 × 13.8 | 3.6 | 1350 | `height: 13`<br/>`width: 6`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`strata: "#5e5850"`<br/>`grass: "#84a84a"`<br/>`wet: "#4b4a45"`<br/>`grassAmount: 0.35` |
+| `rock.cluster` | Boulder group (~5 m across): two or three big boulders leaning together with smaller stones tucked around them; a ready-made focal point for slopes, shores and clearings. | 4.3 × 2.6 | 2.5 | 839 | `size: 1.5`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"`<br/>`lichen: "#8b9a5a"`<br/>`lichenAmount: 0.35` |
+| `rock.pebbles` | Bed of 6-9 rounded pebbles (~1 m across), sizes falling off outwards; for shores, stream banks and path edges. Casts no shadow. | 0.8 × 0.1 | 0.5 | 189 | `radius: 0.5`<br/>`size: 0.11`<br/>`count: 7`<br/>`base: "#77746c"`<br/>`top: "#bcb7aa"` |
+
+### ruin
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `ruin.wall` | Stretch of ruined ashlar wall (~4 x 2.6 m) facing +Z: uneven courses broken away to one side, a string course carved with frond reliefs, chipped blocks, moss on top and fallen stones in front. | 4.0 × 2.8 | 2.1 | 844 | `width: 4`<br/>`height: 2.6`<br/>`depth: 0.62`<br/>`base: "#7f7b72"`<br/>`top: "#cbc7bc"`<br/>`moss: "#71854a"`<br/>`mossAmount: 0.35` |
+| `ruin.column` | Weathered fluted column (~3.6 m) on a square plinth: drums slightly out of line, either broken off at a slant with a fallen drum beside it or still carrying its flared capital. | 1.8 × 2.1 | 0.8 | 514 | `height: 3.6`<br/>`radius: 0.36`<br/>`base: "#7f7b72"`<br/>`top: "#cbc7bc"`<br/>`moss: "#71854a"`<br/>`mossAmount: 0.35` |
+| `ruin.steps` | Flight of five worn stone steps (~2.6 m wide, rising 1.1 m towards -Z) between low cheek walls: hollowed treads, chipped nosings, a broken end block. The back is meant to run into a bank. | 3.4 × 1.4 | 1.8 | 822 | `width: 2.6`<br/>`height: 1.1`<br/>`steps: 5`<br/>`tread: 0.42`<br/>`base: "#7f7b72"`<br/>`top: "#cbc7bc"`<br/>`moss: "#71854a"`<br/>`mossAmount: 0.35` |
+| `ruin.arch` | Ruined gateway (~3.8 m wide, 3.8 m high) facing +Z: two block piers and a ring of wedge stones with a carved keystone; on some seeds one side of the ring has fallen. | 3.8 × 3.7 | 2 | 679 | `span: 2.1`<br/>`height: 3.7`<br/>`depth: 0.7`<br/>`base: "#7f7b72"`<br/>`top: "#cbc7bc"`<br/>`moss: "#71854a"`<br/>`mossAmount: 0.35` |
+| `ruin.floor` | Patch of ancient paving (~4 x 4 m), ragged at the edges: worn square flags, some cracked, sunken or missing, around a round centre stone carved with four frond reliefs. Lies nearly flush with the ground; put it on level terrain. | 4.0 × 0.3 | 2.2 | 570 | `size: 4`<br/>`thickness: 0.12`<br/>`base: "#7f7b72"`<br/>`top: "#cbc7bc"`<br/>`moss: "#71854a"`<br/>`mossAmount: 0.35` |
+
+### fence
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `fence.wood` | Rustic fence bay (3 m along X): split rails lashed to two rough posts, one rail sagging or broken on some seeds. Bays join end to end every `length` metres; set end: 1 for the closing post. | 3.3 × 1.6 | 1.5 | 324 | `length: 3`<br/>`height: 1.15`<br/>`rails: 2`<br/>`end: 0`<br/>`wood: ["#6b5f50","#b3a288"]` |
+
+### sign
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `sign.post` | Waymarker (~2.1 m): a crooked post with one to three hand-cut arrow boards pointing different ways, each with a worn painted stripe, wedged upright by stones. | 1.5 × 2.5 | 0.5 | 270 | `height: 2.1`<br/>`boards: 2`<br/>`wood: ["#6b5f50","#b3a288"]`<br/>`paint: "#c9b48a"`<br/>`base: "#6f6a60"`<br/>`top: "#b9b2a2"` |
+
+### bridge
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `bridge.plank` | Plank footbridge along X (6 m span, 1.6 m wide): two sagging log beams, uneven boards with a gap or two, rope hand lines on lashed posts. Its ends rest on y = 0; the deck arches 0.35 m above it. | 6.5 × 1.6 | 3.2 | 908 | `length: 6`<br/>`width: 1.6`<br/>`rise: 0.35`<br/>`rope: "#b9a67c"`<br/>`wood: ["#6b5f50","#b3a288"]` |
+
+### camp
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `camp.fire` | Camp fire (~1.2 m): a ring of soot-stained stones, charred logs leaning together over glowing embers and pulsing flames (lit: 0 for a cold hearth). | 1.2 × 0.8 | 0.65 | 585 | `size: 0.6`<br/>`lit: 1`<br/>`flame: "#ff9a3c"`<br/>`core: "#ffe08a"`<br/>`wood: ["#3a322b","#7d6c58"]`<br/>`base: "#6a655c"`<br/>`top: "#aba595"` |
+| `camp.leanto` | Lean-to shelter (~3 m wide, 1.9 m high) open towards +Z: forked posts, a ridge pole and rafters under a patched, sagging cloth held by ropes and pegs, with a bedroll on straw inside. | 3.4 × 2.3 | 1.9 | 638 | `width: 2.8`<br/>`height: 1.85`<br/>`depth: 2.2`<br/>`cloth: "#c9b68f"`<br/>`patch: "#8f9a78"`<br/>`blanket: "#8c5f4a"`<br/>`wood: ["#6b5f50","#b3a288"]` |
+| `camp.firewood` | Stack of split firewood (~1.4 m wide, 0.75 m high) held by two stakes, bark up on the top row, a few billets fallen in front. | 1.6 × 1.1 | 0.85 | 572 | `width: 1.4`<br/>`height: 0.75`<br/>`length: 0.5`<br/>`bark: ["#574c40","#9c8b74"]`<br/>`wood: ["#e6d5b0","#cdb68c","#a98c62"]` |
+
+### marker
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `marker.cairn` | Wayside cairn (~1.1 m): flat stones balanced in a tapering stack on a rough base, with a weathered cloth strip on a twig that moves in the wind. | 0.9 × 1.3 | 0.5 | 647 | `height: 1.1`<br/>`ribbon: "#b5654a"`<br/>`base: "#6f6a60"`<br/>`top: "#bfb8a8"`<br/>`lichen: "#8f9a62"`<br/>`lichenAmount: 0.3` |
+
+### stone
+
+| 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
+| --- | --- | --- | --- | --- | --- |
+| `stone.stepping` | Row of stepping stones along X (~4 m): five flat-topped stones with dark wet flanks, reaching 0.5 m below y = 0 so they stand in shallow water; tops lie ~0.18 m above it. | 4.4 × 0.8 | 2 | 458 | `length: 4`<br/>`count: 5`<br/>`size: 0.42`<br/>`top: "#b9b2a2"`<br/>`base: "#6f6a60"`<br/>`wet: "#4f4e48"`<br/>`lichen: "#87965a"`<br/>`lichenAmount: 0.3` |
