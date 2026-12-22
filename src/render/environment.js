@@ -33,13 +33,16 @@ export const HIGH_CAMERA = 40;
  * A camera high above the ground (top views, high flights) needs the cascades to reach the ground
  * (far) and wastes nothing on the air in front of it (depthStart); anything at walking or low flying
  * height starts them at the camera. depthStart never exceeds 2 x altitude or the nearest visible ground.
+ * `capped` (phones): far stays within MOBILE_SHADOWS.highFar x shadowFar, or 1.5 x the nearest visible ground
+ * when even that is farther (ground first seen beyond 4 x altitude, almost edge-on, does not count).
  */
-export function shadowSpan({ altitude, dirY, groundDepth = Infinity, shadowFar, cameraFar = Infinity }) {
+export function shadowSpan({ altitude, dirY, groundDepth = Infinity, shadowFar, cameraFar = Infinity, capped = false }) {
   const alt = Math.max(0, altitude);
   const groundDist = alt / Math.max(-dirY, 0.15);
   const high = alt > HIGH_CAMERA && groundDist > shadowFar * 0.6;
   if (!high) return { high, far: shadowFar, depthStart: 0 };
-  return { high, far: Math.min(groundDist * 1.3, cameraFar), depthStart: Math.min(groundDist * 0.8, groundDepth * 0.8, alt * 2) };
+  const cap = capped ? Math.max(shadowFar * MOBILE_SHADOWS.highFar, Math.min(groundDepth * 1.5, alt * 4)) : Infinity;
+  return { high, far: Math.min(groundDist * 1.3, cameraFar, cap), depthStart: Math.min(groundDist * 0.8, groundDepth * 0.8, alt * 2) };
 }
 
 /** Nearest view depth at which a perspective camera's frustum reaches the plane `altitude` below it. */
@@ -281,7 +284,7 @@ export class Environment {
     this.shadowRange = range;
     this.shadowFar = far ?? range * 4.3;
     if (this.sun.shadow.mobile) this.shadowFar = Math.min(this.shadowFar, MOBILE_SHADOWS.far);
-    this.sun.shadow.camera.far = this.shadowFar;
+    this.sun.shadow.camera.far = this.sun.shadow.range = this.shadowFar;
     return this;
   }
 
@@ -370,10 +373,13 @@ export class Environment {
     let dir = view?.dir;
     if (dir) camera.updateMatrixWorld();
     else dir = camera.getWorldDirection(_dir); // also brings camera.matrixWorld up to date
+    const sh = this.sun.shadow;
     const altitude = view?.altitude ?? camera.position.y - (focus ? focus.y : 0);
-    const span = shadowSpan({ altitude, dirY: dir.y, groundDepth: groundDepth(camera, altitude), shadowFar: this.shadowFar, cameraFar: camera.far });
-    this.sun.shadow.depthStart = span.depthStart;
-    if (this.sun.shadow.camera.far !== span.far) this.sun.shadow.camera.far = span.far;
+    const span = shadowSpan({ altitude, dirY: dir.y, groundDepth: groundDepth(camera, altitude), shadowFar: this.shadowFar, cameraFar: camera.far, capped: sh.mobile });
+    sh.depthStart = span.depthStart;
+    sh.camera.far = span.far;
+    sh.altitude = Math.max(0, altitude);
+    sh.high = span.high;
     const now = u.uTime.value;
     const dt = this._lastTime === null ? 0 : now - this._lastTime;
     if (this._lastTime === null) u.uCloudOffset.value.copy(this._cloudSpeed).multiplyScalar(now);
