@@ -8,9 +8,9 @@ DepthTexture），之后是几道手写的全屏 pass。所有效果默认都很
 
 ```
 scene ──► sceneRT（HalfFloat 线性、MSAA、DepthTexture + stencil）
-          └─ mask：被 setMask 标记的材质（草、小花草）写 stencil=1，再转存到 sceneRT 的 alpha（1 = 普通，0 = 草）
+          └─ mask：被 setMask 标记的材质（草、小花草）写 stencil=1，在同一次渲染的末尾写进 alpha（1 = 普通，0 = 草），MSAA 只解析一次
 depth ──► AO（半分辨率，深度重建法线，12 采样，4×4 交错旋转）──► 双边模糊（存 AO + 线性深度）
-colour ─► 泛光：预过滤（阈值 0.95，½）──► 降采样链（¼ … 1/32）──► tent 升采样叠加
+colour ─► 泛光：预过滤（阈值 0.75，¼）──► 降采样链（… 1/32）──► tent 升采样叠加
 colour + depth ─► 光束（¼ 分辨率，从太阳屏幕位置径向模糊，只取天空像素；太阳不在画面内时整个跳过）
 colour ─► 半分辨率副本（仅开启景深时）
 composite：景深 → AO（朝 uShadowTint 着色相乘，随雾淡出）→ 描边 → 泛光 → 光束 → 调色
@@ -54,7 +54,7 @@ post.passes / post.stats               // 上一帧跑过的 pass、场景 draw 
 | --- | --- | --- |
 | `low` | 无后期（画布自带 MSAA） | 1 |
 | `gallery` | MSAA + FXAA + 调色 + 暗角（画廊 / 示例默认） | 2 |
-| `medium` | MSAA + FXAA + 调色 + 泛光 | 1.5 |
+| `medium` | FXAA + 调色 + 泛光（3 级），无深度贴图 / stencil / mask；画面小于约 0.35 MP 时才开 MSAA | 1.5 |
 | `high` | 全部：AO、描边、泛光、光束、调色、FXAA | 2 |
 | `ultra` | 同 high，8× MSAA、全分辨率 AO、16 采样 | 2 |
 
