@@ -15,6 +15,7 @@ mode：`field` 时玩家能走、野怪会来；`talk | battle | menu | cut` 时
 
 `game.actors.add(kind, { x, y, z, yaw, scale }) -> Actor`，`remove(actor)`，`prepare(kind)`。
 Actor：`x y z yaw heading speed scale visible fade flash mood look{yaw,pitch} seed`，`play(anim, { duration, then, speed, restart }) -> Promise`，`faceTo(x, z)`。y 由持有者每帧设为 `game.ground.heightAt(x, z)`。模型朝 +Z；yaw 0 朝 +Z（南），正方向转向 +X（东）。
+层上还有：`ground`（桥面的法线）、`dark` 0..1 与 `lamp(x, z)`（夜里提亮、灯下染黄，由 story 写）、`soft(x, z, 高)`（树叶，由 stage 写）。白天逆光或在荫里的人由 `fill()` 补一层暖光，脸不发灰。
 定义：`defineActor({ id, size, height, radius, far, stride, lean, capacity, model(level 0..2) -> { mesh, rig }, pose(out, a) })`；pose 每帧先得到全 0 的 16 个通道，读 `a.anim, a.animTime, a.speed, a.phase, a.time, a.seed, a.look, a.mood, a.duration`，写通道与 `BODY.lift/pitch/roll/squash`。骨架与建模件：`src/assets/animals-kit.js`。最多 20 根骨头。顶点色，合并成一个网格；材质统一。
 三角面：主角 L0 ≤ 3500，其余人 ≤ 2600，妖怪 ≤ 2200；L1 约 40%，L2 约 12%。
 
@@ -36,7 +37,8 @@ act(state, choice) -> Event[]    // 改写 state
 // choice: { talisman?: id, element?: 引气的五行, action: { type: 'move', id } | { type: 'switch', index } | { type: 'catch', grade: 'ok'|'good'|'perfect' } | { type: 'flee' } | { type: 'replace', index } }
 ```
 Yao（可存档的普通对象）：`{ uid, id, name, level, xp, hp, maxHp, moves: id[], status: { kind, turns }|null }`，由 `createYao(id, level, { rng, uid })`、`heal(yao)` 产生。
-Event：`{ type, side: 'me'|'foe', … }`，type：`turn, talisman{id}, move{id, kind, element}, damage{amount, effect, link, hp, maxHp}, heal{amount, hp}, status{kind}, statusEnd, tick{amount, hp}, stunned, guard, link{element}, qi{me, foe}, switch{index}, faint, next{index}, catchTry{chance, grade, ok}, caught{yao}, flee{ok}, over{outcome}, text{text}`。伤害类事件的 side 是**挨打的一方**。
+Event：`{ type, side: 'me'|'foe', … }`，type：`turn, talisman{id}, move{id, kind, element}, damage{amount, effect, link, hp, maxHp}, heal{amount, hp}, status{kind}, statusEnd, tick{amount, hp}, stunned, guard, link{element}, qi{me, foe}, switch{index}, faint, next{index}, catchTry{chance, grade, ok}, caught{yao}, flee{ok}, over{outcome}, text{text}`。伤害类事件的 side 是**挨打的一方**。另有 `habit{kind, side, text}`（脾气发作）；`damage` 可带 `soft` / `hard`（被脾气减轻或加重时，脾气的名字）。
+`threat(state, { talisman, index }) -> 这一回合约挨多少`，`habit(state, side) -> { kind, on, … }`，`legal().threat`。剧情旗标 `lost_<npc>`：连输几次，第三次起对手放轻。
 
 `team.js`：`gainXp(team, foes, { fought: index[], kind, flags }) -> [{ uid, gained, from, to, learned: moveId[] }]`，`need(level)`，`canEvolve(yao, flags)`，`evolve(yao)`，`restore(team)`，`addToTeam(state, yao) -> 'team'|'home'`（随行上限 6）。
 
@@ -45,12 +47,14 @@ Event：`{ type, side: 'me'|'foe', … }`，type：`turn, talisman{id}, move{id,
 `await game.stage.fight(spec) -> { outcome: 'win'|'lost'|'caught'|'fled', caught, report }`
 spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win, lose } }, actor?: 野怪的 Actor, opening, place?: { x, z, axis: [x, z], radius }, canFlee, canCatch, sure, choose: 0|3（切磋选三只）, tutorial?: 'fight'|'pact', music }`。
 它负责：选平地（不改地形）、双方滑入站位、镜头（`game.rig.shot`，被地形、房屋、树挡住就换备选机位）、让围着的野怪退开、逐事件演出（动作、数字、粒子、文字并行，单回合 ≤ 2.5 秒，2× 速）、收妖演出、发经验、学招、写回 `game.state.party`、把活着的野怪放走或移除、把镜头还回去。不处理剧情。
+机位（`place.js`）：依次试各个方向，绕开地形、房屋、树叶（`pickView`），主角和围观的人不得站在镜头与双方之间（`inTheWay`）；实在绕不开的围观者这一镜先不画，换镜或收场时回来。宽屏上符纸在右、妖怪在左。
 
 ## 野外 `field/`
 
-- `ground.js` `createGround(map)`：在 `groundOf` 上加 `COLLIDERS` 方盒与 `DECKS` 桥面：`heightAt, waterAt, inBounds, props.resolve, normalAt, sight(ax, ay, az, bx, by, bz) -> 0..1`（镜头扫掠：第一个遮挡物处的比例）。
+- `ground.js` `createGround(map)`：在 `groundOf` 上加 `COLLIDERS` 方盒与 `DECKS` 桥面：`heightAt, waterAt, inBounds, props.resolve, normalAt, sight(ax, ay, az, bx, by, bz) -> 0..1`（镜头扫掠：第一个遮挡物处的比例；第七个参数 `false`：不算细柱子）；`rails`（跨不过去的细长物：栏杆、篱笆、晾衣绳，`[ax, az, bx, bz]`）。
+- `route.js` `Route`：纸鹤带路用的寻路，`next(x, z, ahead)`；`story/guide.js` 让纸鹤飞在前面。`puffs.js`：脚下的尘与草屑。
 - `player.js`：`x y z yaw actor control`，`teleport(x, z, yaw)`，`walkTo(x, z, { run }) -> Promise`，`face(x, z)`，`setHero('mang'|'dong')`。走 4.5、跑 7 m/s；能跳；不能游泳，深水边停住；自动沿 `stepWalk`（explore/physics.js，可传参数表）。
-- `camera.js` `CameraRig`：第三人称跟随，拖动环视，被挡则拉近；`shot({ from: [x,y,z], at: [x,y,z], fov, seconds }) -> Promise`，`track(fn)`（每帧返回 `{ from, at }`），`release(seconds)`，`shake(k)`。
+- `camera.js` `CameraRig`：第三人称跟随，拖动环视，被挡则拉近；`shot({ from: [x,y,z], at: [x,y,z], fov, seconds }) -> Promise`，`track(fn)`（每帧返回 `{ from, at }`），`release(seconds, { yaw })`（那个方向贴着墙、树干或树叶时，转到最近的空处），`shake(k)`。宽画面上，对话时 `shot` 自动把主体抬高，让开下面的字（`words: false` 关掉）。
 - `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed')`；键盘 WASD/方向键/Shift/空格/E/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
 - `companion.js`：领头的妖怪跟在脚边；`refresh()` 在队伍变化后调用；`visible`。
 - `wild.js` `Wild`：按 `REGIONS` 布置野怪，保底数量，近处才模拟；性情见 research/mechanics.md 6.10【核对】后的参数。`enabled`，`list`（`{ species, level, actor, state, region, home }`），`spawn({ species, level, x, z, still })`，`remove(w, { seconds })`（之后在别处补）`release(w)`（战后放走，10 秒不理人），`calm(regionId)`（该区更温和）。碰到时调用 `wild.onContact(w, opening)`（由 story 设置）。头顶标记用 `ui.anchor`。
@@ -61,12 +65,13 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 `{ v: 1, hero, step, flags: {}, party: Yao[], home: Yao[], bag: { paper }, talismans: id[], loadout: id[], seen: {}, caught: {}, seals: [], pos: [x, z, yaw], hour, rest: 歇脚亭 id, time }`。
 `save.js` `createStore()`：`load() save(state) clear() exportCode(state) importCode(text) setting(key) set(key, value)`；localStorage 不可用时用 `window.name` 留住刷新，再提供导出码。
 开发钩子：`game.story.jump(stepId)` 直接到某一步（带合理队伍），`?step=hall` 同效。
+`frame(actor)`：越过主角肩头看说话的人；他挪了地方会重新取景。`meet(actor)`：切磋后两人面对面站好。`overtake(id)`：有人跑来搭话，被篱笆挡住就切到这一侧。`lawn`：这一圈草伏倒。`town/finding.js`：野外可看的小物件。
 
 ## 界面 `ui/`
 
 `createUI({ root, isTouch, game })`：
-`loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
-`battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，`battle.speed`（1 或 2）。
+`loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新；`tone: 'quest'` 的目标在画面外时贴着边，带箭头和距离）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
+`battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，结算可带 `tip`（输了以后的一句建议），`reset()`（回标题时收掉所有层），`battle.speed`（1 或 2）。
 手机竖屏优先，按钮 ≥ 44 px，单手可打完一场；电脑可全键盘。
 
 ## 声音 `audio/`

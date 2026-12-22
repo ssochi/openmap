@@ -42,7 +42,7 @@ export async function warmAssets(plan, onProgress = () => {}) {
 }
 
 const WAKE = 8000; // ms a lost picture may take to come back before the player is asked to open the page again
-const WOODS = [0.9, 0.7]; // detail on phones: upright, sideways
+const WOODS = [0.9, 0.58]; // detail on phones: upright, sideways
 const COMPILE = 30000; // ms: a driver that never says it is ready
 
 export class Engine {
@@ -158,7 +158,7 @@ export class Engine {
 
   detail() {
     // A phone held sideways sees twice as much of the woods as an upright one: lighter trees a little earlier.
-    const wide = this.mobile ? WOODS[this.camera.aspect > 1 ? 1 : 0] : 1, d = this.quality === 'low' ? Math.min(0.75, this.drs.detail) : Math.max(0.6, this.drs.detail * wide), { world, map } = this;
+    const wide = this.mobile ? WOODS[this.camera.aspect > 1 ? 1 : 0] : 1, d = this.quality === 'low' ? Math.min(0.75, this.drs.detail) : Math.max(0.5, this.drs.detail * wide), { world, map } = this;
     if (!world) return;
     map.scatterer.setDetailScale?.(d);
     world.grass?.setDetailScale?.(d);

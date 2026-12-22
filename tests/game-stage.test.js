@@ -332,3 +332,14 @@ test('nobody can stand: no fight, no harm', { skip }, async () => {
   for (const y of t.game.state.party) y.hp = 0;
   assert.equal((await t.fight(spec)).outcome, 'lost');
 });
+
+test('townspeople who stand in the circle step out of it, and are back where they were afterwards', { skip }, async () => {
+  const { game, stage, fight, wild } = await makeGame({ plan: [0], hpMe: 1 }), spec = wild('weishan', 3), aunt = game.actors.add('luoshen', { x: 0.8, z: 0.6 });
+  game.story = { folk: { list: [{ actor: aunt }] } };
+  let least = Infinity;
+  const update = stage.update.bind(stage);
+  stage.update = (dt) => { update(dt); if (stage.active && stage.since > 4) least = Math.min(least, Math.hypot(aunt.x - stage.at.x, aunt.z - stage.at.z)); };
+  await fight(spec);
+  assert.ok(least > stage.pressed.radius - 0.3, `${least} m from the middle`);
+  assert.deepEqual([aunt.x, aunt.z, aunt.visible], [0.8, 0.6, true]);
+});

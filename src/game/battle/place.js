@@ -178,17 +178,31 @@ export function frame(points, { yaw, pitch, tanV, aspect, rect = [-0.7, 0.7, -0.
   return { from, at: from.map((v, i) => v + f[i] * distance), distance };
 }
 
+const SWAY = 0.07; // the lens of a waiting fight swings this far around it (stage.js, radians)
+
+/** 1 when nothing grows within two metres before the lens, wherever it swings; less the nearer it stands. */
+export function elbowRoom(ground, soft, { from: [x, y, z], at }, spread) {
+  const fx = at[0] - x, fy = at[1] - y, fz = at[2] - z, l = hypot(fx, fz) || 1;
+  for (let d = 0; d <= 2; d += 0.4) for (const s of [0, -0.5, 0.5, -1, 1]) {
+    const w = s * (spread * d + SWAY * l), px = x + (fx * d + fz * w) / l, pz = z + (fz * d - fx * w) / l;
+    if (soft(px, pz, max(0.3, y + (fy * d) / l - ground.heightAt(px, pz)))) return 0.62 + 0.14 * d;
+  }
+  return 1;
+}
+
 /**
  * Tries views in order: { from, at } with nothing between the camera and any of `see` ([x, y, z]), half a metre above the
- * ground. Returns the first good one, else the best of them; `clear` is 0..1.
+ * ground. Returns the first good one, else the best of them; `clear` is 0..1. With `spread`, the tangent of half the width
+ * of the picture, stems and leaves right before the lens count too, although they hide nobody: they fill the picture.
  */
-export function pickView(ground, views, see, soft = null) {
+export function pickView(ground, views, see, soft = null, spread = 0) {
   let best = null;
   for (const v of views) {
     const [x, y, z] = v.from, floor = ground.heightAt(x, z), water = ground.waterAt(x, z);
     let clear = 1;
     for (const p of see) clear = min(clear, clearness(ground, soft, p[0], p[1], p[2], x, y, z));
     if (y < max(floor, water) + 0.45) clear = min(clear, 0.5);
+    if (soft && spread) clear = min(clear, elbowRoom(ground, soft, v, spread));
     if (!best || clear > best.clear + 0.02) best = { ...v, clear };
     if (clear > 0.985) break;
   }
@@ -207,4 +221,11 @@ export function inTheWay({ from, at }, see, people, spread = 0.7) {
     if (ahead > -p.r && ahead < 3.2 && aside < max(ahead, 0) * spread + p.r + 0.25) return true;
     return see.some((b) => { const dx = b.x - x, dz = b.z - z, l = hypot(dx, dz) || 1, k = (px * dx + pz * dz) / l; return k > 0 && k < l - b.r && abs(px * dz - pz * dx) / l < b.r + p.r + 0.15; });
   });
+}
+
+/** Where a point [x, y, z] lies in the picture of a view: [right, up], -1..1 at the edges. */
+export function inPicture({ from, at }, p, tanV, aspect) {
+  const f = [0, 1, 2].map((i) => at[i] - from[i]), l = hypot(...f) || 1, flat = hypot(f[0], f[2]) || 1, d = [0, 1, 2].map((i) => p[i] - from[i]);
+  const ahead = (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) / l, right = (d[2] * f[0] - d[0] * f[2]) / flat, up = (d[1] * flat - ((d[0] * f[0] + d[2] * f[2]) * f[1]) / flat) / l;
+  return ahead > 0 ? [right / ahead / tanV / aspect, up / ahead / tanV] : [NaN, NaN];
 }

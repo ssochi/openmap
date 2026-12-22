@@ -385,9 +385,10 @@ export const PLAY = {
       await s.call(SCENES.end);
       s.hero('idle');
       s.flags.end = true;
-      rig.shot({ from: from(-40, 8.6, -60), at: silos, fov: 46, seconds: 0 }); // the last picture: the lamps, and room in the sky for the words
+      const last = [silos[0], silos[1] + (rig.portrait ? 0 : 6), silos[2]];
+      rig.shot({ from: from(-40, 8.6, -60), at: last, fov: 46, seconds: 0 }); // the last picture: the lamps, and room in the sky for the words
       await s.wait(0.05);
-      rig.shot({ from: from(-47, 12.4, -58), at: silos, fov: 46, seconds: 9 });
+      rig.shot({ from: from(-47, 12.4, -58), at: last, fov: 46, seconds: 9 });
       for (const [title, sub] of WORDS.credits) { ui.banner(title, sub); await s.wait(3.4); }
     }, 'cut');
     s.next('free', 'free');
