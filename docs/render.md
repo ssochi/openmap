@@ -8,7 +8,8 @@
 | --- | --- |
 | `src/render/lighting.js` | 光照补丁（唯一入口 `applyLighting`）、每材质参数 `LIT_DEFAULTS` |
 | `src/render/materials.js` | 材质描述符 → 缓存的 three 材质（`makeMaterial`）、`fadedMaterial`、`adoptMaterials` |
-| `src/render/shadows.js` | 三级联太阳阴影 `CascadedSunShadow`、`createSun`、`configureRenderer(renderer)` |
+| `src/render/shadows.js` | 三级联太阳阴影 `CascadedSunShadow`（手机两级）、`createSun`、`configureRenderer(renderer)` |
+| `src/render/casters.js` | 只投影用的几何与材质：合并后的位置 / 风 / 镂空 uv + 一个只写深度的程序 |
 | `src/render/timeofday.js` | 纯 JS：预设插值、太阳轨迹、月亮、天气混合（有单元测试） |
 | `src/render/environment.js` | `Environment`：时间 / 预设 / 天气 / 点光源 / 天空，写 `sceneUniforms` |
 | `src/render/presets.js` | 外观预设（关键帧，带 `hour` 的参与昼夜循环） |
@@ -76,6 +77,31 @@ three r187 原生 `SunLight` 的级联阴影（一张图集、每级单独裁剪
 - `map.environment({ shadowRange })`：旧参数，阴影距离 = `shadowRange × 4.3`（140 → 600 m）；也可直接给 `shadowFar`。
 - 渲染器设置：`configureRenderer(renderer)`（PCF 阴影）。
 
+### 手机（`mobile` 着色器档）
+
+两级、各 1024 纹素。近级 0 – 35 m，每次都重画；远级画一次后**保留**，只在需要时重画：
+
+- 远级的盒子装下"相机脚下、阴影距离以内的整圈地面"再加漂移余量，所以原地转身从不重画。相机很高时用地面高度定中心；
+  低头看时范围缩小到视锥真正落在地面上的那一圈。
+- 盒子大小按 1.25 倍分档：不够时立即放大，连续 90 次阴影 pass 都嫌大才缩小。飞行时阴影距离最多是设定值的 1.5 倍
+  （`MOBILE_SHADOWS.highFar`），除非最近的可见地面更远。
+- 重画条件（`FAR_REFIT`）：相机水平移动超过范围的 6 %（约 13 m，沿移动方向预留提前量，跑步时约每 20 m 一次）、脚下地面高度变化 12 %、
+  太阳转过 0.016 弧度（时间流动时约每 10 帧一次）、阴影距离设置改变、或调用 `refreshFar()`。
+- `tests/render-shadows.test.js` 沿转身、跑步、起飞、飞行、点头、时间流动的路径统计重画次数，并检查可见地面始终在盒子里。
+
+### 投影物体
+
+散布的素材用单独的投影批次（`src/world/scatterBatches.js`），每个级联一份列表，细节等级见 `CASTER_RULES`：
+
+| | 近（0） | 中（1） | 远（最后一级） |
+| --- | --- | --- | --- |
+| 桌面 | 等级 0 | ≥ 0.6 m，等级 1 | ≥ 1.4 m，等级 2 |
+| 手机 | ≥ 0.7 m，等级 1；树从 45 m 起等级 2、200 m 起等级 3 | — | ≥ 2.2 m 且 ≥ 3 纹素，等级 2；树从 80 m 起等级 3 |
+
+- 手机近级里的树、石头和大件道具用画面上看到的那个种子投影，影子与模型轮廓一致。
+- 投影网格的 `material` 与 `customDepthMaterial` 是同一个原始深度程序，`renderer.compileAsync()` 不会为它们编译颜色着色器，
+  预编译的就是阴影 pass 实际使用的程序。
+
 ## 环境 API
 
 ```js
@@ -84,6 +110,8 @@ map.environment({
   time: 9.5,              // 小时 0..24：在带 hour 的预设之间平滑插值，太阳沿弧线运行，夜里月亮为主光
   weather: 'overcast',    // 无 hour 的预设作为天气叠加（只在白天改变颜色，云量总是生效）
   elevation, azimuth,     // 固定主光方向（度；仅在没有 time 时）
+  sun: { elevation, azimuth },  // `time` 这一刻的主光方向（等同 look.sun）：前后 1.5 小时内完全生效，到 4 小时淡出，之后太阳跟着时钟走
+  lookTime,               // look / sun 是为哪个钟点调的（默认就是 time）
   fogNear, fogFar,        // 旧参数：换算成雾密度倍率（30..849 m ≈ 预设密度）
   fogDensity,             // 直接指定雾密度（/m）
   cloudCover,             // 覆盖预设的云量
