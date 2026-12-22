@@ -22,8 +22,8 @@ const boxHit = (b, x, z, r) => {
 /**
  * The best circle around (x, z) -> { x, y, z, radius, axis: [dx, dz], gap, forced }. axis points from the companion to
  * the foe; `toward` ([dx, dz]) is the direction the player already faces them. boxes: solid boxes
- * { x, z, hw, hd, rotation }; soft(x, z): true where a bush would be in the way (avoided, not forbidden),
- * 'tall' where bamboo is.
+ * { x, z, hw, hd, rotation }; soft(x, z, height): true where a bush or leaves would be in the way
+ * (avoided, not forbidden).
  * forced: nothing fits, this is the least bad spot.
  */
 export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = null, reach = PLACE.reach }) {
@@ -78,24 +78,35 @@ export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = nu
   return finishPlace(ground, { x: cx, z: cz, radius, forced }, toward, soft);
 }
 
+const CROWNS = { // [from this height up, radius] of the leaves at scale 1: nothing solid, but a curtain in front of the lens
+  bamboo: [[0, 0.95], [2, 2.4]], pine: [[0, 2.5]], blossom: [[2, 2.6], [2.8, 3.5]], birch: [[3, 2.1]], elder: [[0, 1.4], [2.8, 3]], oak: [[2.2, 1.6], [3.8, 4.8]],
+};
+
 /**
- * Bushes among the instances of a map as circles x, z, radius, ...: walked through, but they hide a fighter. Rows (hedges,
- * tea, crops) lie along their local x axis. With `tall` the clumps of bamboo instead: they hide them at any height.
+ * What one walks through but does not see through, among the instances of a map: [x, z, radius, from, to] with heights
+ * above the ground. Rows (hedges, tea, crops) lie along their local x axis.
  */
-export function bushes(instances = [], tall = false) {
-  const list = [];
+export function covers(instances = []) {
+  const list = [], top = PLACE.bush;
   for (const i of instances) {
-    if (tall !== (i.name === 'tree.bamboo')) continue;
-    const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0);
-    if (tall) list.push(i.x, i.z, 0.95 * s);
-    else if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push(i.x + c * u * s, i.z + n * u * s, 0.45 * s);
-    else if (/^(bush|reed|bamboo|grass\.pampas)/.test(i.name)) list.push(i.x, i.z, 0.7 * s);
+    const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0), crown = i.name.startsWith('tree.') && CROWNS[i.name.slice(5)];
+    if (crown) for (const [from, r] of crown) list.push([i.x, i.z, r * s, from * s, Infinity]);
+    else if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push([i.x + c * u * s, i.z + n * u * s, 0.45 * s + 0.35, 0, top]);
+    else if (/^(bush|reed|grass\.pampas)/.test(i.name)) list.push([i.x, i.z, 0.7 * s + 0.35, 0, top]);
   }
   return list;
 }
 
+/** covers() -> soft(x, z, height above the ground = 0.3): is something in the way there? */
+export function hides(list) {
+  if (!list.length) return null;
+  const S = 4, cells = new Map(), key = (i, j) => i * 4096 + j;
+  for (const c of list) for (let i = Math.floor((c[0] - c[2]) / S); i <= Math.floor((c[0] + c[2]) / S); i++) for (let j = Math.floor((c[1] - c[2]) / S); j <= Math.floor((c[1] + c[2]) / S); j++) { const k = key(i, j); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(c); }
+  return (x, z, h = 0.3) => !!cells.get(key(Math.floor(x / S), Math.floor(z / S)))?.some((c) => h >= c[3] && h < c[4] && (x - c[0]) ** 2 + (z - c[1]) ** 2 < c[2] * c[2]);
+}
+
 /**
- * How well b sees a, 0..1: ground, houses, rocks and bushes hide it, tree trunks in between spoil the picture.
+ * How well b sees a, 0..1: ground, houses, rocks, bushes and leaves hide it, tree trunks in between spoil the picture.
  * ground.trunk() is optional.
  */
 const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
@@ -104,8 +115,7 @@ const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
   if (trunk < 1) open = min(open, 0.35 + 0.4 * trunk);
   if (soft) for (let n = ceil(hypot(bx - ax, bz - az) / 0.35), i = 2; i <= n; i++) { // the first steps are the fighter's own place
     const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-    const s = soft(x, z);
-    if (s && (s === 'tall' || ay + (by - ay) * t < ground.heightAt(x, z) + PLACE.bush)) return min(open, 0.6 * t);
+    if (soft(x, z, max(0.3, ay + (by - ay) * t - ground.heightAt(x, z)))) return min(open, 0.6 * t);
   }
   return open;
 };

@@ -9,13 +9,12 @@
 //   view   what the camera shows: compose(kind) frames bodies, look(kind, seconds) goes there, drift() breathes
 import { STATUS } from '../data/elements.js';
 import { COLLIDERS } from '../data/places.js';
-import { PropGrid } from '../../explore/collision.js';
 import { addToTeam, gainXp } from '../team.js';
 import { rng } from '../../modeler/math.js';
 import { YAO } from '../data/yao.js';
 import { act, habit, legal, startBattle } from './rules.js';
 import { advice } from './advice.js';
-import { bushes, finishPlace, findPlace, frame, pickView, stations } from './place.js';
+import { covers, finishPlace, findPlace, frame, hides, pickView, stations } from './place.js';
 import { BattleFx, CAST, LAND, PICTURE, TALISMAN, TINT, aura, drawInAir, pressGrass, ribbon, statusTick } from './fx.js';
 
 const { PI, sin, cos, min, max, hypot, atan2 } = Math, RAD = PI / 180;
@@ -74,8 +73,7 @@ export class BattleStage {
     this.r = rng('stage');
     this.reset();
     // Bushes are not solid for a walker, but they hide a fighter.
-    const p = { x: 0, z: 0 }, [low, tall] = [false, true].map((t) => { const list = bushes(game.map?.scatterer?.instances, t); return list.length ? new PropGrid(list, game.map.size) : null; });
-    this.soft = (low || tall) && ((x, z) => (tall?.resolve(x, z, p) ? 'tall' : !!low?.resolve(x, z, p)));
+    this.soft = hides(covers(game.map?.scatterer?.instances));
     this.track = (dt) => this.camera(dt);
     const hurry = (e) => { if (this.playing && this.since > 0.12 && !e.target?.closest?.('button')) this.rush = RUSH; };
     globalThis.addEventListener?.('pointerdown', hurry);

@@ -69,6 +69,7 @@ void main() {
   vec3 eye = cameraPosition - p;
   float dist = length(eye);
   vec4 mv;
+  if (vKind < 6 || vKind == 8 || vKind == 12 || vKind == 13 || vKind == 15) size = min(size, dist * 0.075); // what flies past the lens does not fill the picture
   if (vKind == 14) { // lies on the ground
     vec3 n = normalize(uPlane), s = normalize(cross(n, vec3(0.0, 0.0, 1.0))), t = cross(s, n);
     p += (s * q.x + t * q.y) * size + n * 0.07;
