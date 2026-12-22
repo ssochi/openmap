@@ -19,6 +19,14 @@ const registry = new Map();
 const polyCache = new Map();
 const lodCache = new Map();
 const partsCache = new Map();
+const packed = new Map(); // key -> () => parts (pack.js)
+let recorder = null;
+
+/** Offer finished parts for a key of assetParts() (asset packs, pack.js). */
+export function setPackedParts(key, decode) { packed.set(key, decode); }
+
+/** Call fn({ key, name, parts }) for every part list assetParts() hands out (null stops): tools/asset-pack.mjs. */
+export function recordParts(fn) { recorder = fn; }
 
 export function defineAsset(name, def) {
   if (def.params && 'seed' in def.params) throw new Error(`Asset "${name}": "seed" is reserved (it selects the variant) and cannot be a param name`);
@@ -193,8 +201,9 @@ export function assetParts(name, opts = {}, lod = 0) {
   const def = assetInfo(name);
   if (lod && def.lod === false) lod = 0;
   const key = `${keyOf(name, opts)}|${lod}`;
-  let parts = partsCache.get(key);
-  if (!parts) {
+  let parts = partsCache.get(key) ?? packed.get(key)?.();
+  if (parts) partsCache.set(key, parts);
+  else {
     parts = polyToParts(assetLod(name, opts, lod));
     if (lod) {
       parts = parts.map((part) => (lodCastShadow(name, lod, part.desc) || part.desc.castShadow === false
@@ -202,6 +211,7 @@ export function assetParts(name, opts = {}, lod = 0) {
     }
     partsCache.set(key, parts);
   }
+  recorder?.({ key, name, parts });
   return parts;
 }
 

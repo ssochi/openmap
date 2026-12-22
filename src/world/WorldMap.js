@@ -6,7 +6,7 @@
 //   map.scatter('tree.oak', { density: 0.004, cluster: { scale: 60 } });
 //   map.grass({ density: 16 });
 //   const world = map.build(scene);   // -> three.js objects; world.update(camera, dt) every frame
-import { Group, Vector3 } from 'three';
+import { Box3, Group, Vector3 } from 'three';
 import { Environment } from '../render/environment.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { isMobileTier } from '../render/tier.js';
@@ -21,7 +21,7 @@ import { createWaterMaterial, createWaterMesh, floodFill, riverGeometry, seaGeom
 import { spline } from '../modeler/curves.js';
 import { GRASS_DEFAULTS, Grass } from './Grass.js';
 import { Scatter } from './Scatter.js';
-import { buildAsset } from '../assets/index.js';
+import { assetParts } from '../assets/index.js';
 import { createBackdrop } from './Backdrop.js';
 import { createLightShafts } from './LightShafts.js';
 import * as features from './features.js';
@@ -435,8 +435,9 @@ export class WorldMap {
     const footprint = (inst) => {
       if (!inst.name.startsWith('tree.') || inst.name === 'tree.dead') return 0;
       if (!crown.has(inst.name)) {
-        const b = buildAsset(inst.name, { seed: 1 }).bounds();
-        crown.set(inst.name, Math.max(b.size.x, b.size.z) * 0.42);
+        const box = new Box3();
+        for (const part of assetParts(inst.name, { seed: 1 })) box.union(part.geometry.boundingBox);
+        crown.set(inst.name, Math.max(box.max.x - box.min.x, box.max.z - box.min.z) * 0.42);
       }
       return crown.get(inst.name) * inst.scale;
     };
