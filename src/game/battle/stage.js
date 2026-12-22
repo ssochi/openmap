@@ -12,7 +12,9 @@ import { COLLIDERS } from '../data/places.js';
 import { PropGrid } from '../../explore/collision.js';
 import { addToTeam, gainXp } from '../team.js';
 import { rng } from '../../modeler/math.js';
-import { act, legal, startBattle } from './rules.js';
+import { YAO } from '../data/yao.js';
+import { act, habit, legal, startBattle } from './rules.js';
+import { advice } from './advice.js';
 import { bushes, finishPlace, findPlace, frame, pickView, stations } from './place.js';
 import { BattleFx, CAST, LAND, PICTURE, TALISMAN, TINT, aura, drawInAir, pressGrass, ribbon, statusTick } from './fx.js';
 
@@ -21,11 +23,30 @@ const linear = (k) => k, out = (k) => 1 - (1 - k) ** 3, inOut = (k) => k * k * (
 const other = (side) => (side === 'me' ? 'foe' : 'me');
 
 /** Rough seconds of each event at speed 1: rounds that would take longer than ROUND are played faster. */
-const SECONDS = { talisman: 0.75, move: 0.8, faint: 0.5, tick: 0.25, stunned: 0.4, switch: 0.6, next: 0.6 };
+const SECONDS = { talisman: 0.75, move: 0.85, habit: 0.3, faint: 0.5, tick: 0.25, stunned: 0.4, switch: 0.6, next: 0.6 };
 const ROUND = 2.3;
 /** Events that belong to the move or talisman before them. */
-const PART = new Set(['qi', 'damage', 'heal', 'status', 'statusEnd', 'guard', 'link', 'text', 'faint']);
+const PART = new Set(['qi', 'damage', 'heal', 'status', 'statusEnd', 'guard', 'link', 'text', 'faint', 'habit']);
 const RUSH = 6;
+
+/**
+ * How each of them goes about its plain blow. back: run-up (m) within `wind` s, `dash` s to the other one; rise: height of
+ * the leap; up: height it has at the end of the run-up already; side: how far it swings out; hops and hop: small jumps on
+ * the way and their height; turn: whole spins; push: how far it knocks the other one (< 0: pulls); slam: the ground shakes.
+ */
+const STYLE = {
+  plain: { back: 0.32, wind: 0.13, dash: 0.13, rise: 0.25 },
+  zaobeng: { back: 0.2, wind: 0.17, dash: 0.24, rise: 1.05, slam: true }, // comes down lid first
+  weishan: { back: 0.05, wind: 0.18, dash: 0.26, rise: 0.3, up: 0.45, turn: 1, push: 0.8 }, // floats over and slaps with a whirl
+  jieke: { back: 0.1, wind: 0.1, dash: 0.3, side: 0.9, hops: 4, hop: 0.07, push: 0.7 }, // sidles up
+  wulian: { back: 0.55, wind: 0.2, dash: 0.2 }, // rolls, eyes covered
+  dingdang: { back: 0.35, wind: 0.24, dash: 0.15, up: 1.15, push: 0.8 }, // climbs, then drops like a stone
+  juedun: { back: 1, wind: 0.32, dash: 0.16, push: 1.9, slam: true, paw: true }, // a long run-up, no brakes
+  dengdengta: { back: 0.05, wind: 0.1, dash: 0.28, side: -0.5, hops: 2, hop: 0.14, push: -0.9 }, // hangs on to the sleeve
+  dudeng: { back: 0.1, wind: 0.12, dash: 0.32, hops: 3, hop: 0.3 }, // one leg only
+  suisui: { back: 0.4, wind: 0.22, dash: 0.2, rise: 0.55, push: 1.4, slam: true },
+};
+STYLE.zaobeng2 = { ...STYLE.zaobeng, rise: 1.25, push: 1.3 };
 
 class Body {
   constructor(actor, own = false) {
@@ -53,8 +74,8 @@ export class BattleStage {
     this.r = rng('stage');
     this.reset();
     // Bushes are not solid for a walker, but they hide a fighter.
-    const list = bushes(game.map?.scatterer?.instances), grid = list.length ? new PropGrid(list, game.map.size) : null, p = { x: 0, z: 0 };
-    this.soft = grid && ((x, z) => grid.resolve(x, z, p));
+    const p = { x: 0, z: 0 }, [low, tall] = [false, true].map((t) => { const list = bushes(game.map?.scatterer?.instances, t); return list.length ? new PropGrid(list, game.map.size) : null; });
+    this.soft = (low || tall) && ((x, z) => (tall?.resolve(x, z, p) ? 'tall' : !!low?.resolve(x, z, p)));
     this.track = (dt) => this.camera(dt);
     const hurry = (e) => { if (this.playing && this.since > 0.12 && !e.target?.closest?.('button')) this.rush = RUSH; };
     globalThis.addEventListener?.('pointerdown', hurry);
@@ -72,7 +93,7 @@ export class BattleStage {
     this.cam = { from: [0, 0, 0], at: [0, 0, 1], fov: 50 }; // where it is
     this.old = { from: [0, 0, 0], at: [0, 0, 1], fov: 50 };
     this.k = 1; this.camSeconds = 1;
-    this.sway = 0; this.idle = false; this.swayTime = 0;
+    this.sway = 0; this.idle = false; this.swayTime = 0; this.punch = 0;
   }
 
   get speed() { return this.game.ui.battle.speed || 1; }
@@ -135,20 +156,24 @@ export class BattleStage {
     const floor = (b) => this.game.ground.heightAt(b.home.x, b.home.z); // where they will stand: they may still be on the way
     const add = (b, low = 0, high = 1, pad = 0) => { if (b) { const y = floor(b); pts.push([b.home.x, y + b.h * low, b.home.z], [b.home.x, y + b.h * high + pad, b.home.z]); if (pad) for (const s of [-1, 1]) pts.push([b.home.x + axis[1] * b.r * s, y + b.h * 0.5, b.home.z - axis[0] * b.r * s]); } };
     // Turn away from the axis (the hero stands on the other side), pitch, rectangle: [left, right, bottom, top].
-    let turns = tall ? [10, -10, 18, 4, -24] : [22, 30, 13, -15, 40, -30], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.2, 0.66] : [-0.54, 0.54, -0.34, 0.6], face = 0;
+    let turns = tall ? [10, -10, 18, 4, -24] : [26, 34, 16, -20, 42, -34], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.2, 0.66] : [-0.62, 0.62, -0.2, 0.7], face = 0; // above the panels
     const see = [];
     if (kind === 'fight') { add(me, 0, 1, 0.12); add(foe, 0, 1, 0.12); } else if (kind === 'wide') { add(me, 0, 1, 0.1); add(foe, 0, 1, 0.1); add(hero, 0.45, 1, 0.05); rect = tall ? [-0.86, 0.86, -0.05, 0.66] : [-0.72, 0.5, -0.24, 0.62]; } else if (kind === 'win') {
-      add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, -0.1, 0.62] : [-0.4, 0.4, -0.3, 0.62];
+      add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6]; // the card lies beside them, on phones below
+    } else if (kind === 'lost') {
+      add(me, 0, 1, 0.1); add(hero, 0, 1, 0.1); face = PI; turns = [-24, 24, -44, 44, 0]; pitches = [9, 17, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6];
     } else {
       const b = kind === 'me' ? me : kind === 'hero' ? hero : foe, s = kind === 'pact' ? 0.3 + b.h * 0.3 : 0.3, y = floor(b);
       pts.push([b.home.x, y - 0.05, b.home.z], [b.home.x, y + b.h + s, b.home.z], [b.home.x + axis[1] * (b.r + s), y + 0.3, b.home.z - axis[0] * (b.r + s)], [b.home.x - axis[1] * (b.r + s), y + 0.3, b.home.z + axis[0] * (b.r + s)]);
       if (kind === 'me' || kind === 'hero') { face = PI; turns = [-38, 38, -60, 60, -20]; } else turns = kind === 'pact' ? [34, 48, -34, 20, -52] : [22, 36, -22, 8, -40];
       pitches = [9, 16, 28]; rect = tall ? [-0.6, 0.6, 0, 0.6] : [-0.4, 0.4, -0.3, 0.55];
     }
-    for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
+    for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
     const views = [];
     for (const p of pitches) for (const t of turns) views.push(frame(pts, { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 }));
-    const v = pickView(this.game.ground, views, see, this.soft);
+    // The hero must not stand in front of the one he is there for.
+    const free = kind !== 'fight' ? views : views.filter(({ from: [x, , z] }) => [me, foe].every((b) => { const dx = b.home.x - x, dz = b.home.z - z, l = hypot(dx, dz), hx = hero.home.x - x, hz = hero.home.z - z, k = (hx * dx + hz * dz) / l; return k < 0 || k > l || Math.abs(hx * dz - hz * dx) / l > b.r + 0.5; }));
+    const v = pickView(this.game.ground, free.length ? free : views, see, this.soft);
     return { from: v.from, at: v.at, fov, clear: v.clear };
   }
 
@@ -172,6 +197,7 @@ export class BattleStage {
       for (let i = 0; i < 3; i++) { cam.from[i] = old.from[i] + (this.goal.from[i] - old.from[i]) * k; cam.at[i] = old.at[i] + (this.goal.at[i] - old.at[i]) * k; }
       cam.fov = old.fov + (this.goal.fov - old.fov) * k;
     }
+    this.punch *= Math.exp(-dt * 8);
     this.sway += ((this.idle ? 1 : 0) - this.sway) * min(1, dt * 1.5);
     this.swayTime += dt * this.sway;
     const p = game.camera.position, f = this.foe ?? this.hero;
@@ -189,7 +215,7 @@ export class BattleStage {
     v.from[0] = cam.at[0] + dx * c + dz * s; v.from[2] = cam.at[2] + dz * c - dx * s;
     v.from[1] = max(cam.from[1] + sin(this.swayTime * 0.47) * 0.08, this.game.ground.heightAt(v.from[0], v.from[2]) + 0.4);
     v.at[0] = cam.at[0]; v.at[1] = cam.at[1]; v.at[2] = cam.at[2];
-    v.fov = cam.fov;
+    v.fov = cam.fov - this.punch * 2.2; // a heavy blow pulls the picture in
     return v;
   }
 
@@ -283,7 +309,7 @@ export class BattleStage {
     const state = this.state = startBattle({
       kind: spec.kind ?? 'wild', opening: spec.opening ?? 'normal', sure: !!spec.sure, seed: spec.seed ?? `${foes[0].uid}:${Math.round(game.time * 60)}`,
       me: { team, talismans: save.loadout ?? save.talismans ?? [], paper: save.bag?.paper ?? 0 },
-      foe: { name: spec.foe.name, team: foes, talismans: spec.foe.talismans ?? [], ai: spec.foe.ai },
+      foe: { name: spec.foe.name, team: foes, talismans: spec.foe.talismans ?? [], ai: spec.foe.ai ?? (duel && this.losses(spec) >= 2 ? 'gentle' : undefined) },
     });
     this.link = { me: null, foe: null };
     for (const y of foes) if (save.seen) save.seen[y.id] = true;
@@ -294,6 +320,13 @@ export class BattleStage {
     result.outcome = state.over;
     if (save.bag) save.bag.paper = state.me.paper;
     await this.finish(spec, state, result, party);
+  }
+
+  /** How often in a row the player lost this match: from the third try on the other one goes easier (battle/ai.js: gentle). */
+  losses(spec, set) {
+    const key = `lost_${spec.foe.npc?.kind ?? spec.foe.name}`, { flags } = this.game.state ?? {};
+    if (flags && set !== undefined) { if (set) flags[key] = set; else delete flags[key]; }
+    return flags?.[key] ?? 0;
   }
 
   /** Contact, 0.3 s of held breath, then everybody slides into place while the circle is drawn: 1.3 s in all. */
@@ -414,12 +447,24 @@ export class BattleStage {
       if (spec.canFlee === false) can.flee = { ...can.flee, ok: false, why: '这一场不能走' };
       if (spec.canCatch === false) can.catch = { ...can.catch, ok: false, why: '现在不是立约的时候' };
       this.idle = true;
+      this.moods(state);
       const choice = await ui.battle.choose(state, can);
       this.idle = false;
       if (!choice?.action) throw new Error('battle.choose: no action');
       if (choice.action.type === 'catch') await this.pact(state, choice);
       else await this.play(act(state, choice), state);
       if (this.failed) throw this.failed;
+    }
+  }
+
+  /** While the player thinks one sees how they feel: tired, cross, shut in the shell, hiding the face. */
+  moods(state) {
+    for (const side of ['me', 'foe']) {
+      const b = this[side], y = state[side].team[state[side].active];
+      if (!b || y.hp <= 0) continue;
+      b.actor.mood = y.hp < y.maxHp * 0.3 ? 'hurt' : side === 'foe' && (YAO[y.id].temper === 'fierce' || y.status?.kind === '旺') ? 'angry' : 'calm';
+      const { kind, on } = habit(state, side), pose = kind === 'egg' && on ? 'guard' : kind === 'shy' && y.status?.kind === '稳' ? 'shy' : null;
+      if (pose) b.actor.play(pose, { restart: false }); else if (b.actor.anim === 'guard' || b.actor.anim === 'shy') b.actor.play('idle');
     }
   }
 
@@ -461,23 +506,35 @@ export class BattleStage {
     this.show(e);
     if (e.type === 'status') { const s = STATUS[e.kind]; b.status = s?.good ? 'good' : s?.element ?? null; b.tick = 0; aura(fx, b, s?.element, !!s?.good); } else if (e.type === 'statusEnd') b.status = null;
     else if (e.type === 'link') this.link[e.side] = e.element;
+    else if (e.type === 'habit') this.habit(e.kind, b, b === this.foe ? this.me : this.foe);
     else if (e.type === 'heal') { this.sfx('heal', b); fx.stars({ x: b.x, y: b.y + b.h * 0.5, z: b.z }, 6, ['#c8ff9a', '#ffffff'], b.h * 0.5); } else if (e.type === 'guard') { this.sfx('guard', b); if (!this.bubble) TALISMAN.hu(fx, b); }
+  }
+
+  /** The habit of b shows. */
+  habit(kind, b, o) {
+    const { fx } = this, top = { x: b.x, y: b.y + b.h, z: b.z }, mid = { x: b.x, y: b.y + b.h * 0.55, z: b.z };
+    if (kind === 'shell') { this.sfx('hit-jin', b, { pitch: 1.5 }); fx.ring(mid, 0.8, '#eaf4ff', 0.4); fx.stars(mid, 5, ['#ffffff', '#cfe8f8'], 0.4); }
+    else if (kind === 'grit') { this.sfx('paw', b); for (const s of [-1, 1]) fx.burst('puff', { x: top.x + fx.right.x * 0.25 * s, y: top.y, z: top.z + fx.right.z * 0.25 * s }, 4, { speed: [0.3, 0.8], up: 1.2, spread: 0.05, colors: ['#ffffff', '#f3e7cc'], size: [0.07, 0.12], grow: 2, life: [0.5, 0.8], drag: 1.5 }); }
+    else if (kind === 'ember') { this.sfx('hit-huo', b, { gain: 0.5 }); aura(fx, b, 'huo'); }
+    else if (kind === 'sprout') { this.sfx('alert', b); fx.burst('leaf', top, 10, { speed: [0.8, 2], up: 1.6, colors: ['#6cc24a', '#dff59a'], size: [0.1, 0.18], life: [0.6, 1.1], drag: 2, gravity: 2.5, spin: 6 }); }
+    else if (kind === 'tug' && o) { this.sfx('paw', b); fx.arc('ink', { x: o.x, y: o.y + o.h * 0.6, z: o.z }, mid, { lift: 0.5, side: 0.4, width: 0.09, colors: ['#2f9c8e', '#c9fff4'], glow: 0.6, draw: 0.2, life: 0.5, fade: 0.25 }); }
   }
 
   /** Effects close to the lens would fill the picture: smaller there. */
   size(b) { const p = this.game.camera.position; return min(1, max(0.45, hypot(p.x - b.x, p.y - b.y, p.z - b.z) / 8)); }
 
   /** A blow arrives: flash, hit stop, knock back, the numbers of `parts`. k: weight of the move. */
-  land(to, element, parts, k) {
+  land(to, element, parts, k, push = 1) {
     const hit = parts.find((p) => p.type === 'damage'), { fx, axis } = this, sign = to === this.foe ? 1 : -1;
     LAND[element ?? 'none'](fx, to, k * (hit?.effect > 1 ? 1.2 : hit?.effect < 1 ? 0.8 : 1) * this.size(to));
     if (hit) {
-      const heavy = hit.amount > hit.maxHp * 0.3 || hit.effect > 1 || k > 1.2, push = (heavy ? 0.55 : 0.28) * (hit.guarded ? 0.3 : 1), h = to.home;
+      const heavy = hit.amount > hit.maxHp * 0.3 || hit.effect > 1 || k > 1.2, far = push * (heavy ? 0.6 : 0.3) * (hit.guarded ? 0.3 : 1), h = to.home;
       to.actor.flash = 1;
       if (hit.hp > 0) this.anim(to, hit.guarded ? 'guard' : 'hurt', 0.42);
-      this.stop = 0.06;
+      this.stop = heavy ? 0.1 : 0.06;
+      this.punch = max(this.punch, heavy ? 1 : 0.4);
       this.game.rig.shake?.(heavy ? 0.9 : 0.35);
-      this.aside(this.tween(0.42, (q) => { const d = push * (q < 0.25 ? out(q / 0.25) : 1 - inOut((q - 0.25) / 0.75)); to.x = h.x + axis[0] * sign * d; to.z = h.z + axis[1] * sign * d; }, linear));
+      this.aside(this.tween(0.42, (q) => { const d = far * (q < 0.25 ? out(q / 0.25) : 1 - inOut((q - 0.25) / 0.75)); to.x = h.x + axis[0] * sign * d; to.z = h.z + axis[1] * sign * d; }, linear));
       if (hit.guarded) fx.speck('bubble', to.x, to.y + to.h * 0.5, to.z, 0, 0, 0, { life: 0.4, size: to.h * 0.55 + 0.3, end: to.h * 0.55 + 0.42, color: '#fff0b8', glow: 0.8, floor: -1e3 });
       this.sfx(element ? `hit-${element}` : 'hit', to);
     }
@@ -490,12 +547,20 @@ export class BattleStage {
     this.show(e);
     if (fed) { ribbon(fx, a, b, this.link[e.side], el); await this.wait(0.16); }
     if (e.kind === 'hit') {
-      this.anim(a, 'attack', 0.62);
-      await this.tween(0.13, (k) => { a.x = home.x - axis[0] * sign * 0.32 * k; a.z = home.z - axis[1] * sign * 0.32 * k; }, out);
-      fx.dust(a, 0.5);
+      const { back, wind, dash, rise = 0, up = 0, side = 0, hops = 0, hop = 0, turn = 0, push = 1, slam = false, paw = false } = STYLE[a.actor.kind] ?? STYLE.plain;
+      if (paw) { this.anim(a, 'paw', 0.2); this.sfx('paw', a); await this.wait(0.2); }
+      this.anim(a, 'attack', (wind + dash) / 0.45); // the blow lands at 0.45 of it (models/yao/motion.js: STRIKE)
+      await this.tween(wind, (k) => { a.x = home.x - axis[0] * sign * back * k; a.z = home.z - axis[1] * sign * back * k; a.lift = up * k; }, out);
+      fx.dust(a, slam ? 0.9 : 0.5);
       const x0 = a.x, z0 = a.z, reach = a.r + b.r + 0.12, x1 = b.home.x - axis[0] * sign * reach, z1 = b.home.z - axis[1] * sign * reach;
-      await this.tween(0.13, (k) => { a.x = x0 + (x1 - x0) * k; a.z = z0 + (z1 - z0) * k; a.lift = 0.25 * sin(k * PI); }, into);
-      this.land(b, el, parts, 0.8);
+      await this.tween(dash, (k) => {
+        const w = side * sin(k * PI) * sign;
+        a.x = x0 + (x1 - x0) * k + axis[1] * w; a.z = z0 + (z1 - z0) * k - axis[0] * w;
+        a.lift = rise * sin(k * PI) + up * (1 - k * k) + hop * Math.abs(sin(k * PI * hops));
+        if (turn) a.actor.yaw = a.actor.heading = home.yaw + k * PI * 2 * turn;
+      }, hops || turn ? linear : into);
+      if (slam) { fx.shock(b, 1.5, '#f0cf8e', 0.4, 0.3); fx.dust(b, 1.2); }
+      this.land(b, el, parts, slam ? 1 : 0.8, push);
       this.aside(this.wait(0.1).then(() => this.go(a, home.x, home.z, 0.3, { ease: out, back: true, hop: 0.2, yaw: home.yaw })));
       await this.wait(0.34);
     } else if (e.kind === 'change') {
@@ -513,8 +578,9 @@ export class BattleStage {
       // Ours is seen from the front: that is a cut, a swing around it would only show grass.
       const glide = a === this.me ? 0 : 0.22;
       if (full) { this.look(a === this.me ? 'me' : 'foe', glide); aura(fx, a, el); }
-      this.anim(a, 'cast', big ? 0.85 : 0.6);
-      await this.wait(full ? 0.42 : big ? 0.24 : 0.16);
+      const gather = full ? 0.42 : big ? 0.3 : 0.24; // lets go in the middle of the animation (models/yao/motion.js: RELEASE)
+      this.anim(a, 'cast', gather * 2);
+      await this.wait(gather);
       if (full) this.look('fight', glide);
       const T = CAST[el ?? 'none'](fx, a, b, big);
       this.sfx(el ? `hit-${el}` : 'hit', a, { gain: 0.35, pitch: 1.3 });
@@ -522,6 +588,7 @@ export class BattleStage {
       this.land(b, el, parts, big ? 1.4 : 0.9);
       await this.wait(big ? 0.4 : 0.32);
     }
+    if (parts.some((p) => p.type === 'habit')) await this.wait(0.3); // time to read what it did
     const faint = parts.find((p) => p.type === 'faint');
     if (faint) await this.faint(faint);
   }
@@ -708,6 +775,8 @@ export class BattleStage {
     const { fx } = this, yaw = foe.actor.heading;
     this.sfx('fail', foe);
     foe.actor.mood = 'angry';
+    const { no } = YAO[foe.actor.kind] ?? {};
+    if (no) this.show({ type: 'text', side: 'foe', text: no[Math.floor(this.r() * no.length)] });
     await this.tween(0.5, (k) => { foe.actor.yaw = foe.actor.heading = yaw + sin(k * PI * 5) * 0.4 * (1 - k); }, linear);
     foe.actor.heading = foe.home.yaw;
     slip.drop(0.25);
@@ -740,9 +809,10 @@ export class BattleStage {
         await this.wait(this.duel ? 0.9 : 0.6);
       }
     } else {
+      this.look('lost', 0);
       hero.actor.mood = 'sad';
       this.anim(hero, 'sad');
-      await this.wait(0.6);
+      await this.wait(0.8);
     }
     for (const y of party) y.status = null;
     const report = result.report = { xp: [], fought: [...this.fought], place: null };
@@ -752,10 +822,11 @@ export class BattleStage {
       if (outcome === 'caught') { result.caught = foes[0]; report.place = addToTeam(game.state, foes[0]); }
       if (report.xp.some((x) => x.to > x.from)) { this.sfx('levelup', hero); if (me) fx.after(0.15, () => aura(fx, me, 'huo')); }
     }
+    if (this.duel) this.losses(spec, won ? 0 : this.losses(spec) + 1);
     const said = outcome === 'win' ? lines.win : lines.lose;
     if (this.duel && said) { this.idle = true; ui.battle.close(); await ui.say({ name: spec.foe.name, text: said, side: 'right' }); }
     this.idle = true;
-    await ui.battle.result({ outcome, xp: report.xp, caught: result.caught && { yao: result.caught, place: report.place }, seal: null });
+    await ui.battle.result({ outcome, xp: report.xp, caught: result.caught && { yao: result.caught, place: report.place }, seal: null, tip: won ? null : advice(state, party) });
     this.idle = false;
   }
 

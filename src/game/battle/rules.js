@@ -18,7 +18,9 @@ import { foePlan } from './ai.js';
 export const RULES = {
   qiCap: 6, qiBack: 2, qiMe: 3, qiFoe: 2,
   own: 1.2, link: 1.25, guard: 0.5, wild: 0.8, roll: [0.92, 1.08],
+  gentle: 0.85, // damage of a Taoist who goes easy on the player (ai 'gentle')
   mercy: 2, // a foe at most this many levels above cannot fell a fresh yaoguai of the player with one blow
+  habit: { ember: 1.25, float: 0.6, shell: 0.5, egg: 0.65, grit: 0.12, gritMax: 4, lamp: 1.25, heavy: 0.25 }, // see HABITS
   catch: { hp: 0.8, state: 1.25, held: 1.5, fail: 0.05, min: 0.05, max: 0.95, grade: { ok: 1, good: 1.1, perfect: 1.2 } },
 };
 
@@ -42,13 +44,44 @@ export function createYao(id, level, { rng: r = null, uid = null } = {}) {
 /** Full health and no state. */
 export function heal(yao) { yao.hp = yao.maxHp; yao.status = null; return yao; }
 
+// ------------------------------------------------------------------ habits
+
+/** What a side remembers about one of its own in this fight (never saved): blows taken, whether its habit is used up. */
+const notes = (side, y = active(side)) => (side.notes[y.uid] ??= { blows: 0, grit: 0, low: false, used: false });
+/** Health and blows count for a habit from the next round on, so that a button never changes its number after the press. */
+const settle = (state) => { for (const s of [state.me, state.foe]) for (const y of s.team) { const n = notes(s, y); n.low = y.hp < y.maxHp / 2; n.grit = Math.min(RULES.habit.gritMax, n.blows); } };
+
+/**
+ * The habits of the yaoguai (data/yao.js). on(state, side, its notes): at work now, for the screen; atk, taken: factors
+ * for the damage of `move` that it deals or takes. Talismans do not care about any of it.
+ */
+export const HABITS = {
+  ember: { on: (s, side, n) => n.low, atk: (s, side, n, m) => (n.low && m.element ? RULES.habit.ember : 1) },
+  float: { on: () => false, taken: (s, side, n, m) => (m.element ? 1 : RULES.habit.float) },
+  shell: { on: (s, side, n) => !n.used, taken: (s, side, n) => (n.used ? 1 : RULES.habit.shell) },
+  shy: { on: () => false },
+  egg: { on: (s) => s.turn % 2 === 0, taken: (s) => (s.turn % 2 ? 1 : RULES.habit.egg) },
+  grit: { on: (s, side, n) => n.grit > 0, atk: (s, side, n) => 1 + RULES.habit.grit * n.grit },
+  tug: { on: () => false },
+  lamp: { on: (s, side) => badly(active(s[other(side)])), atk: (s, side) => (badly(active(s[other(side)])) ? RULES.habit.lamp : 1) },
+  sprout: { on: (s, side, n) => n.used },
+};
+const badly = (y) => !!y.status && !stateOf(y).good;
+const habitOf = (yao) => HABITS[YAO[yao.id].habit.kind];
+/** The habit of the one in front of `side`: { kind, name, text, on, count }, for the screen. */
+export function habit(state, side) {
+  const s = state[side], y = active(s), n = notes(s, y), { kind, name, text } = YAO[y.id].habit;
+  return { kind, name, text, on: !!HABITS[kind].on(state, side, n), count: kind === 'grit' ? n.grit : 0 };
+}
+
 // ------------------------------------------------------------------ damage
 
 /** Damage of a move of side `from` on the active yaoguai opposite, unrounded, for a middle roll. */
 function strength(state, from, move, link) {
-  const a = active(state[from]), b = active(state[other(from)]), sa = stateOf(a), sb = stateOf(b);
-  return move.power * levelFactor(a.level) * (YAO[a.id].atk / YAO[b.id].def) * (move.element ? RULES.own : 1) * effect(move.element, YAO[b.id].element)
-    * (link ? RULES.link : 1) * (sa?.atk ?? 1) * (sb?.taken ?? 1) * (state.kind === 'wild' && from === 'foe' ? RULES.wild : 1);
+  const to = other(from), a = active(state[from]), b = active(state[to]), sa = stateOf(a), sb = stateOf(b);
+  const special = (habitOf(a).atk?.(state, from, notes(state[from], a), move) ?? 1) * (habitOf(b).taken?.(state, to, notes(state[to], b), move) ?? 1);
+  return special * move.power * levelFactor(a.level) * (YAO[a.id].atk / YAO[b.id].def) * (move.element ? RULES.own : 1) * effect(move.element, YAO[b.id].element)
+    * (link ? RULES.link : 1) * (sa?.atk ?? 1) * (sb?.taken ?? 1) * (from === 'foe' ? (state.kind === 'wild' ? RULES.wild : state.ai === 'gentle' ? RULES.gentle : 1) : 1);
 }
 /** Whether a side's next move of `element` is fed by its last one (or by the element of a 引气符). */
 const linked = (side, element, yin = null) => !!element && !stateOf(active(side))?.mute && feeds(yin ?? side.link, element);
@@ -71,9 +104,9 @@ export function startBattle({ kind = 'wild', me, foe, opening = 'normal', seed =
   const r = rng(`battle:${seed}`);
   const foes = foe.team.map((y) => ({ ...y, moves: [...y.moves], status: null }));
   if (kind === 'duel') foes.forEach(heal);
-  const side = (team, qi, o) => ({ team, active: Math.max(0, team.findIndex((y) => y.hp > 0)), qi, link: null, talismans: talismanSlots(o.talismans), paper: o.paper ?? 0, guard: false, held: 0 });
+  const side = (team, qi, o) => ({ team, active: Math.max(0, team.findIndex((y) => y.hp > 0)), qi, link: null, talismans: talismanSlots(o.talismans), paper: o.paper ?? 0, guard: false, held: 0, notes: {} });
   const state = {
-    kind, turn: 1, over: null, needReplace: false, intent: null, plan: null, opening, sure, fails: 0, rng: r,
+    kind, turn: 1, over: null, needReplace: false, intent: null, plan: null, opening, sure, fails: 0, bare: 0, rng: r,
     ai: foe.ai ?? (kind === 'duel' ? 'duel' : YAO[foes[0].id].temper),
     first: opening === 'ambush' ? 'me' : opening === 'chased' ? 'foe' : null, // who moves first in the first round
     me: side(me.team, RULES.qiMe + (opening === 'ambush' ? 2 : 0), me),
@@ -86,10 +119,23 @@ export function startBattle({ kind = 'wild', me, foe, opening = 'normal', seed =
 
 /** The foe decides now and shows what kind of thing it will do. */
 function think(state) {
+  settle(state);
   const plan = state.plan = foePlan(state), move = MOVES[plan.move];
   state.intent = plan.switchTo !== undefined
     ? { element: null, weight: 'change', talisman: plan.talisman ?? null, switch: true }
-    : { element: move.element, weight: move.kind === 'big' ? 'heavy' : move.kind === 'change' ? 'change' : 'light', talisman: plan.talisman ?? null };
+    : { element: move.element, weight: move.kind === 'big' ? 'heavy' : move.kind === 'change' ? 'change' : 'light', talisman: plan.talisman ?? null, kind: move.kind };
+}
+
+/** What the shown intent would do to the one in front, or to number `index` coming in: [min, max], null when it is no blow. */
+export function threat(state, { talisman = null, index = state.me.active } = {}) {
+  const move = MOVES[state.plan?.move];
+  if (state.over || !state.intent || !move?.power) return null;
+  if (talisman === 'ding') return [0, 0];
+  const { me } = state, was = me.active;
+  me.active = index;
+  const range = forecast(state, 'foe', move, { guarded: talisman === 'hu' });
+  me.active = was;
+  return range;
 }
 
 /** The chance of a pact if the seal were set down now. grade: how the talisman was drawn. */
@@ -128,6 +174,7 @@ export function legal(state, plan = {}) {
   return {
     moves, talismans, switches,
     catch: { ok: !noCatch, why: noCatch, chance: state.kind === 'wild' ? catchChance(state) : 0 },
+    threat: wait ? null : threat(state, plan),
     flee: { ok: !wait && !bound, why: wait ? stuck : bound ? '被缠住了' : state.kind === 'duel' ? '认输' : quick ? '跑得掉' : '会先挨一下', cost: state.kind === 'duel' || quick ? 0 : 1 },
   };
 }
@@ -151,11 +198,12 @@ export function act(state, choice) {
     const y = active(state[side]), shield = state[side].guard ? RULES.guard : 1, full = Math.max(1, Math.round(raw * shield));
     const saved = full >= y.hp && spared(state, side), amount = Math.min(full, saved ? y.hp - 1 : y.hp);
     y.hp -= amount;
-    push('damage', side, { amount, effect: info.effect ?? 1, link: !!info.link, guarded: shield < 1, hp: y.hp, maxHp: y.maxHp });
+    push('damage', side, { amount, effect: info.effect ?? 1, link: !!info.link, guarded: shield < 1, ...(info.soft && { soft: info.soft }), ...(info.hard && { hard: info.hard }), hp: y.hp, maxHp: y.maxHp });
     if (saved) push('text', side, { text: `${y.name}咬牙撑住了！` });
     if (y.hp <= 0) { y.status = null; push('faint', side); }
+    return amount;
   };
-  const afflict = (side, kind) => { const y = active(state[side]); y.status = { kind, turns: STATUS[kind].turns }; push('status', side, { kind }); };
+  const afflict = (side, kind, turns = STATUS[kind].turns) => { const y = active(state[side]); y.status = { kind, turns }; push('status', side, { kind }); };
   const cure = (side, amount) => {
     const y = active(state[side]), before = y.hp;
     y.hp = Math.min(y.maxHp, y.hp + Math.round(amount));
@@ -171,8 +219,21 @@ export function act(state, choice) {
     push('move', side, { id: move.id, kind: move.kind, element: move.element });
     if (move.qi) qiNow();
     if (move.power) {
-      const link = linked(s, move.element);
-      hurt(target, strength(state, side, move, link) * state.rng.range(...RULES.roll), { effect: effect(move.element, YAO[active(state[target]).id].element), link });
+      const link = linked(s, move.element), t = state[target], b = active(t), n = notes(t, b), { kind, name } = YAO[b.id].habit, soft = (HABITS[kind].taken?.(state, target, n, move) ?? 1) < 1, hard = (habitOf(y).atk?.(state, side, notes(s, y), move) ?? 1) > 1;
+      const open = !state[target].guard;
+      const amount = hurt(target, strength(state, side, move, link) * state.rng.range(...RULES.roll), { effect: effect(move.element, YAO[b.id].element), link, soft: soft && name, hard: hard && YAO[y.id].habit.name });
+      if (side === 'foe' && move.kind === 'big' && open) state.bare++; // for the advice after a lost fight
+      n.blows++;
+      // How they take it.
+      if (b.hp > 0) {
+        const say = (text) => push('habit', target, { kind, text: `${b.name}${text}` });
+        if (kind === 'ember' && !n.used && b.hp < b.maxHp / 2) { n.used = true; say('肚子里的火蹿起来了'); }
+        else if (kind === 'shell' && !n.used) { n.used = true; say('的杯子“当”地响了一声'); }
+        else if (kind === 'grit' && n.blows <= RULES.habit.gritMax) say(['更犟了', '更更犟了', '犟得冒烟了', '犟到顶了'][n.blows - 1]);
+        else if (kind === 'shy' && !b.status && amount >= b.maxHp * RULES.habit.heavy) { afflict(target, '稳', 2); say('羞得捂紧了脸'); }
+        else if (kind === 'sprout' && !n.used && b.hp < b.maxHp / 2) { n.used = true; afflict(target, '旺', 3); say('一看青苗歪了，急了！'); }
+      }
+      if (YAO[y.id].habit.kind === 'tug' && move.kind === 'hit' && t.qi > 0) { t.qi--; s.qi = Math.min(RULES.qiCap, s.qi + 1); push('habit', side, { kind: 'tug', text: `${y.name}拽走了一点炁` }); qiNow(); }
     }
     const mute = stateOf(y)?.mute;
     if (move.element && !mute && s.link !== move.element) { s.link = move.element; push('link', side, { element: move.element }); }

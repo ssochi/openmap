@@ -197,6 +197,10 @@ const css = `
 .foeside { position: absolute; left: calc(var(--sl) + 10u); top: calc(var(--st) + 10u); width: 292u; display: flex; flex-direction: column; gap: 6u; align-items: flex-start; } .foeside .plate { width: 100%; }
 .foeside .own { display: flex; gap: 5u; align-items: center; font-size: 13t; font-weight: 800; } .foeside .own i { width: 11u; height: 11u; border-radius: 50%; background: var(--fire); box-shadow: inset 0 0 0 1.500u rgba(42,37,35,.5); } .foeside .own i.gone { background: rgba(42,37,35,.25); }
 .intent { background: #33292a; color: #fff3da; font-size: 14.500t; padding: 4u 12u 4u 6u; gap: 6u; animation: ds-pop .22s; } .intent .ico { width: 24u; height: 24u; } .intent .slip { width: 16u; height: 22u; } .intent.heavy { background: #8f2618; }
+.intent b { color: #ffcf9f; } .intent em { font-style: normal; font-weight: 800; color: #ffd98a; margin-left: 2u; }
+.habit { font-size: 13t; font-weight: 600; line-height: 1.4; padding: 2u 10u 3u; border-radius: 9u 7u 10u 6u; background: rgba(251,243,223,.88); color: var(--soft); pointer-events: none; } .habit b { font-weight: 800; color: var(--ink); margin-right: 6u; } .habit.on { background: #ffe0b4; color: #55290c; }
+.fighting .banner { display: none; } .fighting .toasts { top: calc(var(--st) + 20u); } .hintline { font-weight: 700; color: var(--rust); }
+.shade.after { background: linear-gradient(90deg, rgba(33,29,31,0) 40%, rgba(33,29,31,.3)); justify-content: flex-end; padding-right: calc(var(--sr) + 6vw); }
 .fast { position: absolute; right: calc(var(--sr) + 10u); top: calc(var(--st) + 10u); min-width: 58u; padding: 0 10u; gap: 3u; font-size: 16t; } .fast .ico { width: 20u; height: 20u; } .fast.on { background: #ffd9a0; }
 .base { position: absolute; left: calc(var(--sl) + 12u); right: calc(var(--sr) + 12u); bottom: calc(var(--sb) + 12u); display: grid; grid-template-columns: 300u minmax(0, 560u); justify-content: space-between; align-items: end; gap: 8u 16u; }
 .mine { display: flex; flex-direction: column; gap: 8u; } .mine .plate { width: 100%; }
@@ -229,7 +233,8 @@ const css = `
 
 /* ---------------------------------------------------------------- shapes of the screen */
 @media (orientation: portrait) {
-  .shade.foot { align-items: flex-end; }
+  .shade.foot { align-items: flex-end; } .shade.after { align-items: flex-end; justify-content: center; padding-right: calc(var(--sr) + 10u); background: linear-gradient(rgba(33,29,31,0) 45%, rgba(33,29,31,.35)); }
+  .fighting .toasts { top: calc(var(--st) + 168u); }
   .menu { height: 100%; max-height: 860u; flex-direction: column-reverse; padding: 12u; gap: 10u; } .shade.m { align-items: flex-end; }
   .tabs { flex-direction: row; width: 100%; gap: 5u; } .tabs .b { flex: 1; flex-direction: column; justify-content: center; gap: 0; padding: 4u 2u; font-size: 12.500t; min-height: 56u; line-height: 1.3; } .tabs .b:last-child { margin: 0; flex: .7; } .tabs .kbd { display: none !important; }
   .view { flex-direction: column; } .list { width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9u; } .list .sub { grid-column: 1 / -1; } .list.scroll { max-height: 46%; }

@@ -8,7 +8,7 @@ const { PI, sin, cos, tan, abs, hypot, min, max, atan2, ceil } = Math;
 export const PLACE = {
   radius: 5, small: 3.5, // m: the circle, and the one for tight spots
   slope: tan((15 * PI) / 180), rough: [0.32, 0.45], // steepest plane, and how far the ground may leave it (m)
-  gap: 5.6, tight: 4.8, level: 0.6, // m between the two, and the largest difference in height
+  gap: 4.4, tight: 3.9, level: 0.6, // m between the two (they are half a metre tall: farther apart the other one is a dot), and the largest difference in height
   reach: 13, cell: 0.7, // m: how far from the contact, and the grid of the search
   bush: 1.6, // m: how high bushes stand in the way of the camera
   hero: [2, 1.5], // the hero stands this far behind the companion and beside it (2.5 m away)
@@ -22,7 +22,8 @@ const boxHit = (b, x, z, r) => {
 /**
  * The best circle around (x, z) -> { x, y, z, radius, axis: [dx, dz], gap, forced }. axis points from the companion to
  * the foe; `toward` ([dx, dz]) is the direction the player already faces them. boxes: solid boxes
- * { x, z, hw, hd, rotation }; soft(x, z): true where a bush would be in the way (avoided, not forbidden).
+ * { x, z, hw, hd, rotation }; soft(x, z): true where a bush would be in the way (avoided, not forbidden),
+ * 'tall' where bamboo is.
  * forced: nothing fits, this is the least bad spot.
  */
 export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = null, reach = PLACE.reach }) {
@@ -79,13 +80,15 @@ export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = nu
 
 /**
  * Bushes among the instances of a map as circles x, z, radius, ...: walked through, but they hide a fighter. Rows (hedges,
- * tea, crops) lie along their local x axis.
+ * tea, crops) lie along their local x axis. With `tall` the clumps of bamboo instead: they hide them at any height.
  */
-export function bushes(instances = []) {
+export function bushes(instances = [], tall = false) {
   const list = [];
   for (const i of instances) {
+    if (tall !== (i.name === 'tree.bamboo')) continue;
     const s = i.scale ?? 1, c = cos(i.rotation ?? 0), n = -sin(i.rotation ?? 0);
-    if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push(i.x + c * u * s, i.z + n * u * s, 0.45 * s);
+    if (tall) list.push(i.x, i.z, 0.95 * s);
+    else if (/hedge|tealeaf|croprow/.test(i.name)) for (const u of [-0.8, 0, 0.8]) list.push(i.x + c * u * s, i.z + n * u * s, 0.45 * s);
     else if (/^(bush|reed|bamboo|grass\.pampas)/.test(i.name)) list.push(i.x, i.z, 0.7 * s);
   }
   return list;
@@ -101,7 +104,8 @@ const clearness = (ground, soft, ax, ay, az, bx, by, bz) => {
   if (trunk < 1) open = min(open, 0.35 + 0.4 * trunk);
   if (soft) for (let n = ceil(hypot(bx - ax, bz - az) / 0.35), i = 2; i <= n; i++) { // the first steps are the fighter's own place
     const t = i / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
-    if (ay + (by - ay) * t < ground.heightAt(x, z) + PLACE.bush && soft(x, z)) return min(open, 0.6 * t);
+    const s = soft(x, z);
+    if (s && (s === 'tall' || ay + (by - ay) * t < ground.heightAt(x, z) + PLACE.bush)) return min(open, 0.6 * t);
   }
   return open;
 };

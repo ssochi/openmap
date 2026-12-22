@@ -23,6 +23,17 @@ const TEMPERS = {
   fierce: { hit: 0.6, small: 3, big: 9, change: 0.8 },
 };
 
+// ... and what a kind makes of its habit (data/yao.js): factors for those weights.
+const QUIRKS = {
+  weishan: () => ({ change: 1.4 }),
+  jieke: ({ target }) => ({ change: target.status ? 1 : 2 }),
+  wulian: ({ y }) => ({ change: y.hp < y.maxHp * 0.7 ? 2.4 : 1.2, hit: 0.7 }),
+  dingdang: ({ state }) => (state.turn % 2 ? { big: 1.8 } : { change: 2.5, big: 0.4 }), // rings when it is open, tinkers when it is shut
+  juedun: ({ state }) => ({ big: state.turn > 1 ? 1.6 : 0.6, small: state.turn > 1 ? 0.7 : 2 }), // paws first
+  dengdengta: ({ state }) => ({ hit: state.me.qi >= 3 ? 7 : 1 }), // goes for the sleeve when there is something in it
+  dudeng: ({ target }) => (target.status ? { big: 2, small: 1.5, change: 0.2 } : { change: 3 }), // blinds, then pecks
+};
+
 /** What the foe will do this round: { move, talisman?, switchTo? }. state.ai: a temper, 'duel', or 'gentle' (a duel after
  * the player lost it twice: no talismans, no changes, slips now and then). */
 export function foePlan(state) {
@@ -37,9 +48,9 @@ function useful(move, self, target) {
 }
 
 function wildMove(state, taste) {
-  const y = active(state.foe), target = active(state.me);
+  const y = active(state.foe), target = active(state.me), quirk = QUIRKS[y.id]?.({ state, y, target }) ?? {};
   const pairs = y.moves.map((id) => MOVES[id]).filter((m) => m.qi <= state.foe.qi && (m.kind !== 'change' || useful(m, y, target)))
-    .map((m) => [m.id, m.kind === 'change' && state.turn > 4 ? 0.3 : taste[m.kind]]);
+    .map((m) => [m.id, (m.kind === 'change' && state.turn > 4 ? 0.3 : taste[m.kind]) * (quirk[m.kind] ?? 1)]);
   return draw(state.rng, pairs);
 }
 
@@ -76,7 +87,8 @@ function duelPlan(state) {
 /**
  * Plays for the player like somebody who reads the buttons: compares what each talisman and move would give and take
  * this round. skill 1: uses everything; 0.5: a relaxed player, who guards against heavy blows but forgets to change places
- * and to save qi; 0: always the button with the biggest number, no talismans. slip: share of rounds in which the
+ * and to save qi; 0.25: the first evening: the biggest number, and the guard talisman when a heavy blow is announced (mostly);
+ * 0: always the button with the biggest number, no talismans. slip: share of rounds in which the
  * second-best idea is taken. wantCatch: goes for a pact instead of a win.
  */
 export function autoPlay(state, { skill = 1, slip = skill < 1 ? 0.25 : 0.12, wantCatch = false, rng: r = state.rng } = {}) {
@@ -85,9 +97,10 @@ export function autoPlay(state, { skill = 1, slip = skill < 1 ? 0.25 : 0.12, wan
     const index = can.switches.sort((i, j) => value(me.team[j], b) - value(me.team[i], b))[0];
     return { action: { type: 'replace', index } };
   }
-  if (!skill) {
-    const best = can.moves.filter((m) => m.ok).sort((m, n) => mean(n.damage) - mean(m.damage))[0];
-    return { action: { type: 'move', id: best.id } };
+  if (skill < 0.5) {
+    const talisman = skill && intent.weight === 'heavy' && can.talismans.some((t) => t.id === 'hu' && t.ok) && r.chance(0.7) ? 'hu' : undefined;
+    const best = legal(state, { talisman }).moves.filter((m) => m.ok).sort((m, n) => mean(n.damage) - mean(m.damage))[0];
+    return { talisman, action: { type: 'move', id: best.id } };
   }
   const pact = () => ({ action: { type: 'catch', grade: r.pick(['ok', 'good', 'good', 'perfect']) } });
   if (wantCatch && can.catch.ok && (can.catch.chance > 0.42 || b.hp < b.maxHp * 0.4)) return pact();

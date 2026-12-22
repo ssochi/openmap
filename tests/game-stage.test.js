@@ -107,6 +107,9 @@ test('bushes: rows are longer than wide; no view through a hedge, no bush inside
   const g = makeGround(), soft = (x, z) => abs(z + 4) < 0.6 && abs(x) < 4, see = [[0, 0.6, 0]];
   const through = { from: [0, 1.4, -7], at: [0, 1, 0] }, over = { from: [0, 6, -7], at: [0, 1, 0] };
   assert.equal(pickView(g, [through, over], see, soft).from[1], 6);
+  // Bamboo hides them however high one looks from.
+  assert.deepEqual(bushes([{ name: 'tree.bamboo', x: 1, z: 2, scale: 2 }, { name: 'bush.thorn', x: 3, z: 0 }], true), [1, 2, 1.9]);
+  assert.ok(pickView(g, [over], see, (x, z) => soft(x, z) && 'tall').clear < 0.6);
   const p = findPlace(g, { x: 0, z: 0, soft });
   assert.ok(Math.max(0, abs(p.z + 4) - 0.6) ** 2 + Math.max(0, abs(p.x) - 4) ** 2 > (p.radius - PLACE.cell) ** 2);
 });
@@ -302,6 +305,11 @@ test('a duel: picks three, lines, replacements, win and loss', { skip }, async (
   const lost = await run(16, 0.4);
   assert.equal(lost.r.outcome, 'lost');
   assert.equal(lost.said[1], '再来');
+  // Lost matches are counted, a win wipes them out.
+  const { stage } = lost, spec = { foe: { name: '丁小鹤', npc: { kind: 'dingxiaohe' } } };
+  assert.equal(stage.losses(spec), 1);
+  assert.equal(stage.losses(spec, 2), 2);
+  assert.equal(stage.losses(spec, 0), 0);
 });
 
 test('whatever breaks, the player gets the field and the camera back', { skip }, async () => {
