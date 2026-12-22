@@ -6,7 +6,7 @@ import build, { config } from '../maps/yunjiao.js';
 import { COLLIDERS } from '../src/game/data/places.js';
 import { createGround } from '../src/game/field/ground.js';
 import { WildSim } from '../src/game/field/wildSim.js';
-import { covers, findPlace, hides, inTheWay, stations } from '../src/game/battle/place.js';
+import { covers, findPlace, hides, inPicture, inTheWay, stations } from '../src/game/battle/place.js';
 import { BattleStage } from '../src/game/battle/stage.js';
 
 test('every home of a wild one: a circle fits and the fighters are in plain view, on both kinds of screen', async () => {
@@ -26,6 +26,7 @@ test('every home of a wild one: a circle fits and the fighters are in plain view
       // The hero stands in nobody's way; and whoever comes to watch, right where the lens was, is seen past or left out.
       const stars = kind === 'fight' ? [stage.me, stage.foe].map((b) => ({ x: b.home.x, z: b.home.z, r: b.r })) : [], spread = Math.tan(((aspect < 1 ? 39 : 29) * Math.PI) / 360) * aspect;
       if (kind === 'fight') { near++; if (inTheWay(view, stars, [{ x: s.hero.x, z: s.hero.z, r: 0.3 }], spread).length) hidden++; }
+      if (kind === 'fight' && aspect > 1) { const [x, y] = inPicture(view, [s.foe.x, ground.heightAt(s.foe.x, s.foe.z) + 0.7, s.foe.z], spread / aspect, aspect); assert.ok(!(x < -0.3 && y > 0.4), `the foe stands behind its plate: ${x.toFixed(2)}, ${y.toFixed(2)}`); }
       const k = 0.55, aunt = { visible: true, fade: 1, scale: 1, def: { radius: 0.3 }, x: view.from[0] + (s.foe.x - view.from[0]) * k, z: view.from[2] + (s.foe.z - view.from[2]) * k };
       stage.game.actors.list = [aunt];
       const past = stage.compose(kind);

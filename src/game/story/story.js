@@ -255,7 +255,8 @@ export class Story {
     this.framed = this.lawn = null;
     this.folk.release();
     if (['phone', 'think', 'talk'].includes(game.player.actor.anim)) this.hero('idle');
-    game.rig.release?.(0.8, this.facing === null ? {} : { yaw: this.facing }); // on he goes, the way he looks
+    const c = game.camera?.position, far = c && hypot(c.x - game.player.x, c.z - game.player.z) > CUT;
+    game.rig.release?.(far ? 0 : 0.8, this.facing === null ? {} : { yaw: this.facing }); // on he goes, the way he looks
     game.setMode('field');
   }
 

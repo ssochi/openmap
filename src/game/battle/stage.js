@@ -14,7 +14,7 @@ import { rng } from '../../modeler/math.js';
 import { YAO } from '../data/yao.js';
 import { act, habit, legal, startBattle } from './rules.js';
 import { advice } from './advice.js';
-import { covers, finishPlace, findPlace, frame, hides, inTheWay, pickView, stations } from './place.js';
+import { covers, finishPlace, findPlace, frame, hides, inPicture, inTheWay, pickView, stations } from './place.js';
 import { BattleFx, CAST, LAND, PICTURE, TALISMAN, TINT, aura, drawInAir, pressGrass, ribbon, statusTick } from './fx.js';
 
 const { PI, sin, cos, min, max, hypot, atan2 } = Math, RAD = PI / 180;
@@ -27,6 +27,7 @@ const ROUND = 2.3;
 /** Events that belong to the move or talisman before them. */
 const PART = new Set(['qi', 'damage', 'heal', 'status', 'statusEnd', 'guard', 'link', 'text', 'faint', 'habit']);
 const RUSH = 6;
+const PLATE = 0.36; // how far down the picture the plate of the foe and its habit reach on a wide screen (1 top .. -1 bottom)
 
 /**
  * How each of them goes about its plain blow. back: run-up (m) within `wind` s, `dash` s to the other one; rise: height of
@@ -170,7 +171,15 @@ export class BattleStage {
     }
     for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
     const views = [];
-    for (const p of pitches) for (const t of turns) views.push(frame(pts, { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 }));
+    for (const p of pitches) for (const t of turns) {
+      const o = { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 };
+      let v = frame(pts, o);
+      if (!tall && (kind === 'fight' || kind === 'wide')) { // the plate of the foe lies in the upper left corner: whoever would stand there stands lower
+        const [x, y] = inPicture(v, [foe.home.x, floor(foe) + foe.h, foe.home.z], tanV, aspect);
+        if (x < -0.28 && y > PLATE) v = frame(pts, { ...o, rect: [rect[0], rect[1], rect[2], PLATE] });
+      }
+      views.push(v);
+    }
     // Neither the hero nor an onlooker may stand in front of the ones the picture is about.
     const seen = kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero, me] : [kind === 'me' ? me : kind === 'hero' ? hero : foe], stars = seen.filter(Boolean).map((b) => ({ x: b.home.x, z: b.home.z, r: b.r }));
     const people = this.onlookers(), spread = tanV * aspect, self = kind === 'fight' ? [{ x: hero.home.x, z: hero.home.z, r: 0.3 }] : [];
@@ -439,8 +448,16 @@ export class BattleStage {
     this.sfx('land', b);
   }
 
-  /** Wild ones close to the circle step back. */
+  /** Wild ones close to the circle step back, and so do townspeople who stand in it. */
   watchers(place) {
+    for (const p of this.game.story?.folk?.list ?? []) {
+      const a = p.actor, dx = a.x - place.x, dz = a.z - place.z, d = hypot(dx, dz), far = place.radius + 1.6;
+      if (!a.visible || p.seat || d > far || a === this.spec.foe.npc || a === this.hero.actor) continue;
+      // To the side, away from the hero: neither behind a fighter nor where the lens will be.
+      const [ax, az] = place.axis, s = -this.side, x = place.x + az * far * s + ax * 1.5, z = place.z - ax * far * s + az * 1.5, o = { x, z };
+      if (this.game.ground.props?.resolve(x, z, o)) { o.x = (o.x + a.x) / 2; o.z = (o.z + a.z) / 2; }
+      this.crowd.push({ actor: a, x: o.x, z: o.z, px: a.x, pz: a.z, cx: place.x, cz: place.z, home: [a.x, a.z, a.heading] });
+    }
     for (const w of this.game.wild?.list ?? []) {
       const a = w.actor;
       if (!a || a === this.spec.actor) continue;
@@ -878,6 +895,7 @@ export class BattleStage {
   /** Never throws and never waits: whatever happened, the field is as it should be. */
   clean(result) {
     this.clear();
+    for (const { actor: a, home } of this.crowd) if (home) { [a.x, a.z, a.heading] = home; a.speed = 0; a.y = this.game.ground.heightAt(a.x, a.z); }
     const { game, wild, me, hero, npc } = this, safe = (fn) => { try { fn(); } catch (e) { console.error(e); game.errors?.push(e); } };
     this.active = false;
     this.playing = false;

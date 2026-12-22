@@ -208,3 +208,10 @@ export function inTheWay({ from, at }, see, people, spread = 0.7) {
     return see.some((b) => { const dx = b.x - x, dz = b.z - z, l = hypot(dx, dz) || 1, k = (px * dx + pz * dz) / l; return k > 0 && k < l - b.r && abs(px * dz - pz * dx) / l < b.r + p.r + 0.15; });
   });
 }
+
+/** Where a point [x, y, z] lies in the picture of a view: [right, up], -1..1 at the edges. */
+export function inPicture({ from, at }, p, tanV, aspect) {
+  const f = [0, 1, 2].map((i) => at[i] - from[i]), l = hypot(...f) || 1, flat = hypot(f[0], f[2]) || 1, d = [0, 1, 2].map((i) => p[i] - from[i]);
+  const ahead = (d[0] * f[0] + d[1] * f[1] + d[2] * f[2]) / l, right = (d[2] * f[0] - d[0] * f[2]) / flat, up = (d[1] * flat - ((d[0] * f[0] + d[2] * f[2]) * f[1]) / flat) / l;
+  return ahead > 0 ? [right / ahead / tanV / aspect, up / ahead / tanV] : [NaN, NaN];
+}
