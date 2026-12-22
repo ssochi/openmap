@@ -278,14 +278,18 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     return dot(f, wn) < 0.0 ? -f : f; // unit length: three normalizes it
   }
   /**
-   * Where cascade i is read for a point: xy atlas texels, z depth. The point steps off the plane of its triangle by the
-   * half width of the filter times the sine of the light's angle to it: then no texel the filter touches lies behind
-   * the plane, however flat the light comes in. A depth bias big enough for that would open a gap under every ledge.
+   * Where cascade i is read for a point: xy atlas texels, z depth. The point steps off the plane of its triangle just as
+   * far as the filter reaches down behind that plane: half its width, measured along both axes of the map. Then the
+   * triangle never shades itself, however flat the light comes in. A depth bias big enough for that would open a gap
+   * under every ledge.
    */
   vec3 olShadowPoint(int i, vec3 wp, vec3 n, float ndl, bool leafy, float texel, vec2 size) {
-    // Loose leaves shade each other from all sides: a fixed distance, towards the light once they have turned away.
-    float off = leafy ? 1.6 * (0.4 + 0.6 * (1.0 - abs(ndl))) * (smoothstep(-0.4, -0.2, ndl) * 2.0 - 1.0)
-      : (i == 0 ? uOmShadowBias.x : uOmShadowBias.y) * sqrt(max(0.0, 1.0 - ndl * ndl));
+    float off;
+    if (leafy) off = 1.6 * (0.4 + 0.6 * (1.0 - abs(ndl))) * (smoothstep(-0.4, -0.2, ndl) * 2.0 - 1.0); // loose leaves shade each other from all sides: a fixed distance, towards the light once they have turned away
+    else {
+      vec2 lean = abs((sunShadowMatrix[i] * vec4(n, 0.0)).xy) * size * texel; // the normal in the axes of the map
+      off = (i == 0 ? uOmShadowBias.x : uOmShadowBias.y) * (lean.x + lean.y);
+    }
     // Past the edge of the light a round body would throw the facets of its own back over the soft shade.
     float back = leafy ? texel * 1.4 : texel * (i == 0 ? 0.5 : 1.4) + (uOmShadowBias.z + 2.0 * texel) * smoothstep(0.04, -0.12, ndl);
     vec3 c = (sunShadowMatrix[i] * vec4(wp + n * (texel * off) + uSunDir * back, 1.0)).xyz;
@@ -300,7 +304,14 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     // Loose leaves and grass have no plane worth following: their shading normal stands for the whole crown.
     bool leafy = uOmLight.y > 0.0;
     vec3 n = leafy ? wn : olFacet(wn);
-    float ndl = dot(n, uSunDir);
+    // Turned to the sun: as shaded, or as the triangle lies if that is less; the facets must not show in a soft shade.
+    // (The furrows of bark and rock must not either: there the triangle alone counts.)
+    float ndl = dot(n, uSunDir), turned = olRelief != 0.0 ? ndl : dot(wn, uSunDir);
+    ndl = min(turned, ndl);
+    // What faces away from the sun lies in the shade of its own body; the map need not be asked (and would only answer
+    // with the ghosts of what stands behind a wall).
+    float facing = leafy ? 1.0 : smoothstep(-0.5, -0.25, turned);
+    if (facing <= 0.0) return 0.0;
     vec2 size = sunLightShadows[0].shadowMapSize, texel = 1.0 / size;
 #ifdef OM_MOBILE
     vec4 c0 = sunShadowCascade[0], c1 = sunShadowCascade[1];
@@ -335,8 +346,9 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
       }
     }
 #endif
-    // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur.
-    return smoothstep(0.1, 0.9, shadow);
+    // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur. Flat light draws every step of
+    // the map out along the wall, where a tight edge looks like the teeth of a comb: there it stays as soft as it is.
+    return mix(shadow, smoothstep(0.1, 0.9, shadow), smoothstep(0.15, 0.5, ndl)) * facing;
   }
 #else
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) { return 1.0; }

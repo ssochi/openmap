@@ -343,7 +343,9 @@ export function settleLayer(ctx) {
     return im;
   };
   if (env) {
-    const depth = casterMaterial({ wind: true });
+    // Both sides: the map holds what the sun sees first. With only the far sides in it (casterMaterial's way for closed
+    // models) a bright line stays open along the foot of a wall that the light skims, and a row of dots along its ledges.
+    const depth = casterMaterial({ wind: true, double: true });
     for (let i = 0; i < cascades; i++) {
       const g = geometryWith(['position', 'wind']);
       const c = { pick: new Picker(baked, g, solid), mesh: asCaster(g, depth, i + 1, `settlement:shadow${i}`), sails: [] };

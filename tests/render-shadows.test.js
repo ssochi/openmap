@@ -6,7 +6,7 @@ import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Environment } from '../src/render/environment.js';
 import { sceneUniforms } from '../src/render/scene.js';
 import * as clock from '../src/render/timeofday.js';
-import { FAR_REFIT, MOBILE_SHADOWS, NEAR_END, NEAR_REFIT, nearShadow } from '../src/render/shadows.js';
+import { FAR_REFIT, MOBILE_SHADOWS, NEAR_END, NEAR_REFIT, nearShadow, shadowUniforms } from '../src/render/shadows.js';
 import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 
 const RAD = Math.PI / 180, FPS = 30;
@@ -409,5 +409,17 @@ test('the viewer opens a map at ?tod= as the explorer sets its clock', async () 
   } finally {
     await server.close();
     Object.assign(globalThis, before);
+  }
+});
+
+test('the lookup steps off a plane exactly as far as the filter reaches behind it, whatever the light', () => {
+  // The same sum as olShadowPoint (lighting.js), in light space: x, y across the map, z towards the sun; lengths in texels.
+  const { x: first, y: others } = shadowUniforms.uOmShadowBias.value;
+  for (const [reach, half] of [[first, 3], [others, 2]]) for (let a = 0; a < 6.3; a += 0.37) for (const lean of [0.05, 0.3, 0.8, 1.3, 1.5]) {
+    const n = new Vector3(Math.cos(a) * Math.sin(lean), Math.sin(a) * Math.sin(lean), Math.cos(lean));
+    const off = reach * (Math.abs(n.x) + Math.abs(n.y)), p = n.clone().multiplyScalar(off);
+    // Height of the plane under the corners of the filter around the shifted point: nowhere above the point itself.
+    for (const x of [-half, half]) for (const y of [-half, half]) assert.ok(-((p.x + x) * n.x + (p.y + y) * n.y) / n.z <= p.z + 1e-9);
+    assert.ok(off <= half * 1.15 * Math.SQRT2, 'and hardly further than needed: ledges keep their shadow');
   }
 });

@@ -107,8 +107,9 @@ const FIGURE_LIGHT = /* glsl */ `
   float omFace = clamp(dot(olN, olV), 0.0, 1.0), omShine = 1.0 - max(olSurfA.w, -olSurfA.w);
   vec3 omBack = uSunColor * vec3(0.30, 0.20, 0.13) * (0.35 + 0.65 * smoothstep(0.0, 0.5, L.y)) * (0.75 - 0.25 * olN.y) * mix(0.4, 1.0, cloud);
   // Never darker than a dim evening: what is missing comes from the side of the eye, in the hue of the hour.
-  vec3 omHue = mix(uAmbientSky / max(olLuma(uAmbientSky), 0.02), vec3(1.14, 0.97, 0.84), 0.72);
-  float omMissing = max(0.0, 0.62 - olLuma(hemi) - olLuma(uSunColor) * (0.25 + 0.75 * olKey));
+  // Skin takes more of it, and warmer: under a blue moon it would go the grey of clay.
+  vec3 omHue = mix(mix(uAmbientSky / max(olLuma(uAmbientSky), 0.02), vec3(1.14, 0.97, 0.84), 0.72), vec3(1.5, 0.9, 0.58), omSkin * 0.85);
+  float omMissing = max(0.0, 0.66 + 0.24 * omSkin - olLuma(hemi) - olLuma(uSunColor) * (0.25 + 0.75 * olKey));
   vec3 omFill = omBack * omShade * mix(0.4, 1.0, omSkin) + omHue * omMissing * (0.3 + 0.7 * omFace);
   reflectedLight.indirectDiffuse += omFill * omOpen * max(omShine, 0.0) * BRDF_Lambert(albedo);
 }

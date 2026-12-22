@@ -66,9 +66,9 @@ export const nearShadow = { stale: false };
 
 /** Shadow settings read by every lit material (see lighting.js). */
 export const shadowUniforms = {
-  // Step off the surface before the map is read, texels at grazing light: x in the first cascade, y in the others
-  // (the half width of their filters); z: towards the light on what is turned away from it (m); w: free.
-  uOmShadowBias: { value: new Vector4(2.6, 2.2, 0.1, 0) },
+  // Step off the surface before the map is read, texels: x in the first cascade, y in the others (a little more than the
+  // half width of their filters, see olShadowPoint); z: towards the light on what is turned away from it (m); w: free.
+  uOmShadowBias: { value: new Vector4(3.2, 2.2, 0.1, 0) },
 };
 
 const _lightOrientation = new Matrix4();
