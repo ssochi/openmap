@@ -9,6 +9,7 @@ import { Clock, Layers, clamp, h } from './dom.js';
 import { Banner, Hud, Marks, Toasts } from './hud.js';
 import { Menu, pick } from './menu.js';
 import { yaoName } from './data.js';
+import { createFigure } from './figure.js';
 import { installStyle, unit } from './style.js';
 import { Talk } from './talk.js';
 import { Front } from './title.js';
@@ -17,6 +18,7 @@ const VOLUME = 0.8;
 
 export function createUI({ root: host, isTouch = false, game }) {
   installStyle();
+  game.figure ??= createFigure(game); // the living picture behind menus; does nothing where there is no renderer
   const root = h('div.dsu', { 'data-touch': isTouch ? '1' : '0', 'data-keys': '0' });
   host.append(root);
   for (const type of ['pointerdown', 'mousedown', 'touchstart', 'wheel']) root.addEventListener(type, (e) => e.stopPropagation(), { passive: true }); // a tap on a button does not turn the camera

@@ -74,6 +74,8 @@ export class Engine {
     this.post = this.mobile ? null : createPost(r, this.scene, this.camera, { quality: this.quality, getSunDir: () => sceneUniforms.uSunDir.value });
     this.world = null;
     this.onFrame = null; // (dt) => void: the game, before the world
+    this.onStill = null; // (dt) => void: what goes on while the world stands still behind a menu
+    this.guest = null; // draws over the world or in its place (ui/figure.js): { still, stale, lively, update(dt), needs(), draw(dt), restored() }
     this.running = false;
     this.draws = this.triangles = 0;
     this.last = null;
@@ -97,6 +99,7 @@ export class Engine {
       this.sizeKey = null;
       this.dirty = true;
       this.world?.env.sun?.shadow?.refreshFar?.();
+      this.guest?.restored();
       this.lost = false;
       this.last = null;
       this.calm(3000);
@@ -112,18 +115,24 @@ export class Engine {
   resize() {
     this.dirty = false;
     const w = Math.max(1, this.app.clientWidth), h = Math.max(1, this.app.clientHeight), { camera, drs, renderer } = this;
-    drs.range(scaleRange(this.quality, this.pixelRatio(), w * h));
-    const key = `${w}x${h}@${drs.scale}`;
+    const range = scaleRange(this.quality, this.pixelRatio(), w * h);
+    drs.range(range);
+    // Behind a menu nothing is drawn but one figure: every pixel of the screen, and the post targets are left alone.
+    const still = this.frozen, key = `${w}x${h}@${still ? `still ${range.max}` : drs.scale}`;
     if (key !== this.sizeKey) {
       const turned = camera.aspect > 1 !== w > h;
       this.sizeKey = key;
       camera.aspect = w / h;
       if (turned && this.world) this.detail();
-      if (this.mobile) renderer.setSize(...bufferSize(w, h, drs.scale), false);
+      if (still) renderer.setDrawingBufferSize(w, h, range.max);
+      else if (this.mobile) renderer.setSize(...bufferSize(w, h, drs.scale), false);
       else { renderer.setDrawingBufferSize(w, h, drs.scale); this.post.setSize(w, h); }
     }
     this.lens();
   }
+
+  /** The world is neither simulated nor drawn: a menu lies over its last picture. */
+  get frozen() { return !!this.guest?.still && !this.guest.stale; }
 
   /** Applies this.fov: vertical in landscape; a portrait phone sees a little more height, so that it is not a slit. */
   lens() {
@@ -245,6 +254,16 @@ export class Engine {
   }
 
   draw(dt) {
+    const { guest } = this;
+    if (guest?.still && guest.stale) { // the screen has turned, or the graphics are back: the world sits for another picture
+      this.resize();
+      this.world.update(this.camera, 0);
+    }
+    if (!this.frozen) this.picture(dt);
+    guest?.draw(dt);
+  }
+
+  picture(dt) {
     const { env } = this.world;
     if (this.post) { this.post.setGrade(env.grade); this.post.render(dt); } else { setSceneGrade(env.grade); this.renderer.render(this.scene, this.camera); }
   }
@@ -253,11 +272,27 @@ export class Engine {
   frame(dt) {
     if (this.dirty) this.resize();
     this.renderer.info.reset();
+    if (this.guest?.still) {
+      this.onStill?.(dt);
+      this.guest.update(dt);
+      if (this.guest.still) { // onStill may have closed the menu
+        if (this.dirty) this.resize();
+        if (this.guest.needs()) this.draw(dt);
+        this.count();
+        return;
+      }
+      if (this.dirty) this.resize();
+      dt = 0;
+    } else this.guest?.update(dt);
     sceneUniforms.uTime.value += dt;
     this.onFrame?.(dt);
     this.lens();
     this.world.update(this.camera, dt);
     this.draw(dt);
+    this.count();
+  }
+
+  count() {
     this.draws = this.renderer.info.render.calls;
     this.triangles = this.renderer.info.render.triangles;
   }
@@ -269,9 +304,10 @@ export class Engine {
       requestAnimationFrame(tick);
       if (this.lost) return;
       this.gpu.poll((at, ms, least) => { this.stats.pushGpu(at, ms); this.drs.pushGpu(at, ms, least); });
-      if (this.manual || !this.pacer.tick(t)) return;
+      if (this.manual || (!this.pacer.tick(t) && !(this.guest?.still && this.guest.lively))) return;
       const t0 = performance.now(), interval = this.last === null ? 0 : t - this.last;
       this.last = t;
+      if (this.guest?.still) { this.frame(Math.min(interval / 1000, 0.1)); this.calm(400); return; } // says nothing about the speed of the machine
       this.gpu.begin(t);
       this.frame(Math.min(interval / 1000, 0.1));
       this.gpu.end(t);
