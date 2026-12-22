@@ -114,6 +114,8 @@ export class ActorLayer {
     this.shadow = env?.sun?.shadow ?? null;
     this.casters = this.shadow ? [SHADOW_LAYERS.near, SHADOW_LAYERS.mid].slice(0, mobile ? 1 : 2) : [];
     this.detail = 1;
+    this.ground = null; // game.ground: knows the bridges, the terrain does not
+    this.light = 1; // brightness of all: they are lifted out of a dark night
     this.shadow?.casters?.push((cascade, { planes }) => {
       for (const s of this.kinds.values()) s.cast(cascade, planes, this.mobile ? 26 : cascade ? 90 : 40);
     });
@@ -165,11 +167,11 @@ export class ActorLayer {
       const o = s.n * 16, q = Math.sqrt(1 / a.body.squash);
       s.pose.set(a.pose, o);
       // People stand upright on a slope, low bodies follow it.
-      this.terrain.normalAt(a.x, a.z, _n);
+      (this.ground ?? this.terrain).normalAt(a.x, a.z, _n);
       const lean = a.def.lean ?? 0.5;
       _n.x *= lean; _n.z *= lean; _n.normalize();
       writeTransform(s.matrix, o, a.x, y, a.z, a.yaw, _n.x, _n.y, _n.z, a.body.pitch, a.body.roll, k * q, k * a.body.squash, k * q);
-      const t = s.n * 3, f = 1 + a.flash * 2.2;
+      const t = s.n * 3, f = this.light + a.flash * 2.2;
       s.tint[t] = s.tint[t + 1] = s.tint[t + 2] = f;
       s.add(a.x, y + r * 0.6, a.z, r, d, seen);
     }

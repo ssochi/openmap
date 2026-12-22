@@ -207,6 +207,7 @@ export const PLAY = {
       await s.scene(async () => {
         const aunt = s.folk.put('luoshen', yard.x + Math.sin(to) * 7, yard.z + Math.cos(to) * 7, to + Math.PI);
         const mid = { x: (box.x + yard.x) / 2, y: ground.heightAt(box.x, box.z) + 0.9, z: (box.z + yard.z) / 2 };
+        s.lawn = { x: (box.x * 2 + yard.x) / 3, z: (box.z * 2 + yard.z) / 3, r: 4.6 };
         s.humming = false;
         s.buzz(0.85);
         if (first) {

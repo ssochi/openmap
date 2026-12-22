@@ -11,6 +11,7 @@ import { CHOICES, FIGHTS, HEROES, NAMES, NOTES, NOT_YET, PEOPLE_LINES, SCENES, W
 import { YAO } from '../data/yao.js';
 import { rng } from '../../modeler/math.js';
 import { Folk } from './folk.js';
+import { Guide } from './guide.js';
 import { Yards } from './hall.js';
 import { SiloLights } from './lights.js';
 import './props.js';
@@ -58,6 +59,7 @@ export class Story {
     const inn = { x: PEOPLE.luoshen.x - 6.2, z: PEOPLE.luoshen.z + 0.2 }, box = SPOTS.repeller;
     this.deal = actors.add('prop-deal', { ...inn, y: ground.heightAt(inn.x, inn.z), yaw: Math.PI });
     this.yards = new Yards(this);
+    this.guide = new Guide(game);
     this.things = [
       ...PAVILIONS.map((p) => ({ x: p.x, z: p.z, r: 3.4, prompt: WORDS.rest, on: () => this.index > STEP.firstPact.index, act: () => this.scene(() => this.pavilion(p)) })),
       { ...inn, r: 1.8, prompt: WORDS.look, on: () => !!this.flags.deal, act: () => this.scene(() => this.say([`|${WORDS.deals[this.flags.deal]}`])) },
@@ -129,6 +131,8 @@ export class Story {
     for (const a of this.extras) game.actors.remove(a);
     this.extras.length = 0;
     this.goal.on = false;
+    this.guide.reset();
+    game.ui.reset?.(); // speech, questions and titles that nobody waits for any more
     game.player.stop?.();
     game.input.setPrompt(null);
     game.audio.hum(0);
@@ -237,13 +241,13 @@ export class Story {
     game.input.setPrompt(null);
     game.ui.unanchor('near');
     game.player.stop?.();
-    this.framed = this.facing = null;
+    this.framed = this.facing = this.lawn = null;
     try { return await fn(); } finally { if (epoch === this.epoch) this.unlock(); }
   }
   unlock() {
     const { game } = this;
     this.busy = false;
-    this.framed = null;
+    this.framed = this.lawn = null;
     this.folk.release();
     if (['phone', 'think', 'talk'].includes(game.player.actor.anim)) this.hero('idle');
     game.rig.release?.(0.8, this.facing === null ? {} : { yaw: this.facing }); // on he goes, the way he looks
@@ -285,11 +289,20 @@ export class Story {
   hero(anim, duration) { this.game.player.actor.play(anim, duration ? { duration } : undefined); }
   face(x, z) { const { player } = this.game; this.facing = atan2(x - player.x, z - player.z); if (player.face) player.face(x, z); else player.actor.faceTo(x, z); }
 
-  /** How much of the way from a to b is free, 0..1. Nobody looks out from under the roof of a pavilion. */
-  open(ax, ay, az, bx, by, bz) {
-    const k = this.game.ground.sight?.(ax, ay, az, bx, by, bz) ?? 1;
-    for (const p of PAVILIONS) if (hypot(p.x - bx, p.z - bz) < 3.2 && hypot(p.x - ax, p.z - az) > 2.6) return min(k, 0.45);
-    return k;
+  /** How much of the way from a to b is free, 0..1. */
+  open(ax, ay, az, bx, by, bz) { return this.game.ground.sight?.(ax, ay, az, bx, by, bz) ?? 1; }
+
+  /** 1, or less when other people, or what stands in the yards, are between a point and the lens at (x, z). */
+  clearOf(actor, at, x, z) {
+    const near = this.yards.blocks(at, x, z);
+    if (near < 1) return near;
+    const dx = x - at[0], dz = z - at[2], l2 = dx * dx + dz * dz || 1;
+    for (const { actor: a, seat } of this.folk.list) {
+      if (a === actor || seat || !a.visible) continue;
+      const t = min(1.25, max(0, ((a.x - at[0]) * dx + (a.z - at[2]) * dz) / l2));
+      if (hypot(at[0] + dx * t - a.x, at[2] + dz * t - a.z) < 0.55 * a.def.height / 1.6 + 0.15) return 0.75;
+    }
+    return 1;
   }
 
   /** Over the shoulder of the hero to somebody. */
@@ -300,10 +313,11 @@ export class Story {
     let best = 0, from = null;
     for (const side of [1, -1, 1.9, -1.9]) {
       const x = p.x - ux * back - uz * wide * side, z = p.z - uz * back + ux * wide * side, y = max(p.y + 1.85, game.ground.heightAt(x, z) + 0.7);
-      const free = this.open(at[0], at[1], at[2], x, y, z), k = max(0.35, free < 1 ? free - 0.06 : 1);
+      const free = this.open(at[0], at[1], at[2], x, y, z) * this.clearOf(actor, at, x, z), k = max(0.35, free < 1 ? free - 0.06 : 1);
       if (free > best + 0.05) { best = free; from = [at[0] + (x - at[0]) * k, at[1] + (y - at[1]) * k, at[2] + (z - at[2]) * k]; }
     }
     this.framed = actor;
+    this.lawn ??= { x: p.x + dx * 0.6, z: p.z + dz * 0.6, r: min(3.4, 1.3 + d * 0.5) }; // or the grass hides the small ones
     if (from) rig.shot({ from, at, fov: rig.portrait ? 46 : 40, seconds });
   }
 
@@ -381,7 +395,7 @@ export class Story {
     const spot = { x: old.x, z: old.z, yaw: atan2(p.x - old.x, p.z - old.z) };
     this.face(old.x, old.z);
     old.faceTo(p.x, p.z);
-    this.look({ x: old.x, y: old.y + 0.55, z: old.z }, { from: [old.x + sin(spot.yaw + 0.7) * 2.7, 1.15, old.z + cos(spot.yaw + 0.7) * 2.7], seconds: 0.9, fov: 38 });
+    this.look({ x: old.x, y: old.y + 0.55, z: old.z }, { from: [old.x + sin(spot.yaw + 1.05) * 2.7, 1.15, old.z + cos(spot.yaw + 1.05) * 2.7], seconds: 0.9, fov: 38 });
     old.play('happy');
     audio.sfx('heal', old);
     await this.say(SCENES.grow);
@@ -659,9 +673,23 @@ export class Story {
     return null;
   }
 
-  /** The nearest person or thing the button would do something with. */
+  /** Where the paper crane leads: to the mark; where there is none, only somebody who gets nowhere. */
+  errand() {
+    const { goal } = this;
+    if (goal.on) return goal;
+    if (this.step === 'bamboo') return LEAD.hum;
+    if (this.step !== 'explore' || this.flags.three || this.busy) return null;
+    const { x, z } = this.game.player, have = new Set([...this.party, ...this.state.home].map((y) => y.id));
+    if (this.game.wild.list?.some((w) => !have.has(w.species) && hypot(w.x - x, w.z - z) < 30)) return null; // there is one
+    if (this.lead && !have.has(this.lead.kind)) return this.lead;
+    return (this.lead = LEAD.wild.filter((p) => !have.has(p.kind)).sort((a, b) => hypot(a.x - x, a.z - z) - hypot(b.x - x, b.z - z))[0] ?? null);
+  }
+
+  /** The nearest person or thing the button would do something with; who is waited for goes before the bystanders. */
   find() {
-    const { x, z } = this.game.player, p = this.folk.near(x, z, REACH);
+    const { x, z } = this.game.player, { who } = this.goal;
+    if (this.goal.on && who && !who.seat && hypot(who.actor.x - x, who.actor.z - z) < REACH) return who;
+    const p = this.folk.near(x, z, REACH);
     let best = p, least = p ? hypot(p.actor.x - x, p.actor.z - z) : Infinity;
     for (const t of this.things) { const d = hypot(t.x - x, t.z - z); if (d < t.r && d < least + (p ? -0.8 : 0) && t.on()) { best = t; least = d; } }
     return best;
@@ -679,9 +707,12 @@ export class Story {
     if (!this.folk) return;
     this.folk.update(dt);
     this.yards.update(dt);
-    this.lamps.update(dt, min(1, max(0, (game.hour > 12 ? game.hour - 18.2 : 6 - game.hour) / 1.2)));
+    const dark = min(1, max(0, (game.hour > 12 ? game.hour - 17.8 : 6 - game.hour) / 1.6));
+    this.lamps.update(dt, dark);
+    game.actors.light = 1 + NIGHT * dark; // faces stay readable
     if (mode === 'title' || mode === 'loading') return;
     const field = mode === 'field' && !this.busy;
+    this.guide.update(dt, this.errand());
     this.mark();
     this.music();
     if (this.humming || this.humShown >= 0) this.hum();
@@ -758,4 +789,9 @@ export class Story {
   }
 }
 
+const NIGHT = 1.3; // how much brighter figures are than the night around them
+const LEAD = {
+  hum: { x: SPOTS.bambooClearing.x, z: SPOTS.bambooClearing.z, late: 20 },
+  wild: [{ kind: 'wulian', x: 52, z: 152 }, { kind: 'jieke', x: SPOTS.steppingStones.x, z: SPOTS.steppingStones.z }, { kind: 'dingdang', x: 176, z: 150 }].map((p) => ({ ...p, late: 15 })),
+};
 const NEEDED = new Set(['dingxiaohe', 'luxiaoman', 'gaoliang', 'tiansui']); // matches of the chapter: again only in free play

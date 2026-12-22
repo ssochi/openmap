@@ -106,7 +106,7 @@ async function boot() {
   delete globalThis.__OPENMAP_ASSETS;
   game.world = map.build(engine.scene);
   game.env = game.world.env;
-  game.ground = createGround(map);
+  game.ground = game.actors.ground = createGround(map);
   engine.attach(map, game.world);
 
   await step('叫醒妖怪们…', 0.7);

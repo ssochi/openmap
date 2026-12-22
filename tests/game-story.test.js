@@ -17,8 +17,8 @@ const flush = () => new Promise((done) => setImmediate(done));
 const text = (o) => [o.name ?? o.from ?? '', o.text];
 
 /** Everything the story touches. outcome(spec, n) decides the fights, choose(o) the answers. */
-function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'), choose = null, query = '' } = {}) {
-  const listeners = new Map(), timers = new Set(), seen = new Map();
+function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'), choose = null, query = '', seen = new Map() } = {}) {
+  const listeners = new Map(), timers = new Set();
   const log = { lines: [], notes: [], toasts: [], banners: [], fights: [], music: [], sfx: new Set(), seals: 0 };
   const now = async (v) => v, list = [];
   const game = {
@@ -26,7 +26,7 @@ function fake({ win = shelf(), outcome = (spec) => (spec.sure ? 'caught' : 'win'
     on(type, fn) { listeners.set(type, [...(listeners.get(type) ?? []), fn]); }, emit(type, data) { for (const fn of listeners.get(type) ?? []) fn(data); },
     setMode(mode) { game.mode = mode; }, wait: (s) => new Promise((done) => timers.add({ at: game.time + s, done })),
     setHour(h, s = 0) { if (s) game.shift = { from: game.hour, to: h, t: 0, seconds: s }; else { game.hour = h; game.shift = null; } },
-    ground: { heightAt: () => 10, props: { resolve: () => false }, sight: () => 1 },
+    ground: { heightAt: () => 10, props: { resolve: () => false }, sight: () => 1, push: () => false, slopeAt: () => 0, waterAt: () => -Infinity, isOpen: () => true, surfaceAt: () => 'grass', bridges: [] },
     actors: { list, prepare(id) { assert.ok(actorDef(id), `no model ${id}`); }, add(id, o) { this.prepare(id); const a = new Actor(actorDef(id), o); list.push(a); return a; }, remove(a) { const i = list.indexOf(a); if (i >= 0) list.splice(i, 1); } },
     input: { prompt: null, setPrompt(p) { this.prompt = p; }, pressed: () => false },
     rig: { shot() { return now(); }, release: () => now(), track() {} },
@@ -155,8 +155,8 @@ test('a pact that ends in a victory still brings the companion', async () => {
 });
 
 test('the game goes on from what was saved, after every step and in the middle of them', async () => {
-  const win = shelf();
-  let game = await start({ win, outcome: catchWild }), visits = 0;
+  const win = shelf(), seen = new Map(); // the player remembers what was wrong
+  let game = await start({ win, seen, outcome: catchWild }), visits = 0;
   for (let i = 0; i < 400 && !finished(game)(); i++) {
     const at = game.time;
     try { await play(game, () => finished(game)() || game.time > at + 4, 60); } catch (e) { throw new Error(`visit ${visits}: ${e.message}`, { cause: e }); }
@@ -164,7 +164,7 @@ test('the game goes on from what was saved, after every step and in the middle o
     if (game.mode !== 'field' || game.story.busy) continue; // the page may close at any time, but only what is saved counts
     const { step, flags } = game.state;
     game.story.save();
-    game = await start({ win, outcome: catchWild });
+    game = await start({ win, seen, outcome: catchWild });
     visits++;
     assert.equal(game.state.step, step);
     assert.deepEqual(game.state.flags, flags);

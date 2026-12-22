@@ -2,6 +2,7 @@
 // seats in the stands. What they say is up to the story. No three.js, no DOM.
 import { CROWD, FOLK, HABITS } from '../data/story.js';
 import { HALL, PEOPLE } from '../data/places.js';
+import { bodyState, moveBody } from '../field/steer.js';
 
 const LOOK = 6, TURN = 3, HELLO = 5; // m: eyes on the player, whole body, a wave
 const STROLL = 13; // m from home: walks back by himself
@@ -48,7 +49,7 @@ export class Folk {
       const { list, solid } = props.folk;
       for (let i = 0; i < list.length + solid.length; i++) {
         const p = i < list.length ? list[i] : null, s = p ? p.actor : solid[i - list.length], r = p ? BODY : s.r + 0.35;
-        if (p && (p.seat || !s.visible || p.walk)) continue;
+        if (p && (p.seat || !s.visible || p.walk || s === props.folk.mover)) continue;
         const dx = out.x - s.x, dz = out.z - s.z, d2 = dx * dx + dz * dz;
         if (d2 >= r * r) continue;
         const d = Math.sqrt(d2) || 1;
@@ -112,11 +113,13 @@ export class Folk {
     if (!p.gone && Math.hypot(a.x - home.x, a.z - home.z) < STROLL) this.go(a, home.x, home.z, 1.5).then((there) => { if (there && p.away && this.busy !== id) this.home(id); });
   }
 
-  /** Walks an actor in a straight line -> Promise<did it get there>. */
+  /** Walks an actor to a place, around what is in the way -> Promise<did it get there>. */
   go(actor, x, z, speed = 1.6) {
     this.stop(actor);
     if (actor.anim !== 'idle') actor.play('idle');
-    return new Promise((done) => { this.moves.push({ actor, x, z, speed, done }); });
+    const { player } = this.game, body = Object.assign(bodyState(actor.x, actor.z, actor.yaw), { speed: actor.speed }), free = (ax, az) => Math.hypot(ax - player.x, az - player.z) > BODY;
+    const step = { turn: 9, accel: 14, depth: 0.4, slope: 1, arrive: 0.5, allowed: free };
+    return new Promise((done) => { this.moves.push({ actor, x, z, speed, done, body, step, time: 0, limit: 5 + (Math.hypot(x - actor.x, z - actor.z) / speed) * 2.5 }); });
   }
   stop(actor) { const i = this.moves.findIndex((m) => m.actor === actor); if (i >= 0) { const [m] = this.moves.splice(i, 1); actor.speed = 0; m.done(false); } }
 
@@ -187,11 +190,15 @@ export class Folk {
   }
 
   advance(m, dt) {
-    const { actor: a } = m, dx = m.x - a.x, dz = m.z - a.z, left = Math.hypot(dx, dz), step = m.speed * dt;
-    if (left <= step || left < 0.05) { a.x = m.x; a.z = m.z; a.y = this.game.ground.heightAt(a.x, a.z); a.speed = 0; this.moves.splice(this.moves.indexOf(m), 1); m.done(true); return; }
-    a.speed = m.speed;
-    a.faceTo(m.x, m.z);
-    a.x += (dx / left) * step; a.z += (dz / left) * step;
-    a.y = this.game.ground.heightAt(a.x, a.z);
+    const { actor: a, body: b } = m, { ground } = this.game, end = (there) => { a.speed = 0; this.moves.splice(this.moves.indexOf(m), 1); m.done(there); };
+    if (Math.abs(a.x - b.x) + Math.abs(a.z - b.z) > 0.02) { b.x = a.x; b.z = a.z; } // somebody moved him
+    this.mover = a; // is not in its own way
+    const left = moveBody(b, ground, m.x, m.z, m.speed, dt, m.step);
+    this.mover = null;
+    a.x = b.x; a.z = b.z; a.y = ground.heightAt(b.x, b.z);
+    a.heading = a.yaw = b.yaw;
+    a.speed = b.speed;
+    if (left < 0.13) end(true); else if ((m.time += dt) > m.limit || b.stuck > 1.2) end(false);
+    return undefined;
   }
 }
