@@ -48,7 +48,7 @@ function complexion(s, m) {
     const x = Math.abs(p.x) / hu, y = (p.y - chin) / hh, front = smoothstep(-0.02, 0.06, p.z / hu);
     const c = mix(base, blush, front * (0.42 * spot(x - 0.076, (y - 0.225) * 0.32, 0.036, 0.024) + 0.1 * spot(x, (y - 0.25) * 0.32, 0.05, 0.03)));
     c.lerp(mix(base, '#d98a6a', 0.5), 0.2 * front * spot(x - 0.055, (p.y - eyeY) / hu - 0.02, 0.04, 0.03)); // the hollow of the eye
-    return c.lerp(deep, 0.85 * smoothstep(0.075, 0, y) + 0.28 * smoothstep(0.05, -0.08, p.z / hu) * smoothstep(0.6, 0.2, y));
+    return c.lerp(deep, 0.6 * smoothstep(0.075, 0, y) + 0.28 * smoothstep(0.05, -0.08, p.z / hu) * smoothstep(0.6, 0.2, y));
   };
 }
 
@@ -82,9 +82,9 @@ export function head(s, m, B, level) {
   })), { caps: [true, bald], dome: bald ? hh * [0.02, 0.06, 0.09][level] : 0.002 }); // under hair the crown is left open
   B(made('skin', skull), 'head');
   // Neck: rises out of the shoulders, in the shade of the chin.
-  const ny = m.shoulder.y, neck = mix(shade(s.skin, 0.42), '#c8604a', 0.12), g = (m.g ** 0.35) * hu, up = chin + 0.05 * hu;
+  const ny = m.shoulder.y, neck = mix(shade(s.skin, 0.2), '#e0623e', 0.16), g = (m.g ** 0.35) * hu, up = chin + 0.05 * hu;
   B(made('skin', tube([[0, ny - 0.004, -0.014, 0.074 * g, 0.056 * g], [0, lerp(ny, up, 0.3), -0.012, 0.055 * g, 0.052 * g], [0, lerp(ny, up, 0.62), -0.01, 0.0485 * g, 0.049 * g], [0, up, -0.008, 0.049 * g, 0.049 * g]].filter((_, i) => level < 2 || i % 3 === 0),
-    ({ t }) => mix(mix(s.skin, neck, 0.35), neck, smoothstep(0.2, 0.75, t)), { sides: [10, 7, 4][level], caps: [false, false] })), 'lean');
+    ({ t }) => mix(mix(s.skin, neck, 0.35), neck, smoothstep(0.2, 0.75, t)), { sides: [9, 7, 4][level], caps: [false, false] })), 'lean');
   if (level < 2 && !s.earless) ears(s, m, B, level);
 
   if (level < 2) { // nose: a small soft bump with a warm tip
@@ -112,10 +112,10 @@ function ears(s, m, B, level) {
   const { face, hu, hh, chin } = m, warm = mix(s.skin, s.blush ?? '#f2705a', 0.4), deep = mix(shade(s.skin, 0.6), '#b8483a', 0.3);
   for (const x of [1, -1]) {
     const c = [x * face.rows[4][1] * 0.985, chin + hh * 0.36, -0.014 * hu], turn = (mesh) => mesh.translate(-c[0], -c[1], -c[2]).rotateY(x * 0.42).rotateX(-0.12).translate(...c);
-    B(made('skin', turn(ball(c, [0.0135 * hu, 0.037 * hu, 0.0235 * hu], ({ s: si, t }) => mix(si * x > 0.2 ? deep : s.skin, warm, si * x > 0.2 ? 0.35 : 0.3 + 0.4 * t), { sides: level ? 5 : 7, rings: level ? 2 : 3 }))), 'head');
+    B(made('skin', turn(ball(c, [0.0135 * hu, 0.037 * hu, 0.0235 * hu], ({ s: si, t }) => mix(si * x > 0.2 ? deep : s.skin, warm, si * x > 0.2 ? 0.35 : 0.3 + 0.4 * t), { sides: level ? 5 : 6, rings: level ? 2 : 3 }))), 'head');
     if (level || (!m.fine && !s.hair.bald)) continue;
     // The rolled rim, from the lobe over the top to the front.
-    const rim = flow([[0.2, -0.95], [-0.75, -0.5], [-0.98, 0.25], [-0.5, 0.92], [0.45, 0.85], [0.75, 0.3]].map(([z, y]) => [c[0] + x * 0.008 * hu, c[1] + y * 0.036 * hu, c[2] + z * 0.023 * hu]), 6);
+    const rim = flow([[0.2, -0.95], [-0.75, -0.5], [-0.98, 0.25], [-0.5, 0.92], [0.5, 0.8]].map(([z, y]) => [c[0] + x * 0.008 * hu, c[1] + y * 0.036 * hu, c[2] + z * 0.023 * hu]), 5);
     B(made('skin', turn(strand(rim, (t) => 0.0062 * hu * (0.75 + 0.35 * Math.sin(t * Math.PI)), 0.0062 * hu, [x, 0, 0], (t) => mix(s.skin, warm, 0.25 + 0.55 * Math.sin(t * Math.PI)), { sides: 3, caps: [true, false] }))), 'head');
   }
 }
@@ -124,11 +124,11 @@ function ears(s, m, B, level) {
 function eye(s, m, B, x, cx, ew, level) {
   const { hu, eyeY, eh } = m, iris = s.eyes?.color ?? '#6b4226', glow = s.eyes?.glow ?? mix(iris, '#ffb45e', 0.55);
   if (level === 2) { B(patch(cx, eyeY, oval(0.02 * hu, 0.0285 * hu, 6), (X, Y) => m.face.z(X, Y) + 0.002 * hu, (k) => (k < 0 ? DARK : mix(DARK, iris, 0.35)), (p) => m.face.normal(p)), 'head'); return; }
-  const n = level ? 9 : m.fine ? 16 : 13;
+  const n = level ? 9 : m.fine ? 15 : 13;
   B(made('wet', disc(m, cx, eyeY, ew, eh, { rings: level || !m.fine ? [1] : [0.72, 1], n, sq: 2.35, lift: 0.001, bend: 0.25, paint: (r, dx, dy) => mix(mix(WHITE, '#a9a2b8', smoothstep(0.15, 1, dy) * 0.85), '#e9b7a8', 0.4 * smoothstep(0.75, 1, Math.abs(dx))) })), 'head');
   const ix = cx - x * 0.002 * hu, iw = ew * 0.89, ih = eh * 0.92, iy = eyeY + eh * 0.03;
   B(made('wet', disc(m, ix, iy, iw, ih, {
-    rings: level ? [0.5, 0.56, 1] : !m.fine ? [0.48, 0.55, 0.86, 1] : [0.47, 0.53, 0.8, 0.92, 1], n, lift: 0.0018, bend: 0.55,
+    rings: level ? [0.5, 0.56, 1] : !m.fine ? [0.48, 0.55, 0.86, 1] : [0.48, 0.54, 0.88, 1], n, lift: 0.0018, bend: 0.55,
     paint: (r, dx, dy) => {
       if (r < 0.5) return mix(DARK, iris, 0.12 * smoothstep(0.2, -0.4, dy));
       const low = smoothstep(0.35, -0.72, dy), c = mix(mix(iris, DARK, 0.72 * smoothstep(-0.35, 0.65, dy)), glow, 0.85 * low * low * (r < 0.9 ? 1 : 0.4));

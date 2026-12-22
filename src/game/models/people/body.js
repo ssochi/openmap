@@ -69,8 +69,8 @@ export function torsoOf(s, m) {
 export const onTorso = (m, long = m.long) => (p) => {
   const { hip, waist, chest } = m;
   if (p.y < hip.y + 0.02 * m.k) {
-    const side = p.x > -1e-4 ? 'L' : 'R', aside = smoothstep(0, 0.035, Math.abs(p.x)), down = smoothstep(hip.y + 0.02 * m.k, hip.y - 0.11 * m.k, p.y);
-    if (!long) return [`leg${side}`, 0.97 * down * aside];
+    const side = p.x > -1e-4 ? 'L' : 'R', aside = smoothstep(0, 0.035, Math.abs(p.x)), down = smoothstep(hip.y + 0.02 * m.k, hip.y - (long ? 0.11 : 0.055) * m.k, p.y);
+    if (!long) return [`leg${side}`, 0.97 * down * lerp(0.62, 1, aside)]; // the middle comes along as well, or it would hang between the legs of who sits
     // Skirts go all the way with the thighs, so that they lie on the lap; between the knees they sag a little.
     const fall = smoothstep(m.knee + 0.04, m.knee - 0.07, p.y);
     return fall ? [`knee${side}`, fall * lerp(0.5, 1, aside)] : [`leg${side}`, down * lerp(0.8, 1, aside)];
@@ -92,8 +92,8 @@ export function creases(s, m, columns, hemY, { gather = 0.5, skirt = 0.5 } = {})
     return Math.exp(-((q / w) ** 2)) * Math.sin(Math.PI * clamp(0.12 + 0.76 * t));
   };
   return (a, y, col) => {
-    const own = 0.75 + 0.25 * Math.sin(col * 2.3 + 1), valley = col % 3 === 0 ? own * smoothstep(0.2, 1.1, from0(a)) : 0, down = smoothstep(belt, hemY, y);
-    let d = valley * (y > belt ? gather * 0.01 * Math.exp(-(y - belt) / (0.045 * k)) : gather * 0.008 * (1 - down) + skirt * 0.01 * down);
+    const own = 0.65 + 0.35 * Math.sin(col * 2.3 + 1), valley = (col % 3 === 0 ? own : col % 3 === 1 ? -0.35 : 0) * smoothstep(0.2, 0.9, from0(a)), down = smoothstep(belt, hemY, y);
+    let d = valley * (y > belt ? gather * 0.018 * Math.exp(-(((y - belt) / ((0.07 + 0.04 * own) * k)) ** 2)) : gather * 0.014 * (1 - down) + skirt * 0.02 * down);
     d += 0.007 * line(a, y, 1.25, m.shoulder.y - 0.085 * k, 0.6, m.waist + 0.075 * k, 0.026); // from the armpits down
     d += 0.008 * line(a, y, 2.0, m.shoulder.y - 0.09 * k, 2.75, m.waist + 0.07 * k, 0.026);
     return d * (n > 3 ? 1 : 0);
@@ -101,7 +101,7 @@ export function creases(s, m, columns, hemY, { gather = 0.5, skirt = 0.5 } = {})
 }
 
 function torso(s, m, B, level, T) {
-  const t = s.top, sides = [m.fine ? 18 : m.long ? 16 : 15, 12, 9][level], hemY = m.chin * (t.hem ?? 0.565), belt = m.waist - 0.012, { k } = m, what = t.surface ?? CLOTH;
+  const t = s.top, sides = [m.fine ? 21 : 15, 12, 9][level], hemY = m.chin * (t.hem ?? 0.565), belt = m.waist - 0.012, { k } = m, what = t.surface ?? CLOTH;
   const fold = creases(s, m, sides, hemY, { gather: t.cinch ? 0.7 : t.gather ?? 0.35, skirt: t.pleats ?? (t.cinch ? 0.45 : 0.3) });
   const tail = (a) => (t.tail ?? 0) * smoothstep(1.7, 2.6, from0(a)) + 0.012 * Math.cos(from0(a) * 2) * -0.5;
   const trimH = t.trimH ?? 0.016, up = m.shoulder.y;
@@ -111,17 +111,20 @@ function torso(s, m, B, level, T) {
   let mid = [inner, [inner[1], inner[3], inner[5], inner[7]], [belt, up - 0.05 * k, up + 0.03 * k]][level];
   if (hemY < m.hip.y - 0.12) mid = [...(level === 2 ? [m.hip.y] : [lerp(hemY, m.hip.y, 0.33), lerp(hemY, m.hip.y, 0.7)]), ...mid];
   if (level) list.splice(0, list.length, [hemY + 0.03, -0.03, 2], ...(level === 1 && t.trim ? [[hemY, 0.002, 1], [hemY + trimH, 0.002, 1], [hemY + trimH + 0.001, 0.001, 0]] : [[hemY, 0.002, 0]]));
+  // Cinched cloth is pulled up a little over the belt and falls over it.
+  const blouse = (y, a) => (t.cinch && !level ? 0.014 * smoothstep(0.55, 1.1, from0(a)) * Math.exp(-(((y - belt - 0.04 * k) / (0.035 * k)) ** 2)) : 0);
   for (const y of mid) if (y > hemY + 0.022) list.push([y, 0, 0]);
   for (const b of level < 2 ? t.breaks ?? [] : []) list.push([m.chin * b - 0.001, 0, 0], [m.chin * b + 0.001, 0, 0]); // rows on both sides of a change of colour
   const edge = list.filter((q) => q[0] <= hemY + 0.05 && (q[2] || q[0] <= hemY + 0.0165)), rest = list.filter((q) => !edge.includes(q)).sort((a, b) => a[0] - b[0]);
+  const deep = [0, 0.007, 0][level]; // the caster of the shadows lies below the folds of level 0
   const mesh = skin([...edge, ...rest].map(([y, lift, kind]) => Array.from({ length: sides }, (_, i) => {
-    const a = (i / sides) * TAU, down = smoothstep(belt, hemY, y), d = level ? 0 : fold(a, y, i), y1 = y - tail(a) * down, p = new Vector3(...T.at(a, y, lift - d + tail(a) * down * 0.25));
+    const a = (i / sides) * TAU, down = smoothstep(belt, hemY, y), d = level ? 0 : fold(a, y, i), y1 = y - tail(a) * down, p = new Vector3(...T.at(a, y, lift - deep + (kind ? 0 : blouse(y, a)) - d + tail(a) * down * 0.25));
     p.y = y1;
     if (p.z > 0) p.y += 0.014 * down * smoothstep(0.08, 0, Math.abs(p.x)); // the middle hangs while the sides ride on the legs
     if (kind === 2) return vert(p, shade(t.lining ?? t.color, lift < -0.02 ? 1 : 0.6));
     const under = smoothstep(0.72, 1, Math.abs(Math.sin(a))) * smoothstep(m.waist, up - 0.05, y) * smoothstep(up + 0.01, up - 0.05, y);
     const c = kind === 1 ? t.trim : t.paint ? t.paint({ a, y: y / m.chin, p }) : t.color;
-    return vert(p, wash(c, 0.4 * smoothstep(up - 0.1 * k, up, y) - 0.42 * under - 0.3 * down - Math.min(0.42, d * 40) - (t.cinch ? 0.16 * Math.exp(-(((y - belt) / 0.03) ** 2)) : 0)));
+    return vert(p, wash(c, 0.4 * smoothstep(up - 0.1 * k, up, y) - 0.42 * under - 0.3 * down - clamp(d * 46, -0.22, 0.6) - (t.cinch ? 0.16 * Math.exp(-(((y - belt) / 0.03) ** 2)) : 0)));
   })).concat([[0.957, 0.0095, 0.35], [0.962, 0.004, 0.1], [0.945, -0.012, -0.9]].slice(0, level === 2 ? 1 : 3).map(([y, l, w]) => Array.from({ length: sides }, (_, i) => { // a neckline with a rolled edge
     const a = (i / sides) * TAU, g = m.g ** 0.4;
     return vert([Math.sin(a) * (0.0625 + l) * g, m.chin * y, -0.008 + Math.cos(a) * (0.06 + l) * g], wash(t.neck ?? (t.paint ? t.paint({ a, y, p: new Vector3(0, m.chin * y, 0) }) : t.color), w));
@@ -145,21 +148,21 @@ function legs(s, m, B, level) {
   const soft = 0.05 * k;
   for (const [side, x] of [['L', 1], ['R', -1]]) {
     const bone = (p) => (p.y < knee + soft ? [`knee${side}`, smoothstep(knee + soft, knee - soft, p.y)] : [`leg${side}`, smoothstep(hip.y + 0.05 * k, hip.y - 0.02 * k, p.y)]);
-    const X = (y) => x * (hip.x + (hip.y - y) * 0.016), row = (y, r, rz = r * 1.06, z = 0, i = 0) => [X(y), y, z, r * w, rz * w, rz * w, i];
+    const X = (y) => x * (hip.x + (hip.y - y) * 0.036), row = (y, r, rz = r * 1.06, z = 0, i = 0) => [X(y), y, z, r * w, rz * w, rz * w, i];
     // Heavy thighs, a soft knee, cloth that piles up over the cuff.
-    const st = [row(hip.y + 0.035 * k, 0.052, 0.062), row(crotch, 0.077, 0.084), row(lerp(crotch, knee, 0.45), 0.0725, 0.079, 0.001), row(knee + 0.05 * k, 0.065, 0.071, 0.005), row(knee, 0.062, 0.068, 0.007), row(calf, 0.0575, 0.064, 0.004),
-      ...(bare ? [] : [row(end + 0.06 * k, 0.0545 * q, 0.0605 * q, 0.004), row(end + 0.034 * k, 0.0595 * q, 0.065 * q, 0.004), row(end + 0.016 * k, 0.055 * q, 0.06 * q, 0.004), row(end + 0.004, 0.047 * q, 0.051 * q)])];
+    const st = [row(hip.y + 0.035 * k, 0.052, 0.062), row(crotch, 0.079, 0.086), row(lerp(crotch, knee, 0.45), 0.0755, 0.081, 0.002), row(knee + 0.052 * k, 0.067, 0.073, 0.007), row(knee + 0.018 * k, 0.0645, 0.071, 0.009), row(knee - 0.018 * k, 0.062, 0.068, 0.006), row(calf, 0.0585, 0.066, 0.002),
+      ...(bare ? [] : [row(end + 0.062 * k, 0.056 * q, 0.062 * q, 0.003), row(end + 0.036 * k, 0.0595 * q, 0.065 * q, 0.004), row(end + 0.014 * k, 0.055 * q, 0.06 * q, 0.004), row(end + 0.004, 0.047 * q, 0.051 * q)])];
     if (bare) st.splice(0, st.length, ...st.filter((r) => r[1] > end + 0.02), row(end + 0.012, 0.069 * q * (end > knee ? 1.06 : 1), 0.076 * q * (end > knee ? 1.06 : 1)), row(end, 0.066 * q * (end > knee ? 1.06 : 1), 0.073 * q * (end > knee ? 1.06 : 1)), row(end + 0.006, 0.056 * q, 0.063 * q));
     if (m.long && !level && !bare) st.splice(0, 3, st[1]);
-    const use = level === 1 ? st.filter((_, i) => (bare ? i % 2 === 0 || i === st.length - 1 : [1, 3, 4, 5, 7, 9].includes(i) || i === 0)) : level === 2 ? [st[0], st[Math.floor(st.length / 2)], bare ? st[st.length - 1] : row(ankle - 0.01, 0.056, 0.06)] : st;
-    const at = (p) => (p.y - knee) / k, crease = (p, f) => { // behind the knee and above the cuff the cloth breaks, front and sides fall in long folds
-      const e = at(p), low = bare ? 0 : smoothstep(calf, end + 0.03, p.y);
-      return 0.005 * Math.exp(-((e / 0.06) ** 2)) * Math.cos(e * 60) * Math.min(0, f.c) + 0.001 * low * Math.sin(2 * f.a + x) * Math.max(0, -f.c);
-    };
+    const use = level === 1 ? st.filter((_, i) => (bare ? i % 2 === 0 || i === st.length - 1 : [1, 3, 5, 6, 8, 10].includes(i) || i === 0)) : level === 2 ? [st[0], ...(bare || m.long ? [] : [st[1]]), st[Math.floor(st.length / 2)], bare ? st[st.length - 1] : row(ankle - 0.01, 0.056, 0.06)] : st;
+    const crease = (p, a) => { // the cloth breaks at the knee, more behind than in front, and piles up over the cuff; the rings lean
+      const e = (p.y - knee) / k + 0.008 * Math.sin(a + x), g = (p.y - end) / k - 0.036;
+      return 0.0052 * Math.cos((e - 0.018) * 90) * Math.exp(-(((e - 0.015) / 0.05) ** 2)) * (0.7 - 0.3 * Math.cos(a)) + (bare ? 0 : 0.0045 * Math.cos(g * 135) * Math.exp(-((g / 0.035) ** 2)) * (0.85 + 0.35 * Math.cos(a + x * 0.8)));
+    }, around = (p) => Math.atan2(p.x - X(p.y), p.z);
     const leg = tube(use, ({ p, s: si, f, i }) => {
-      const top = L.dust && p.y < end + 0.05 ? L.dust : L.color, d = level ? 0 : crease(p, { a: Math.atan2(p.x - X(p.y), p.z), c: Math.cos(Math.atan2(p.x - X(p.y), p.z)) });
-      return wash(top, 0.3 * smoothstep(0.1, 1, si * x) - 0.42 * smoothstep(0.1, -0.9, si * x) - 0.22 * smoothstep(knee, end, p.y) + Math.min(0, d) * 34 - 0.4 * smoothstep(crotch - 0.03, crotch + 0.02, p.y) * (p.y > crotch - 0.03 ? 1 : 0));
-    }, { sides, p: 2.15, turn: level === 1 ? 0 : 0.5, caps: [bare || level === 2, true], shape: level ? null : (p, f) => { const d = crease(p, f) * (f.i ? 1 : 0); p.x += f.s * d; p.z += f.c * d; } });
+      const top = L.dust && p.y < end + 0.05 ? L.dust : L.color, d = level ? 0 : crease(p, around(p));
+      return wash(top, 0.3 * smoothstep(0.1, 1, si * x) - 0.42 * smoothstep(0.1, -0.9, si * x) - 0.22 * smoothstep(knee, end, p.y) + clamp(d * 62, -0.4, 0.3) - 0.4 * smoothstep(crotch - 0.03, crotch + 0.02, p.y) * (p.y > crotch - 0.03 ? 1 : 0));
+    }, { sides, p: 2.15, turn: level === 1 ? 0 : 0.5, caps: [bare || level === 2, true], shape: level ? null : (p, f) => { const d = crease(p, f.a) * (f.i ? 1 : 0); p.x += f.s * d; p.z += f.c * d; } });
     B(made(what, stripe(leg, level < 2 && L.stripe, x)), bone);
     if (!bare && !level) { // ribbed cuff with thickness
       const y = end, c = L.cuffColor ?? shade(L.color, 0.3);
@@ -187,7 +190,7 @@ function legs(s, m, B, level) {
 /** A shoe: thick sole with a bumper, round toe, tongue and laces; `clog` = open at the heel, `flat` = a cloth slipper. */
 function shoe(s, m, B, level, x, side, bone) {
   const q = s.shoes, h = q.h ?? 1, z0 = 0.012, len = (q.len ?? 1) * 0.128 * m.k ** 0.4, back = 0.068, wid = 0.055 * (q.wide ?? 1) * m.k ** 0.3, sole = 0.031 * h * (q.thick ?? 1), sides = [m.fine ? 11 : 10, 8, 5][level], p = 2.25;
-  const what = q.surface ?? 'leather', turn = (mesh) => { for (const v of mesh.verts()) v.p.y += 0.012 * smoothstep(z0 + len * 0.45, z0 + len, v.p.z); return mesh.translate(-x, 0, 0).rotateY(side * 0.13).translate(x, 0, 0); };
+  const what = q.surface ?? 'leather', turn = (mesh) => { for (const v of mesh.verts()) v.p.y += 0.012 * smoothstep(z0 + len * 0.45, z0 + len, v.p.z); return mesh.translate(-x, 0, 0).rotateY(side * 0.2).translate(x, 0, 0); };
   const t = (y, a, f, b, dz = 0) => [x, y, z0 + dz, wid * a, len * f, back * b];
   if (level < 2) B(made('rubber', turn(tube([t(0, 0.88, 0.92, 0.9), t(sole * 0.45, 1.07, 1.035, 1.06), t(sole, 1.0, 0.98, 1.0)], ({ i, t: u }) => wash(q.sole, i === 0 ? -0.6 : u < 0.5 ? -0.12 : 0.2), { sides, p, caps: [!level && false, false] }))), bone);
   const y0 = level === 2 ? 0 : sole - 0.003, H = q.flat ? 0.74 : 1;
@@ -219,13 +222,13 @@ function arms(s, m, B, level) {
     const bone = (p) => (p.y < E + soft ? [elb, smoothstep(E + soft, E - soft, p.y)] : [up, 1]);
     const X = (y) => x * armX(y), at = (y, r, rz = r * 1.06, z = -0.005, dx = 0) => [X(y) + x * dx, y, z, r * w, rz * w];
     // The inside of the elbow crumples, the rest of the sleeve twists a little.
-    const crease = (y, a) => { const e = (y - E) / k; return 0.0048 * k * Math.sin(e * 150) * Math.exp(-((e / 0.052) ** 2)) * (0.45 + 0.55 * Math.cos(a)) * (wide ? 0.6 : 1) + 0.002 * Math.sin(2 * a + y * 34 + x) * smoothstep(S, S - 0.08, y); };
+    const crease = (y, a) => { const e = (y - E) / k; return 0.0052 * k * Math.sin(e * 150 + 0.4 * Math.sin(a)) * Math.exp(-((e / 0.05) ** 2)) * (0.65 + 0.35 * Math.cos(a)) * (wide ? 0.8 : 1) + 0.003 * Math.sin(2 * a + y * 34 + x) * smoothstep(S, S - 0.08, y); };
     const drop = (y) => (wide ? smoothstep(E + 0.02, W, y) : 0);
     const shape = level ? (p, f) => { p.y -= 0.022 * drop(p.y) * Math.max(0, -f.c); } : (p, f) => {
-      const d = (f.i > 1 ? crease(p.y, f.a) : 0) + 0.005 * drop(p.y) * Math.cos(5 * f.a + 1);
+      const d = (f.i > 1 ? crease(p.y, f.a) : 0) + 0.0085 * drop(p.y) * Math.cos(4 * f.a + 0.7);
       p.x += f.s * d; p.z += f.c * d; p.y -= 0.022 * drop(p.y) * Math.max(0, -f.c);
     };
-    const sleeve = ({ p, a, s: si }) => wash(col, 0.42 * smoothstep(S - 0.07, S + 0.01, p.y) + 0.12 * si * x - 0.4 * smoothstep(0.1, -1, si * x) - 0.12 * smoothstep(E, W, p.y) + (level ? 0 : Math.min(0, crease(p.y, a) + 0.004 * drop(p.y) * Math.cos(5 * a + 1)) * 48));
+    const sleeve = ({ p, a, s: si }) => wash(col, 0.42 * smoothstep(S - 0.07, S + 0.01, p.y) + 0.12 * si * x - 0.4 * smoothstep(0.1, -1, si * x) - 0.12 * smoothstep(E, W, p.y) + (level ? 0 : clamp((crease(p.y, a) + 0.0085 * drop(p.y) * Math.cos(4 * a + 0.7)) * 40, -0.3, 0.14)));
     const cap = [at(S + 0.03 * k, 0.014, 0.03, -0.006, -0.056), at(S + 0.016 * k, 0.041, 0.048, -0.006, -0.034), at(S - 0.012 * k, 0.0555, 0.061, -0.006, -0.0145), at(S - 0.05 * k, 0.0585, 0.065, -0.005, -0.004), at(S - 0.1 * k, 0.056, 0.061)];
     const start = level === 2 ? [cap[1], cap[3]] : level ? [cap[0], cap[2], cap[4]] : m.fine ? cap : cap.slice(0, 4), bend = m.fine ? [0.0314, 0.0105, -0.0105, -0.0314] : [0.0314, 0.0105, -0.0105], tubeOf = (rows, paint, o = {}) => B(made(what, tube(rows, paint, { sides, turn, ...o })), bone);
     let cut; // where the sleeve ends
@@ -248,7 +251,7 @@ function arms(s, m, B, level) {
       tubeOf(rolls.map(([d, r]) => at(E + d * k, r, r * 1.07)), ({ i, s: si }) => wash(c, (level ? [-0.4, 0.2, 0.1, -0.7] : [-0.45, 0.25, -0.5, 0.25, -0.05, -0.8])[i] - 0.25 * smoothstep(0.1, -1, si * x)), { caps: [false, true] });
     } else {
       cut = W + 0.004;
-      const cuff = top.cuff ?? shade(col, 0.25), body = tube([...start, ...(level ? [at(E + 0.012 * k, 0.052)] : bend.map((d) => at(E + d * k, 0.0525))), ...(level || !m.fine ? [] : [at(half, 0.0485)]), at(W + 0.05 * k, 0.0515, 0.0545), at(W + 0.028 * k, 0.043)], sleeve, { sides, turn, shape: level ? null : shape, caps: [true, false] });
+      const cuff = top.cuff ?? shade(col, 0.25), body = tube([...start, ...(level ? [at(E + 0.012 * k, 0.047)] : bend.map((d) => at(E + d * k, 0.0525))), ...(level || !m.fine ? [] : [at(half, 0.0485)]), at(W + 0.05 * k, 0.0515, 0.0545), at(W + 0.028 * k, 0.043)], sleeve, { sides, turn, shape: level ? null : shape, caps: [true, false] });
       B(made(what, stripe(body, level < 2 && top.stripe, x)), bone);
       tubeOf((level ? [[0.032, 0.046], [0.002, 0.045]] : [[0.034, 0.0465], [0.006, 0.047], [0, 0.042], [0.006, 0.033]]).map(([d, r]) => at(W + d * k, r)), ({ i, s: si }) => wash(cuff, (level ? [0.1, -0.1] : [0.2, 0.05, -0.35, -1])[i] - 0.2 * smoothstep(0.1, -1, si * x)), { caps: [false, level > 0] });
     }
@@ -272,7 +275,7 @@ function hand(s, m, B, level, x0, x, bone, curl) {
     for (const [i, [z, l]] of [[0.0275, 0.9], [0.0095, 1], [-0.0085, 0.95], [-0.0255, 0.78]].entries()) {
       const pts = [[X(0.002), y - 0.046 * w, z * w]], r = (0.0098 - 0.0006 * i) * w;
       let a = curl * 0.35 + 0.05 * i * curl;
-      for (const d of m.fine ? [0.028, 0.02, 0.015] : [0.036, 0.026]) { const q = pts[pts.length - 1]; pts.push([q[0] - x * Math.sin(a) * d * l * w, q[1] - Math.cos(a) * d * l * w, q[2] * 0.985]); a += curl * 0.75; }
+      for (const d of [0.036, 0.026]) { const q = pts[pts.length - 1]; pts.push([q[0] - x * Math.sin(a) * d * l * w, q[1] - Math.cos(a) * d * l * w, q[2] * 0.985]); a += curl * 0.75; }
       B(made('skin', strand(pts, (t) => r * (t > 0.99 ? 0.55 : 1 - 0.12 * t), (t) => r * (t > 0.99 ? 0.55 : 1 - 0.12 * t), [x, 0, 0], (t) => mix(mix(c, warm, 0.35 + 0.65 * t), dim, 0.12), { sides: 4, caps: [false, true] })), bone);
     }
   }

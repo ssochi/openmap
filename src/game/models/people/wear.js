@@ -3,7 +3,7 @@
 import { Vector3 } from 'three';
 import { rng } from '../../../modeler/math.js';
 import { onTorso } from './body.js';
-import { CLOTH, TAU, ball, band, flow, hoop, lerp, made, mix, outwards, oval, pad, roundBox, shade, skin, slip, smoothstep, strand, table, tube, vert, wash } from './kit.js';
+import { CLOTH, PLAIT, TAU, ball, band, flow, hoop, lerp, made, mix, outwards, oval, pad, roundBox, shade, skin, slip, smoothstep, strand, table, tube, vert, wash } from './kit.js';
 
 const from0 = (a) => Math.min(a, TAU - a);
 /** Webbing and collars: rounded edges, a lighter middle. k = -1..1 across. */
@@ -21,7 +21,7 @@ export const crossCollar = (color, { width = 0.036, to = null, inner = null, tee
     B(made(CLOTH, band(use, T.at, webbing(c), { lift, edge: 0.002, scale: 0.13 * m.g, flat })), torso);
   };
   const right = [[-1.45, top - 0.004, w * 0.75], [-0.8, top - 0.045 * m.k, w], [-0.3, lerp(top, cross, 0.62), w], [0.02, cross + 0.01, w], [0.22, cross - 0.05 * m.k, w * 0.9]];
-  const left = [[1.45, top - 0.004, w * 0.75], [0.8, top - 0.045 * m.k, w], [0.3, lerp(top, cross, 0.6), w], [-0.06, cross, w], [-0.42, m.waist + 0.005, w], [-0.5, m.hip.y + 0.01, w], [-0.52, hem, w]];
+  const left = [[1.45, top - 0.004, w * 0.75], [0.8, top - 0.045 * m.k, w], [0.32, lerp(top, cross, 0.62), w], [-0.02, cross, w], [-0.4, m.waist, w], [-0.46, lerp(m.waist, hem, 0.45), w], [-0.47, hem, w]];
   if (tee && level < 2) { // what is worn underneath
     const half = table([[cross - 0.03, 0.1], [lerp(top, cross, 0.6), 0.34], [top - 0.045 * m.k, 0.8], [top - 0.004, 1.25]]), rows = level ? 3 : 5, cols = level ? 2 : 4;
     B(made(CLOTH, outwards(skin(Array.from({ length: rows }, (_, i) => Array.from({ length: cols + 1 }, (_, k) => { const y = lerp(cross - 0.02, top - 0.004, i / (rows - 1)), u = (k / cols) * 2 - 1; return vert(T.at(u * half(y)[0], y, 0.0045), wash(tee, -0.45 * (1 - i / (rows - 1)) - 0.2 * Math.abs(u))); })), { closed: false }))), torso);
@@ -48,10 +48,10 @@ export const belt = (color, { y = 0, h = 0.03, buckle = '#3b3f4a', at = -0.12, m
 /** Sash of the heroes: soft folds, a knot at the wearer's left and two short ends that move with the leg. */
 export const sash = (color, { h = 0.027, at = 0.62, charm = null } = {}) => ({ m, B, level, T, torso }) => {
   const Y = m.waist - 0.012, sides = [16, 10, 6][level], wave = (a) => 0.004 * Math.sin(a * 2 + 0.6);
-  const rows = level ? [[-1, 0.003], [-0.7, 0.014], [0.7, 0.013], [1, 0.002]] : [[-1, -0.002], [-0.7, 0.0145], [-0.12, 0.0115], [0.3, 0.0165], [1, -0.002]];
+  const rows = level ? [[-1, 0.003], [-0.7, 0.018], [0.7, 0.017], [1, 0.002]] : [[-1, -0.002], [-0.72, 0.0195], [-0.14, 0.0165], [0.3, 0.022], [1, 0]];
   B(made(CLOTH, skin(rows.map(([f, l], i) => Array.from({ length: sides }, (_, k) => { const a = (k / sides) * TAU; return vert(T.at(a, Y + f * h + wave(a), l), wash(color, Math.abs(f) === 1 ? -0.7 : i === 2 && !level ? -0.4 : 0.12 + 0.12 * f)); })), { caps: [false, false] })), torso);
   if (level) return;
-  const c = T.at(at, Y + wave(at), 0.021), o = new Vector3(Math.sin(at), 0, Math.cos(at)), u = new Vector3(Math.cos(at), 0, -Math.sin(at)), p = (x, y, z) => [c[0] + u.x * x + o.x * z, c[1] + y, c[2] + u.z * x + o.z * z];
+  const c = T.at(at, Y + wave(at), 0.026), o = new Vector3(Math.sin(at), 0, Math.cos(at)), u = new Vector3(Math.cos(at), 0, -Math.sin(at)), p = (x, y, z) => [c[0] + u.x * x + o.x * z, c[1] + y, c[2] + u.z * x + o.z * z];
   const knot = roundBox([0, 0, 0], [0.036, 0.045, 0.026], ({ t, c: k }) => wash(color, 0.3 * t - 0.25 + 0.1 * k), { sides: 7, rings: 4, p: 2.6, q: 2.6 }).rotateZ(0.25).rotateY(at).translate(...c);
   B(made(CLOTH, knot), torso);
   for (const [x, l, w] of [[-0.02, 0.105, 0.0165], [0.017, 0.135, 0.0175]]) {
@@ -62,9 +62,11 @@ export const sash = (color, { h = 0.027, at = 0.62, charm = null } = {}) => ({ m
 
 /** Strap around the chest from a shoulder (side 1 = left) to the opposite hip. */
 export const strap = (color, side, { w = 0.017, low = null, lift = 0.02, buckle = null } = {}) => ({ m, B, T, torso, level }) => {
-  const top = m.shoulder.y + 0.02 * m.k, bot = low ?? m.hip.y + 0.02, pts = [], n = [7, 5, 2][level];
+  const top = m.shoulder.y + 0.02 * m.k, bot = low ?? m.hip.y + 0.02, pts = [], n = [7, 4, 2][level];
   for (let i = 0; i <= n; i++) { const t = i / n; pts.push([lerp(1.18, -1.25, t) * side, lerp(top, bot, t ** 1.1), w]); }
-  for (const back of [0, 1]) B(made(CLOTH, band(back ? pts.map(([a, y, ww]) => [Math.PI - a, y, ww]) : pts, T.at, webbing(color), { lift, edge: lift * 0.35, scale: 0.13, flat: level > 0 })), torso);
+  // One piece: up the front, over the shoulder and down the back.
+  const path = [...pts.slice().reverse(), [Math.PI / 2 * side, top + 0.008 * m.k, w], ...pts.map(([a, y, ww]) => [Math.PI * side - a, y, ww])];
+  B(made(CLOTH, band(path, T.at, webbing(color), { lift, edge: lift * 0.35, scale: 0.13, flat: level > 0 })), torso);
   if (buckle && !level) { // slider on the back, where it shows
     const [a, y] = pts[3], on = spot(T, Math.PI - a, y), q = -0.72 * side, turn = (u, v) => [u * Math.cos(q) - v * Math.sin(q), u * Math.sin(q) + v * Math.cos(q)];
     B(made('brass', pad(on, slip(w * 2.9, 0.026, 8, 6).map(([u, v]) => turn(v, u)), buckle, { h: lift + 0.008, bevel: 0.005, seat: lift - 0.004 })), torso);
@@ -112,7 +114,7 @@ export const over = (color, { gap = 0.35, hem = 0.55, lift = 0.014, puff = 0, tr
 
 /** A standing collar, open in front between -from and +from, with thickness. */
 export const neckRing = (color, { from, low, high, r0, r1, surface = CLOTH, puff = 0.003, y = 0.952 }) => ({ m, B, level, torso }) => {
-  const Y = m.chin * y, g = m.g ** 0.4, n = level ? 8 : 11, prof = level ? [[low, r0], [high, r1], [high - 0.004, r1 - 0.006]] : [[low, r0], [lerp(low, high, 0.5), lerp(r0, r1, 0.5) + puff], [high - 0.003, r1 + 0.001], [high - 0.003, r1 - 0.007], [low * 0.4, r1 - 0.01]];
+  const Y = m.chin * y, g = m.g ** 0.4, n = level ? 8 : 10, prof = level ? [[low, r0], [high, r1], [high - 0.004, r1 - 0.006]] : [[low, r0], [lerp(low, high, 0.5), lerp(r0, r1, 0.5) + puff], [high - 0.003, r1 + 0.001], [high - 0.003, r1 - 0.007], [low * 0.4, r1 - 0.01]];
   B(made(surface, outwards(skin(prof.map(([dy, l], i) => Array.from({ length: n }, (_, k) => {
     const a = lerp(from, TAU - from, k / (n - 1)), end = k === 0 || k === n - 1;
     return vert([Math.sin(a) * (0.0625 + l - (end ? 0.004 : 0)) * g, Y + dy - (end && dy > 0 ? 0.006 : 0), -0.008 + Math.cos(a) * (0.06 + l - (end ? 0.004 : 0)) * g], wash(color, i === prof.length - 1 ? -0.9 : 0.25 * (i / 2) - 0.2));
@@ -120,25 +122,28 @@ export const neckRing = (color, { from, low, high, r0, r1, surface = CLOTH, puff
 };
 
 /** Turn-down collar of a shirt or work jacket: stands up, folds over and ends in two points. */
-export const shirtCollar = (color, { drop = 0.05, spread = 0.2 } = {}) => ({ m, B, level, torso }) => {
+export const shirtCollar = (color, { drop = 0.05, spread = 0.2 } = {}) => ({ m, B, level, torso, T }) => {
   if (level === 2) return;
   const y = m.chin * 0.955, n = level ? 8 : 12, g = m.g ** 0.4;
-  const prof = level ? [[-drop, 0.034], [0.016, 0.014], [0, 0.004]] : [[-drop + 0.004, 0.028], [-drop, 0.033], [0.006, 0.0185], [0.016, 0.0115], [-0.01, 0.0045]];
+  const prof = level ? [[-drop, 0.034], [0.016, 0.014], [0, 0.004]] : [[-drop + 0.004, 0.03], [-drop, 0.036], [0.006, 0.0195], [0.016, 0.0115], [-0.01, 0.0045]];
   const mesh = skin(prof.map(([dy, l], i) => Array.from({ length: n + 1 }, (_, k) => {
     const a = lerp(spread, TAU - spread, k / n), end = Math.abs(k / n - 0.5) * 2, tip = dy < 0 && i < 2 ? 1 + 0.75 * smoothstep(0.62, 0.96, end) - 0.5 * smoothstep(0.96, 1, end) : 1;
-    return vert([Math.sin(a) * (0.0625 + l) * g, y + dy * tip, -0.008 + Math.cos(a) * (0.06 + l + 0.012 * smoothstep(0.6, 1, end) * (i < 2 ? 1 : 0)) * g], wash(color, level ? [-0.1, 0.25, -0.8][i] : [-0.8, 0, 0.25, 0.25, -1][i]));
+    const p = [Math.sin(a) * (0.0625 + l) * g, y + dy * tip, -0.008 + Math.cos(a) * (0.06 + l + 0.02 * smoothstep(0.55, 0.95, end) * (i < 2 ? 1 : 0)) * g];
+    // The points lie on the chest, whatever its shape: never inside it.
+    if (i < 2) { const q = T.at(a, p[1], i ? 0.013 : 0.006), k2 = Math.max(1, Math.hypot(q[0], q[2]) / Math.hypot(p[0], p[2])); p[0] *= k2; p[2] *= k2; }
+    return vert(p, wash(color, level ? [-0.1, 0.25, -0.8][i] : [-0.8, 0, 0.25, 0.25, -1][i]));
   })), { closed: false });
   B(made(CLOTH, outwards(mesh)), torso);
 };
 
 /** Printed flowers scattered over a garment: at(a, y, lift) is its surface, width(y) the half angle they may cover. */
 function sprinkle({ B, level, torso }, at, color, { y0, y1, width, n = 24, r = 0.013, heart = null }) {
-  if (level) return;
-  const next = rng(n * 31 + 7), core = heart ?? wash(color, -0.45);
+  if (level === 2) return;
+  const N = level ? 5 : 15, next = rng(n * 31 + 7), core = heart ?? wash(color, -0.45);
   for (let i = 0; i < n; i++) { // rows of a brick wall, shaken
     const f = (i + 0.5) / n, y = lerp(y0, y1, f) + 0.012, w = width(y), a = (((i * 0.618034) % 1) * 2 - 1) * w + (next() - 0.5) * 0.1, s = r * (0.8 + 0.5 * next()), q = s / 0.14, turn = next() * TAU;
-    const p = (k, d) => vert(at(a + Math.cos(turn + (k * TAU) / 8) * q * d, y + Math.sin(turn + (k * TAU) / 8) * s * d, 0.0042), d ? color : core), mid = p(0, 0), ring = Array.from({ length: 8 }, (_, k) => p(k, 1));
-    B(made(CLOTH, outwards(skin([ring, Array(8).fill(mid)], { caps: [false, false], outward: false }))), torso);
+    const p = (k, d) => vert(at(a + Math.cos(turn + (k * TAU) / N) * q * d, y + Math.sin(turn + (k * TAU) / N) * s * d, 0.0055), d ? color : core), mid = p(0, 0), ring = Array.from({ length: N }, (_, k) => p(k, level || k % 3 ? 1.1 : 0.62)); // five round petals
+    B(made(CLOTH, outwards(skin([ring, Array(N).fill(mid)], { caps: [false, false], outward: false }))), torso);
   }
 }
 export const flowers = (color, { n = 30, r = 0.013, lift = 0.002, heart = null } = {}) => (ctx) => sprinkle(ctx, (a, y, l) => ctx.T.at(a, y, l + lift), color, { y0: ctx.T.rows[0][0] + 0.03, y1: ctx.m.shoulder.y - 0.03, width: () => Math.PI, n, r, heart });
@@ -154,7 +159,7 @@ export const apron = (color, { hem = 0.42, top = 0.86, dots = null, tie = null, 
     return vert(at(a, y, (inside ? 0.01 : 0.02) + wave - (end ? 0.007 : 0)), inside ? shade(color, 0.7) : wash(color, 0.2 - 0.35 * f + Math.min(0, wave) * 60 - (end ? 0.25 : 0)));
   })), { closed: false }))), lap);
   if (frill && !level) for (const x of [1, -1]) B(made(CLOTH, strand(flow([[x * 0.6, m.chin * top - 0.004], [x * 0.72, m.shoulder.y - 0.01], [x * 1.25, m.shoulder.y + 0.026 * m.k]], 7).map(([a, y]) => T.at(a, y, 0.026)), (q) => 0.02 + 0.008 * Math.sin(q * 3.1), (q) => 0.006 + 0.004 * Math.sin(q * 20), (p) => new Vector3(p.x * 0.6, 0.8, p.z), (q, k) => wash(frill, 0.2 * Math.sin(q * 20) - 0.3 * k), { sides: 6 })), torso);
-  if (dots) sprinkle({ ...ctx, torso: lap }, (a, y, l) => at(a, y, 0.0215 + l), dots, { y0: m.chin * hem + 0.03, y1: m.chin * (top - 0.02), width: (y) => width((m.chin * top - y) / H) * 0.86, n: 17, r: 0.015 });
+  if (dots) sprinkle({ ...ctx, torso: lap }, (a, y, l) => at(a, y, 0.0215 + l), dots, { y0: m.chin * hem + 0.03, y1: m.chin * (top - 0.02), width: (y) => width((m.chin * top - y) / H) * 0.86, n: 10, r: 0.0175 });
   if (level === 2) return;
   const rows = level ? [[-0.016, 0.014], [0.016, 0.014]] : [[-0.018, 0.004], [-0.015, 0.0245], [0.015, 0.0245], [0.018, 0.004]];
   B(made(CLOTH, skin(rows.map(([d, l]) => Array.from({ length: 16 }, (_, k) => vert(T.at((k / 16) * TAU, m.waist + d, l), wash(t, Math.abs(d) > 0.016 ? -0.6 : 0.15)))), { caps: [false, false] })), torso);
@@ -193,8 +198,8 @@ export const backpack = (color, { size = [0.26, 0.3, 0.13], y = 0.8, trim = null
       B(made(CLOTH, hoop([0, c[1] + h * 0.46, c[2] + d * 0.2], 0.032, 0.0062, t, { from: -0.25, to: 0.25, n: 7, sides: 5, squash: 1.7 })), 'twist');
     }
   }
-  if (charm && !level) B(made('paint', ball([-w * 0.3, c[1] - h * 0.02, front - 0.022], [0.017, 0.017, 0.012], charm, { sides: 9, rings: 5 })), 'twist');
-  for (const x of [1, -1]) B(made(CLOTH, band(flow([[x * 0.95, m.waist + 0.03, 0.017], [x * 0.72, m.chin * 0.82, 0.02], [x * 0.85, m.shoulder.y - 0.02, 0.022], [x * 1.3, m.shoulder.y + 0.024 * m.k, 0.022], [x * 2.3, m.shoulder.y, 0.02]], level ? 5 : 6), T.at, webbing(t), { lift: lift + 0.004, edge: lift - 0.012, scale: 0.12, flat: level > 0 })), torso);
+  if (charm && !level) B(made('paint', ball([-w * 0.3, c[1] - h * 0.02, front - 0.022], [0.017, 0.017, 0.012], charm, { sides: 7, rings: 4 })), 'twist');
+  for (const x of [1, -1]) B(made(CLOTH, band(flow([[x * 0.86, m.waist + 0.03, 0.016], [x * 0.6, m.chin * 0.82, 0.018], [x * 0.64, m.shoulder.y - 0.02, 0.019], [x * 1.15, m.shoulder.y + 0.024 * m.k, 0.022], [x * 2.3, m.shoulder.y, 0.02]], level ? 5 : 6), T.at, webbing(t), { lift: lift + 0.004, edge: lift - 0.012, scale: 0.12, flat: level > 0 })), torso);
 };
 
 /** Cord around the neck with a whistle (or a badge when `card`). */
@@ -241,8 +246,8 @@ export const buttons = (color, { from = 0.88, to = 0.6, n = 4, knot = false, lif
 export const zip = (color, { from = 0.94, to = null, w = 0.006, lift = 0.004, puller = '#d9b25a' } = {}) => ({ m, B, T, torso, s, level }) => {
   if (level) return;
   const end = m.chin * (to ?? s.top.hem ?? 0.565) + 0.004, n = 7, ys = Array.from({ length: n }, (_, i) => lerp(m.chin * from, end, i / (n - 1)));
-  B(made(CLOTH, band(ys.map((y) => [0, y, w * 1.9]), T.at, (t, k) => wash(s.top.color, Math.abs(k) > 0.9 ? -0.7 : -0.25), { lift, edge: -0.001, scale: 0.12 })), torso);
-  B(made('brass', band(ys.map((y) => [0, y, w * 0.8]), T.at, color, { lift: lift + 0.003, edge: lift - 0.001, scale: 0.12, flat: true })), torso);
+  B(made(CLOTH, band(ys.map((y) => [0, y, w * 1.7]), T.at, (t, k) => wash(s.top.color, Math.abs(k) > 0.9 ? -0.7 : -0.25), { lift, edge: -0.001, scale: 0.12 })), torso);
+  B(made('horn', band(ys.map((y) => [0, y, w * 0.55]), T.at, color, { lift: lift + 0.003, edge: lift - 0.001, scale: 0.12, flat: true })), torso);
   const p = T.at(0, m.chin * (from - 0.022), lift + 0.008);
   B(made('brass', roundBox(p, [0.01, 0.026, 0.007], puller, { sides: 6, rings: 4 })), torso);
 };
@@ -296,7 +301,7 @@ export const cap = (color, { edge = 0.68, back = 0.5, lift = 0.036, brim = 0.075
   if (chinStrap && !level) for (const x of [1, -1]) B(made(CLOTH, strand(flow([[1.75, 0.5], [1.45, 0.28], [1.2, 0.06], [0.75, -0.015], [0, -0.03]], 6).map(([a, t]) => { const p = at(x * a, Math.max(t, 0), 0.008); p.y += Math.min(0, t) * m.hh; return p; }), 0.0085, 0.003, (p) => new Vector3(p.x, -0.02, p.z), chinStrap, { sides: 3 })), 'head');
   if (!brim) return;
   const cols = level ? 5 : 8, row = (out, dy) => Array.from({ length: cols + 1 }, (_, k) => {
-    const a = lerp(-1.05, 1.05, k / cols), p = at(a, low(a) + 0.012, lift), f = Math.max(0, Math.cos(a * 1.42)) ** 0.7, droop = -0.02 * Math.sin(a) ** 2 * (out / 0.1);
+    const a = lerp(-1.05, 1.05, k / cols), p = at(a, low(a) + 0.012, lift), f = Math.max(0, Math.cos(a * 1.496)) ** 0.75, droop = -0.02 * Math.sin(a) ** 2 * (out / 0.1);
     return vert([p.x * (1 + out * 0.55 * f), p.y + (dy + droop) * m.hu, p.z + out * m.hu * f * (brim / 0.1)], wash(c, out > 0.08 ? 0.2 : dy < -0.012 && out < 0.05 ? -0.8 : -0.05));
   });
   const prof = level ? [[0, 0], [0.1, -0.012]] : [[-0.01, 0.004], [0.05, 0.002], [0.095, -0.008], [0.098, -0.016], [0.05, -0.009], [0, -0.012]];
@@ -311,12 +316,12 @@ export const cap = (color, { edge = 0.68, back = 0.5, lift = 0.036, brim = 0.075
 export const strawHat = (color, { r = 0.24, ribbon = '#9a4a3a', tilt = 0.06 } = {}) => ({ m, B, level }) => {
   const y = m.chin + m.hh * 0.8, s = [22, 12, 7][level], hu = m.hu, bend = (mesh) => { for (const v of mesh.verts()) { const d = Math.hypot(v.p.x, v.p.z + 0.01) / hu; v.p.y += (v.p.z + 0.01) * -tilt + (d > 0.165 && level < 2 ? 0.05 * (d - 0.165) * Math.cos(Math.atan2(v.p.x, v.p.z) * 3 + 0.6) : 0); } return mesh; };
   const st = level ? [[r, -0.018], [0.152, 0.008], [0.148, 0.04], [0.124, 0.092], [0.07, 0.112]] : [[r, -0.02], [lerp(0.16, r, 0.74), -0.007], [lerp(0.16, r, 0.48), -0.003], [lerp(0.16, r, 0.22), 0.003], [0.156, 0.01], [0.153, 0.045], [0.144, 0.08], [0.122, 0.103], [0.07, 0.117]];
-  B(made('straw', bend(tube(st.map(([q, h]) => [0, y + h * hu, -0.01, q * hu, q * 1.03 * hu]), ({ i, t }) => wash(color, (level ? 0 : i % 2 ? 0.25 : -0.12) - 0.35 * Math.exp(-(((t - 0.45) / 0.09) ** 2)) + 0.15 * t), { sides: s, caps: [false, true], dome: 0.004 }))), 'head');
+  B(made(PLAIT, bend(tube(st.map(([q, h]) => [0, y + h * hu, -0.01, q * hu, q * 1.03 * hu]), ({ i, t }) => wash(color, (level ? 0 : i % 2 ? 0.25 : -0.12) - 0.35 * Math.exp(-(((t - 0.45) / 0.09) ** 2)) + 0.15 * t), { sides: s, caps: [false, true], dome: 0.004 }))), 'head');
   if (level === 2) return;
   B(made(CLOTH, bend(tube((level ? [[0.155, 0.01], [0.153, 0.042]] : [[0.158, 0.009], [0.161, 0.013], [0.159, 0.041], [0.153, 0.045]]).map(([q, h]) => [0, y + h * hu, -0.01, q * hu, q * 1.03 * hu]), ({ i }) => wash(ribbon, level ? 0 : [-0.6, 0, 0.2, -0.4][i]), { sides: s, caps: [false, false] }))), 'head');
   if (level) return;
   const n = 32, edge = Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU, q = (r + 0.002 * (i % 2)) * hu; return Array.from({ length: 3 }, (_, k) => { const b = (k / 3) * TAU, w = (i % 2 ? 0.0085 : 0.0055) * hu; return vert([Math.sin(a) * (q + Math.cos(b) * w), y - 0.02 * hu + Math.sin(b) * w, -0.01 + Math.cos(a) * 1.03 * (q + Math.cos(b) * w)], wash(color, i % 2 ? 0.35 : -0.35)); }); });
-  B(made('straw', bend(skin([...edge, edge[0]], { caps: [false, false], outward: false }))), 'head');
+  B(made(PLAIT, bend(skin([...edge, edge[0]], { caps: [false, false], outward: false }))), 'head');
 };
 
 /** Lines of age: folds beside the mouth, crow's feet, bags under the eyes. */

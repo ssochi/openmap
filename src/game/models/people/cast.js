@@ -6,13 +6,13 @@ import { age, apron, backpack, belt, buttons, cap, crossCollar, flowers, glasses
 import { basket, board, fan, millstone, satchel, scanner, screwdriver, shoppingBag, thermos } from './props.js';
 
 const HERO = {
-  hair: '#291b17', shine: '#b98258', pin: '#c07f42', coat: '#fbeed6', teal: '#1f554e', bag: '#f0803c', paper: '#f8d977', trousers: '#434858', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28',
+  hair: '#211614', shine: '#a8683f', pin: '#c07f42', coat: '#eedfc3', teal: '#1f554e', bag: '#f0803c', paper: '#f8d977', trousers: '#434858', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28',
 };
 const hero = (over) => ({
   fine: true, height: 1.5, head: 1.06, skin: '#ffdcc0', sway: 'seal',
   top: { color: HERO.coat, lining: HERO.bag, trim: HERO.teal, trimH: 0.019, sleeveR: 'wide', sleeveL: 'rolled', hem: 0.545, flare: 1.13, cinch: true, tail: 0.045 },
   legs: { color: HERO.trousers, end: 0.125, cuff: 0.98, wide: 1.06, cargo: true, cuffColor: HERO.teal }, shoes: { color: HERO.shoe, sole: HERO.bag, toe: '#ffffff', heel: HERO.teal, lace: HERO.teal, sock: '#2f6a5f', surface: 'velvet', thick: 1.2, len: 1.04 },
-  wear: [crossCollar(HERO.teal, { inner: '#f4e3c0', tee: '#f1efe8' }), sash(HERO.teal), satchel({ bag: HERO.bag, trim: HERO.teal, sign: '#fbf0d6', paper: HERO.paper, radio: HERO.radio, brass: HERO.brass, leather: HERO.leather })],
+  wear: [crossCollar(HERO.teal, { inner: '#e6cf9f', tee: '#e9e6de' }), sash(HERO.teal), satchel({ bag: HERO.bag, trim: HERO.teal, sign: '#fbf0d6', paper: HERO.paper, radio: HERO.radio, brass: HERO.brass, leather: HERO.leather })],
   ...over,
 });
 
@@ -38,7 +38,7 @@ export const CAST = {
   // Fourth grader: bunches, school jacket, yellow satchel on the back.
   dingxiaohe: {
     height: 1.285, head: 1.0, cheek: 1.05, jaw: 0.98, skin: '#ffe0c6', blush: '#f2705a', hair: twinTails('#33272a', { tie: '#f2c230' }), sway: null, eyes: { color: '#5a3c2c', h: 1.06, w: 1.04, flick: 0.9 }, brows: { w: 0.82, h: 0.9 }, girth: 1.04,
-    top: { color: '#f4f4f0', sleeveColor: '#3f7fc4', cuff: '#f4f4f0', hem: 0.54, flare: 1.08, breaks: [0.8], paint: ({ y }) => (y > 0.8 ? '#3f7fc4' : '#f6f6f2') }, legs: { color: '#2f4a72', stripe: '#f4f4f0', end: 0.1 }, shoes: sneakers('#f6f6f4', '#e8604c', { len: 0.95 }),
+    top: { color: '#ebe8df', sleeveColor: '#3f7fc4', cuff: '#ebe8df', hem: 0.54, flare: 1.08, breaks: [0.8], paint: ({ y }) => (y > 0.8 ? '#3f7fc4' : '#ebe8df') }, legs: { color: '#2f4a72', stripe: '#ebe8df', end: 0.1 }, shoes: sneakers('#f6f6f4', '#e8604c', { len: 0.95 }),
     wear: [shirtCollar('#3f7fc4', { drop: 0.035 }), zip('#dfe6ec', { from: 0.93 }), backpack('#f5c52e', { size: [0.25, 0.29, 0.13], y: 0.79, trim: '#d99a1e', pocket: '#ffd95a', charm: '#e8604c' })],
     habit: 'bounce', habitEvery: 7, spry: 1.35, gait: { arms: 1.2 },
   },
@@ -59,7 +59,7 @@ export const CAST = {
   // Guest house: purple flowered apron, a perm.
   luoshen: {
     height: 1.61, head: 1.07, skin: '#f8d2b0', hair: perm('#5a3a2c', { light: '#a86a44' }), eyes: { color: '#5a3e2e', h: 0.92, flick: 1.3 }, brows: { w: 0.92, h: 0.8, arch: 1.5 }, cheek: 1.06, girth: 1.12, mouth: 1.1,
-    top: { color: '#f0dfc0', hem: 0.54, sleeve: 'rolled', lining: '#e4cfa8' }, legs: { color: '#5b4a66', end: 0.12, wide: 1.05 }, shoes: { color: '#a9485a', sole: '#f0e6d6', h: 0.8 },
+    top: { color: '#e8d4b0', hem: 0.54, sleeve: 'rolled', lining: '#e4cfa8' }, legs: { color: '#5b4a66', end: 0.12, wide: 1.05 }, shoes: { color: '#a9485a', sole: '#f0e6d6', h: 0.8 },
     wear: [apron('#8a5aa0', { dots: '#f3d7ee', tie: '#6a4180', pocket: '#7a4b90', hem: 0.4 }), shirtCollar('#e6d2ac', { drop: 0.035 })],
     posture: { elbow: 0.15 }, habit: 'wrist', gait: { arms: 1.1, sway: 1.5 },
   },
@@ -73,7 +73,7 @@ export const CAST = {
   // Master of the hall and PE teacher: the biggest person in town with the smallest voice.
   tiansui: {
     height: 1.86, head: 1.12, skin: '#dfa878', blush: '#d9583e', hair: crop('#3a2a22', { sweep: 0.75, light: '#96603a', long: 0.03, lift: 0.021 }), eyes: { color: '#6a4426', h: 0.94, flick: 1.1 }, brows: { h: 1.45, w: 1.0 }, jaw: 1.08, cheek: 1.03, girth: 1.2, shoulder: 1.24, chest: 1.04, arms: 1.2, hands: 1.1, hips: 1.1,
-    top: { color: '#f6eeda', hem: 0.55, sleeveColor: '#b5643c', cuff: '#8a4526', stripe: '#f2dcae' }, legs: { color: '#5a4236', stripe: '#b5643c', dust: '#a8784e', end: 0.1, wide: 1.04 }, shoes: sneakers('#ead9bc', '#7a5a42', { toe: '#c9ab84', wide: 1.05 }),
+    top: { color: '#ebdfc4', hem: 0.55, sleeveColor: '#b5643c', cuff: '#8a4526', stripe: '#f2dcae' }, legs: { color: '#5a4236', stripe: '#b5643c', dust: '#a8784e', end: 0.1, wide: 1.04 }, shoes: sneakers('#ead9bc', '#7a5a42', { toe: '#c9ab84', wide: 1.05 }),
     wear: [over('#b5643c', { gap: 0.5, hem: 0.535, lift: 0.017, trim: '#8a4526', collar: 0.034, bands: [[0.565, '#8a4526', 0.014]] }), whistle('#2f6f5a', '#f0c040')],
     posture: { elbow: 0.05 }, gait: { sway: 1.3, stride: 1.04 }, habit: 'roll',
   },
@@ -93,9 +93,9 @@ export const CAST = {
   },
   // Retired, does tai chi on the square: white silk, cloth knots, red cloth shoes.
   zhuyunshou: {
-    height: 1.58, head: 1.05, skin: '#f3cdaa', hair: perm(SILVER, { light: '#fffaf0', r: 0.06, low: 0.36 }), eyes: { ...OLD, color: '#4a4038', h: 0.8 }, brows: { color: '#a8a39b', h: 0.9, arch: 1.3 },
-    top: { color: '#fbf9f2', lining: '#e9e6dc', sleeve: 'wide', hem: 0.47, flare: 1.3 }, legs: { color: '#e9e4d6', end: 0.1, wide: 1.05, cuff: 0.85 }, shoes: { color: '#c23b34', sole: '#f6f1e4', h: 0.7, flat: true, surface: 'velvet', sock: '#f4efe4' },
-    wear: [shirtCollar('#fbf9f2', { drop: 0.01, spread: 0.3 }), buttons('#c9a24a', { from: 0.9, to: 0.58, n: 5, knot: true }), age(0.8)],
+    height: 1.58, head: 1.05, skin: '#f3cdaa', hair: perm(SILVER, { light: '#fffaf0', r: 0.068, low: 0.34 }), eyes: { ...OLD, color: '#4a4038', h: 0.8 }, brows: { color: '#a8a39b', h: 0.9, arch: 1.3 },
+    top: { color: '#ebe6da', lining: '#e9e6dc', sleeve: 'wide', hem: 0.47, flare: 1.3, trim: '#cdb98c', trimH: 0.012 }, legs: { color: '#d8d1c0', end: 0.1, wide: 1.05, cuff: 0.85 }, shoes: { color: '#c23b34', sole: '#f6f1e4', h: 0.7, flat: true, surface: 'velvet', sock: '#f4efe4' },
+    wear: [shirtCollar('#ebe6da', { drop: 0.01, spread: 0.3 }), buttons('#c9a24a', { from: 0.9, to: 0.58, n: 5, knot: true }), age(0.8)],
     habit: 'taiji', gait: { stride: 0.95, arms: 0.7 }, spry: 0.7,
   },
   // Sells talisman paper in the corner of the shop: indigo apron and kerchief, a little mill.
@@ -108,7 +108,7 @@ export const CAST = {
   // Shop clerk: green vest over a white shirt, round glasses.
   xiaozhou: {
     height: 1.72, head: 1.09, skin: '#fad6b6', hair: crop('#2f2a2c', { sweep: -0.15, long: 0.045, lift: 0.024 }), eyes: { color: '#4a3c34', h: 0.86, flick: 0.2 }, brows: { h: 1.0, w: 0.95 }, girth: 0.95,
-    top: { color: '#f7f6f0', hem: 0.545, cuff: '#e2e0d8' }, legs: { color: '#5a5f68', end: 0.09 }, shoes: sneakers('#2f5a48', '#f4f1ea'),
+    top: { color: '#e9e5da', hem: 0.545, cuff: '#e2e0d8' }, legs: { color: '#5a5f68', end: 0.09 }, shoes: sneakers('#2f5a48', '#f4f1ea'),
     wear: [over('#2f6a50', { gap: 0.3, hem: 0.56, lift: 0.014, trim: '#234f3c', collar: 0 }), shirtCollar('#fbfaf5', { drop: 0.045 }), plate('#f2c84a', 1, { lift: 0.022 }), glasses('#46607c', { r: 0.034, round: 4 })],
     habit: 'scratch', posture: { nod: 0.03 },
   },
@@ -116,40 +116,40 @@ export const CAST = {
   tianapo: {
     busy: true, hang: true, height: 1.42, head: 1.03, skin: '#e8bd96', hair: combedBun('#c4c0ba', { light: '#eeebe4', up: -0.03, back: 0.15, r: 0.05, pin: '#6a8f7a' }), eyes: { ...OLD, h: 0.66, color: '#4a3c34', lid: 0.2 }, brows: { color: '#b0aba3', h: 0.9 }, girth: 1.1, mouth: 0.95,
     top: { color: '#7d5a5e', hem: 0.5, flare: 1.06, cuff: '#5f4246' }, legs: { color: '#3f4250', end: 0.1 }, shoes: { color: '#33343c', sole: '#efe8da', h: 0.7, flat: true, surface: 'velvet', sock: '#d9cdb8' },
-    wear: [flowers('#d9a09a', { n: 26 }), shirtCollar('#5f4246', { drop: 0.015, spread: 0.25 }), buttons('#e8c07a', { from: 0.88, to: 0.56, n: 4, knot: true, x: -0.25 }), basket('#c79a5a', '#d9a766'), age(1.3)],
+    wear: [flowers('#d9a09a', { n: 16, r: 0.016 }), shirtCollar('#5f4246', { drop: 0.015, spread: 0.25 }), buttons('#e8c07a', { from: 0.88, to: 0.56, n: 4, knot: true, x: -0.25 }), basket('#c79a5a', '#d9a766'), age(1.3)],
     posture: { lean: 0.42, nod: -0.34, knee: 0.012, elbow: 0.12, arm: 0.34 }, gait: { stride: 0.62, arms: 0.35, sway: 1.6 }, habit: 'back', habitEvery: 8, spry: 0.4,
   },
 
   // Six more who say nothing: farmer, housewife, pupil, pensioner, visitor, aunt.
   folk1: {
-    hat: true, height: 1.7, head: 1.07, skin: '#d9a273', hair: crop('#3a3230', { sweep: 0.1 }), eyes: { ...OLD, color: '#4a382c' }, brows: { h: 1.4 }, jaw: 1.1, girth: 1.02,
-    top: { color: '#f0ead8', hem: 0.55, sleeve: 'rolled', lining: '#dcd4bc' }, legs: { color: '#6a7a8a', end: 0.2, wide: 1.08 }, shoes: { color: '#5a7a4a', sole: '#3a4a34', h: 1.1 },
-    wear: [over('#6a86a0', { gap: 0.34, hem: 0.57, lift: 0.012, collar: 0, trim: '#53708a' }), strawHat('#e6c682')], habit: 'roll',
+    hat: true, height: 1.7, head: 1.07, skin: '#e3b187', hair: crop('#3a3230', { sweep: 0.1 }), eyes: { ...OLD, color: '#4a382c' }, brows: { h: 1.4 }, jaw: 1.1, girth: 1.02,
+    top: { color: '#c9b99a', hem: 0.55, sleeve: 'rolled', lining: '#b3a27f' }, legs: { color: '#6b5f50', end: 0.13, wide: 1.1, dust: '#8f7a58' }, shoes: { color: '#5a7a4a', sole: '#3a4a34', h: 1.1 },
+    wear: [over('#8b8458', { gap: 0.26, hem: 0.57, lift: 0.012, collar: 0, trim: '#6d6741' }), strawHat('#dcc08a', { ribbon: '#c2a468', r: 0.232 }), pocket('#7a7349', 0.75, 0.66, { lift: 0.016 })], habit: 'roll',
   },
   folk2: {
     busy: true, hang: true, height: 1.62, head: 1.05, skin: '#f8d2b0', hair: ponytail('#4a3028', { light: '#a06a48', tie: '#6fae8a', y: 0.36, len: 0.26 }), eyes: { color: '#5a4030', flick: 1.2 }, brows: { w: 0.9, h: 0.8 },
-    top: { color: '#f6efe0', hem: 0.38, flare: 1.25, sleeveColor: '#d99a5c', cuff: '#c08448', breaks: [0.715], paint: ({ y }) => (y < 0.715 ? '#7fa58a' : '#f6efe0') }, legs: { color: '#e6d8bf', end: 0.43, wide: 0.85 }, shoes: { color: '#c98a5a', sole: '#8a5a3a', h: 0.8 },
+    top: { color: '#ebe1ca', hem: 0.38, flare: 1.25, sleeveColor: '#d99a5c', cuff: '#c08448', breaks: [0.715], paint: ({ y }) => (y < 0.715 ? '#7fa58a' : '#ebe1ca') }, legs: { color: '#e6d8bf', end: 0.43, wide: 0.85 }, shoes: { color: '#c98a5a', sole: '#8a5a3a', h: 0.8 },
     wear: [over('#d99a5c', { gap: 0.5, hem: 0.55, lift: 0.012, collar: 0, trim: '#c08448' }), shoppingBag('#f2f0e6', { leek: true })], habit: 'wrist',
   },
   folk3: {
     height: 1.52, head: 1.05, skin: '#fbd8b8', hair: crop('#2f2624', { spiky: 0.35 }), eyes: { color: '#4f3a2c', h: 1.0, flick: 0.3 }, brows: { h: 1.1 }, cheek: 1.02,
-    top: { color: '#8fb35a', hem: 0.53, sleeve: 'short', flare: 1.08, neck: '#6f9440' }, legs: { color: '#3f5878', end: 0.34, wide: 1.15 }, shoes: sneakers('#f4f1ea', '#e0683c', { sock: '#f7f5ee' }),
+    top: { color: '#8fb35a', hem: 0.53, sleeve: 'short', flare: 1.17, neck: '#6f9440' }, legs: { color: '#3f5878', end: 0.34, wide: 1.08 }, shoes: sneakers('#f4f1ea', '#e0683c', { sock: '#f7f5ee' }),
     wear: [backpack('#e0683c', { size: [0.25, 0.3, 0.12], trim: '#b94e28', pocket: '#f08a5a' })], habit: 'bounce', spry: 1.3,
   },
   folk4: {
     busy: true, hat: true, height: 1.66, head: 1.07, skin: '#eabf98', hair: crop('#cfccc6', { light: '#f4f1ea', sweep: 0.2 }), eyes: { ...OLD, color: '#4a4038' }, brows: { color: '#b5b0a8', h: 1.5 }, girth: 1.12, belly: 1.2, jaw: 1.1,
-    top: { color: '#fdfbf4', hem: 0.535, sleeve: 'short', flare: 1.1, neck: '#e6e2d6' }, legs: { color: '#7a7468', end: 0.33, wide: 1.08 }, shoes: { color: '#5a4a3c', sole: '#3c332c', clog: true },
+    top: { color: '#ece7da', hem: 0.535, sleeve: 'short', flare: 1.1, neck: '#e6e2d6' }, legs: { color: '#7a7468', end: 0.33, wide: 1.08 }, shoes: { color: '#5a4a3c', sole: '#3c332c', clog: true },
     wear: [fan('#e8d3a0', '#a87a48'), age(1), cap('#8a8f86', { edge: 0.72, back: 0.6, lift: 0.03, brim: 0.055 })], posture: { elbowL: 1.3, armL: 0.15 }, habit: 'back', spry: 0.5,
   },
   folk5: {
     hat: true, height: 1.66, head: 1.06, skin: '#ffdcc0', hair: bob('#6a4632', { light: '#c08a5a', len: -0.12, part: -0.2 }), eyes: { color: '#5a6a4a', flick: 1.6 }, brows: { w: 0.88, h: 0.8 },
     top: { color: '#a9c6dc', hem: 0.3, flare: 1.4, sleeve: 'short', breaks: [0.7, 0.735], paint: ({ y }) => (y > 0.7 && y < 0.735 ? '#f6efe0' : '#a9c6dc') }, legs: { color: '#e6ded0', end: 0.36, wide: 0.8 }, shoes: { color: '#f4efe4', sole: '#d9b98a', h: 0.8 },
-    wear: [flowers('#f4f7fa', { n: 28, r: 0.0135 }), strawHat('#f0dcae', { r: 0.215, ribbon: '#4f7fa8', tilt: 0.12 })], habit: 'strap',
+    wear: [flowers('#f4f7fa', { n: 22, r: 0.0165 }), strawHat('#f0dcae', { r: 0.215, ribbon: '#4f7fa8', tilt: 0.12 })], habit: 'strap',
   },
   folk6: {
     busy: true, hang: true, height: 1.57, head: 1.05, skin: '#f0c6a0', hair: perm('#2f2827', { light: '#7a5a4a', r: 0.062 }), eyes: { color: '#4a3830', h: 0.84, flick: 0.8, lid: 0.06 }, brows: { w: 0.9, h: 0.8, arch: 1.4 }, cheek: 1.07, girth: 1.16,
     top: { color: '#c8504a', hem: 0.51, flare: 1.05, cuff: '#a03a36' }, legs: { color: '#3c3a48', end: 0.095, wide: 1.05 }, shoes: { color: '#3c3a48', sole: '#e8e0d0', h: 0.8 },
-    wear: [flowers('#f6c878', { n: 24, r: 0.018 }), shirtCollar('#a03a36', { drop: 0.03 }), shoppingBag('#e86a8a')], habit: 'wrist', gait: { sway: 1.4 },
+    wear: [flowers('#f6c878', { n: 17, r: 0.021 }), shirtCollar('#a03a36', { drop: 0.03 }), shoppingBag('#e86a8a')], habit: 'wrist', gait: { sway: 1.4 },
   },
 };
 { // bones that depend on the finished measures

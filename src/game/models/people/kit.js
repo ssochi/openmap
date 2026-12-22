@@ -20,7 +20,8 @@ export const made = (surface, mesh) => mesh.material({ surface });
 
 // Surfaces of what covers most of a person. Both are calm ones without a printed pattern: folds and locks are geometry,
 // and the ring of light on hair is painted (hair.js).
-export const CLOTH = 'velvet', HAIR = 'velvet';
+// Plaited straw and wicker as well: turns, staves and rims are shapes; a printed grain looks like noise on a hat.
+export const CLOTH = 'velvet', HAIR = 'velvet', PLAIT = 'clay';
 
 /** Painted shade of a colour: deeper and more saturated, never just greyer; k = 0..1. */
 export function shade(c, k) {
@@ -119,8 +120,10 @@ export function tube(stations, paint, { sides = 10, p = 2, caps = [true, true], 
 
 /** Box with round edges all over, centred at `at`; p squares the plan, q the sides (larger = boxier). */
 export function roundBox([x, y, z], [w, h, d], paint, { sides = 12, rings = 6, p = 4.5, q = 5, end = 0.86, shape = null } = {}) {
+  if (rings === 3 && q >= 6) rings = 4;
   const st = Array.from({ length: rings }, (_, i) => {
-    const f = ((i / (rings - 1)) * 2 - 1) * end * (Math.PI / 2), r = Math.cos(f) ** (2 / q);
+    // Few rings and a boxy side: put them where the edge turns, or a box becomes a barrel with six corners.
+    const f = rings === 4 && q >= 6 ? [-1.26, -0.62, 0.62, 1.26][i] : ((i / (rings - 1)) * 2 - 1) * end * (Math.PI / 2), r = Math.cos(f) ** (2 / q);
     return [x, y + pow(Math.sin(f), 2 / q) * (h / 2), z, (w / 2) * r, (d / 2) * r];
   });
   return tube(st, paint, { sides, p, turn: 0.5, shape });
