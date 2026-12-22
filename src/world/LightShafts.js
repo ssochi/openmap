@@ -8,6 +8,7 @@ import {
 import { rng } from '../modeler/math.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
+import { defineBlock } from '../render/tier.js';
 
 export const SHAFT_DEFAULTS = {
   count: 14, // beams (each is two triangles; they overlap, so keep it below ~30 on screen)
@@ -18,12 +19,21 @@ export const SHAFT_DEFAULTS = {
   seed: 1,
 };
 
+// The beam is screen-blended: over a linear target (desktop, graded later by the post pass) with its linear
+// colour s, straight onto an sRGB canvas (phones) with LIFT[0] s / (1 + LIFT[1] s). That curve makes the
+// result on the canvas match the encoded desktop result over backgrounds from dark leaves to bright haze
+// (encoding s itself would lift mid tones two to four times too much).
+const LIFT = [2.5, 1.9];
+/** What a beam of linear colour `s` adds with on an sRGB canvas (the shader's twin, for tests). */
+export const shaftDisplayLift = (s) => (LIFT[0] * s) / (1 + LIFT[1] * s);
+
 const VERT = /* glsl */ `
 ${SCENE_GLSL}
 attribute vec4 aFoot; // foot on the ground, random 0..1
 attribute vec2 aSize; // length, width
 varying vec3 vShaft; // across -1..1, along 0..1, random
 varying float vShaftFade;
+varying vec3 vToCam;
 void main() {
   // Lean with the sun, but never flatter than ~20 degrees: beams come down through the canopy.
   vec3 axis = normalize(vec3(uSunDir.x, max(uSunDir.y, 0.36), uSunDir.z));
@@ -33,10 +43,11 @@ void main() {
   side /= max(length(side), 1e-3);
   p += side * (aSize.y * 0.5 * position.x * (0.75 + 0.5 * position.y));
   vShaft = vec3(position.x, position.y, aFoot.w);
-  // Fade out near the camera (no card in the face) and into the distance; brighter towards the sun.
+  vToCam = cameraPosition - p;
+  // Fade out into the distance; brighter towards the sun.
   float dist = length(toCam);
   float toward = max(dot(-toCam / max(dist, 1e-3), uSunDir), 0.0);
-  vShaftFade = smoothstep(2.5, 9.0, dist) * (1.0 - smoothstep(70.0, 130.0, dist)) * (0.35 + 0.95 * toward * toward);
+  vShaftFade = (1.0 - smoothstep(70.0, 130.0, dist)) * (0.35 + 0.95 * toward * toward);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 
@@ -45,6 +56,7 @@ ${SCENE_GLSL}
 uniform float uStrength;
 varying vec3 vShaft;
 varying float vShaftFade;
+varying vec3 vToCam;
 void main() {
   float across = 1.0 - vShaft.x * vShaft.x;
   // Finer rays inside the beam, drifting slowly as the leaves above move.
@@ -52,10 +64,17 @@ void main() {
   float along = smoothstep(0.0, 0.22, vShaft.y) * (1.0 - smoothstep(0.5, 1.0, vShaft.y));
   float day = smoothstep(0.03, 0.16, uSunDir.y) * (1.0 - smoothstep(0.1, 0.5, uStars)) * (1.0 - smoothstep(0.6, 0.9, uCloudParams.y));
   float breathe = 0.75 + 0.25 * sin(uTime * 0.21 + vShaft.z * 50.0);
-  float a = across * across * rays * along * day * breathe * vShaftFade * uStrength;
+  // No card in the face. Per fragment: a beam is longer than the fade, its corners can all be far away.
+  float near = smoothstep(2.5, 9.0, length(vToCam));
+  float a = across * across * rays * along * day * breathe * near * vShaftFade * uStrength;
   if (a < 0.002) discard;
-  gl_FragColor = vec4(mix(uSunColor * 0.34, uFogSunColor, 0.5) * a * 0.5, 1.0);
-  #include <colorspace_fragment>
+  vec3 beam = mix(uSunColor * 0.34, uFogSunColor, 0.5) * a * 0.5;
+#ifdef OM_GRADE_FOLD
+  beam *= uGradeMul;
+#endif
+  // Constant per program: does this target store encoded colours?
+  if (linearToOutputTexel(vec4(0.25)).r > 0.3) beam = min(beam * ${LIFT[0].toFixed(2)} / (1.0 + ${LIFT[1].toFixed(2)} * beam), 1.0);
+  gl_FragColor = vec4(beam, 1.0);
 }`;
 
 /**
@@ -92,7 +111,7 @@ export function createLightShafts(terrain, options = {}) {
   geo.boundingSphere = new Sphere(centre, reach);
   const material = new ShaderMaterial({
     vertexShader: VERT,
-    fragmentShader: FRAG,
+    fragmentShader: defineBlock() + FRAG,
     uniforms: { ...sceneUniforms, uStrength: { value: o.strength } },
     transparent: true, depthWrite: false, side: 2,
     // Screen blending: beams lighten what is dark behind them and never burn out bright haze, with or without a post pass.
