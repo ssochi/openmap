@@ -79,7 +79,7 @@ export function buildAsset(name, opts = {}) {
 //               tree.pine / fir / spruce bring their own levels
 //   'spire'     conifer proxy: stacked cones fitted to the needles (<= 250 tris, 1 draw)
 //               L3 (trees beyond ~1 km, phones ~310 m) = 2 blobs or 2 cones, <= 44 tris
-//               L2.5 (desktop, trees beyond ~430 m) = 4 blobs or 5 slim cones and a trunk, <= 112 tris: at 25..40
+//               L2.5 (desktop, trees beyond ~400 m) = 4 blobs or 5 slim cones and a trunk, <= 112 tris: at 25..40
 //               pixels the outline and the trunk still count, single boughs do not
 //   'blobs'     leafy mass as a few opaque blobs (bushes, <= 120 tris, 1 draw)
 // Defaults: tree.* with a crown and >= 1,000 triangles -> crown / crown (broadleaf) or conifer / spire
@@ -110,11 +110,11 @@ export const LOD_RECIPES = {
     return lodMesh(poly, { ratio: ratio ** ctx.level, cards: cards ** ctx.level, ...o });
   },
   // The model itself with fewer, larger leaf cards and lighter wood.
-  thin: (poly, o) => lodMesh(poly, { ratio: 0.35, cards: 0.5, grow: 1.32, ...o }),
+  thin: (poly, o) => lodMesh(poly, { ratio: 0.35, cards: 0.62, grow: 1.2, ...o }),
   crown: (poly, o, ctx) => crownProxy(poly, ctx.level >= 3
     ? { k: 2, detail: 0, scale: 2.0, tone: 0.75, wrap: 0.5, rim: 0, wood: 0.02, limbs: false, budget: 44, seed: ctx.seed, ...o }
     : ctx.level > 2
-    ? { k: 4, detail: 0, scale: 1.95, quantile: 0.8, tone: 0.82, wrap: 0.5, rim: 0, wood: 0.02, woodShare: 0.35, limbs: false, budget: 112, seed: ctx.seed, ...o }
+    ? { k: 4, detail: 0, scale: 1.75, quantile: 0.7, tone: 0.8, wrap: 0.5, rim: 0, wood: 0.02, woodShare: 0.35, limbs: false, budget: 112, seed: ctx.seed, ...o }
     : ctx.level <= 1
     ? { k: 9, detail: 0, scale: 1.45, quantile: 0.75, tone: 0.72, wrap: 0.5, rim: 0.3, rimGrow: 1.35, coat: true, detail3: 'leafy', wood: 0.14, budget: 900, seed: ctx.seed, ...o }
     : { k: 10, detail: 0, scale: 1.7, quantile: 0.8, tone: 0.77, wrap: 0.5, rim: 0, wood: 0.05, limbs: false, budget: 250, seed: ctx.seed, ...o }),

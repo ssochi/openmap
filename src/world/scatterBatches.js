@@ -26,10 +26,11 @@ const PAD = 2.5, PAD_ANGLE = 0.035, MOVE = 0.75, TURN = 0.014;
 /**
  * Desktop: each step of `levels` starts where a model is `at` times its size away (24 times: 48 pixels tall in a
  * 1080p view of 50 degrees), within `min` .. `max` metres. Level 0.5 (trees) thins the leaf cards, 1 keeps some
- * cards or boughs, 2 is the outline, 2.5 (trees) a rough outline with a trunk, 3 a few faces. Assets with a lodDistance of their own keep theirs.
+ * cards or boughs, 2 is the outline, 2.5 (trees) a rough outline with a trunk, 3 a few faces. Assets with a
+ * lodDistance of their own keep theirs.
  */
 const LEVELS_AT = {
-  tree: { levels: [0.5, 1, 2, 2.5, 3], at: [7, 16, 28, 40, 85], min: [35, 60, 110, 170, 320], max: [80, 170, 330, 470, 975] },
+  tree: { levels: [0.5, 1, 2, 2.5, 3], at: [7, 16, 28, 40, 85], min: [35, 60, 110, 170, 320], max: [130, 170, 350, 490, 975] },
   rock: { levels: [1, 2], at: [28, 75], min: [40, 110], max: [130, 340] },
   bush: { levels: [1, 2], at: [24, 64], min: [30, 80], max: [55, 150] },
 };
@@ -66,9 +67,8 @@ export function detailRules(info, size, mobile) {
   return { far, lods, levels };
 }
 
-/** Geometry variants kept per detail level: far away nobody can tell the seeds of one asset apart (small plants: already at level 1). */
-const variantLimit = (level, mobile, size) => (level >= 2 ? 1 : mobile ? (level === 1 ? 1 : 2) : level === 1 && size < SMALL ? 1 : Infinity);
-const SMALL = 1.2; // m
+/** Geometry variants kept per detail level: far away nobody can tell the seeds of one asset apart (flowers differ in colour: only from level 2 on). */
+const variantLimit = (level, mobile) => (level >= 2 ? 1 : mobile ? (level === 1 ? 1 : 2) : Infinity);
 
 /**
  * Casters per cascade: smallest size (m, and in shadow texels) and the geometry level. Only trees take the lighter
@@ -230,9 +230,9 @@ export class ScatterBatches {
     this.groups.forEach((g, index) => {
       g.index = index;
       const { kind } = g, { seeds, count } = kind;
-      g.seed = (level) => seeds[seeds.indexOf(g.variant) % Math.min(seeds.length, variantLimit(level, mobile, kind.size))];
+      g.seed = (level) => seeds[seeds.indexOf(g.variant) % Math.min(seeds.length, variantLimit(level, mobile))];
       g.opts = (level) => ({ seed: g.seed(level), ...(g.raw || {}) });
-      g.total = (level) => seeds.reduce((s, v, i) => s + (seeds[i % Math.min(seeds.length, variantLimit(level, mobile, kind.size))] === g.seed(level) ? count.get(v) : 0), 0);
+      g.total = (level) => seeds.reduce((s, v, i) => s + (seeds[i % Math.min(seeds.length, variantLimit(level, mobile))] === g.seed(level) ? count.get(v) : 0), 0);
       g.bound = 0;
       const parts = assetParts(g.name, g.opts(0));
       g.casts = parts.some(casts);
