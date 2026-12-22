@@ -1,7 +1,7 @@
 // The trial hall of the town: a threshing yard of an old granary under an open roof of steel and timber. The round floor
 // of the five elements, twin silos, the granary front, stands, fences and the gate.
 import {
-  CLAY, CLOTH, GLASS, METAL, PAINT, SLATE, STEEL, STONE, TAU, WOOD, col, define, lantern, lerp, mix, mul, panel, rect, ribbed, tiledRoof, walls, window_,
+  CLAY, CLOTH, GLASS, METAL, PAINT, SLATE, STONE, TAU, WOOD, col, define, lantern, lerp, mix, mul, panel, rect, ribbed, tiledRoof, walls, window_,
 } from './town-kit.js';
 
 const GRAIN = '#efb73e', CREAM = '#fbf4e2', OAK = ['#b9804a', '#e0ae70'], CHARCOAL = '#4c5a62';
@@ -158,7 +158,7 @@ define('town.silo', {
 define('town.hallFront', {
   description: 'Front of the old granary behind the trial floor (26 x 5 m, 8 m high), towards +Z: cream walls between brick red piers, a stepped gable with a grain ear, a wide wooden door on rollers, high round-topped windows, grey tiled roof. The board above the door carries the name of the hall (sign layer).',
   radius: 13, params: { w: 26, d: 5, h: 4.9 },
-  signs: (p) => [{ id: 'hall-big', at: [0, 4.62, p.d / 2 + 0.36], w: 6.6, h: 1.5, glow: 0.9 }, { id: 'motto-l', at: [-3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }, { id: 'motto-r', at: [3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }],
+  signs: (p) => [{ id: 'hall-big', at: [0, 4.62, p.d / 2 + 0.94], w: 6.6, h: 1.5, glow: 0.9 }, { id: 'motto-l', at: [-3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }, { id: 'motto-r', at: [3.35, 1.95, p.d / 2 + 0.29], w: 0.62, h: 3.1, glow: 0 }],
   anchors: (p) => ({ glow: [[-4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8], [4.4, 3.3, p.d / 2 + 0.6, 1.3, 0.8]] }),
   build(k, p) {
     const { w, d, h } = p, L = k.level, W = walls(w, d), F = W.front, brick = '#c4644a', e = w / 2, z = d / 2;
@@ -174,7 +174,7 @@ define('town.hallFront', {
     const steps = [[4.55, h + 0.9], [3.2, h + 2.1], [1.8, h + 3.0]];
     for (const [u, v] of steps) { panel(k, PAINT, F, -u, u, 0.0, v, -0.5, 0.26, CREAM, 'fulr'); panel(k, PAINT, F, -u - 0.14, u + 0.14, v, v + 0.2, -0.6, 0.38, brick, L > 1 ? 'fu' : 'fudlr'); }
     for (const [u, v] of steps) k.face(PAINT, [F(u, h, -0.5), F(-u, h, -0.5), F(-u, v, -0.5), F(u, v, -0.5)], mul(CREAM, 0.9));
-    panel(k, METAL, F, -3.45, 3.45, 3.78, 5.46, 0.26, 0.34, '#2f3f46', L > 1 ? 'f' : 'fudlr');
+    panel(k, METAL, F, -3.45, 3.45, 3.78, 5.46, 0.26, 0.92, '#2f3f46', L > 1 ? 'f' : 'fudlr');
     // Grain ear in a ring.
     const m = k.pick(20, 12, 8), ear = (r, o) => Array.from({ length: m }, (_, i) => F(Math.cos((i / m) * TAU) * r, h + 1.72 + Math.sin((i / m) * TAU) * r, o));
     k.face(PAINT, ear(0.82, 0.275), mul(GRAIN, 1)); k.face(PAINT, ear(0.68, 0.285), mul('#7d3d2f', 1));

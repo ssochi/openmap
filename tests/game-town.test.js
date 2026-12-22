@@ -62,6 +62,22 @@ test('every building has a character of its own and keeps to its lot', () => {
   assert.equal(new Set(looks).size, looks.length);
 });
 
+test('van and scooter: the flanks look outwards', () => {
+  for (const [name, x] of [['town.van', 0.8], ['town.scooter', 0.15]]) for (const l of [0, 1]) {
+    let out = 0, area = 0; // share of side-facing area on each side that faces away from the middle
+    for (const { geometry: g } of level(name, {}, l)) {
+      const p = g.attributes.position, n = g.attributes.normal, at = (i) => (g.index ? g.index.getX(i) : i), count = g.index ? g.index.count : p.count;
+      for (let i = 0; i < count; i += 3) {
+        const [a, b, c] = [at(i), at(i + 1), at(i + 2)], cx = (p.getX(a) + p.getX(b) + p.getX(c)) / 3;
+        if (Math.abs(cx) < x * 0.9 || Math.abs(n.getX(a)) < 0.8) continue;
+        const s = Math.abs((p.getZ(b) - p.getZ(a)) * (p.getY(c) - p.getY(a)) - (p.getY(b) - p.getY(a)) * (p.getZ(c) - p.getZ(a)));
+        area += s; if (n.getX(a) * cx > 0) out += s;
+      }
+    }
+    assert.ok(out / area > 0.7, `${name} ${l}: ${out / area}`);
+  }
+});
+
 test('hall and bridge match the places', () => {
   assert.deepEqual(ARENA_ELEMENTS.map(([id]) => id).sort(), ['huo', 'jin', 'mu', 'shui', 'tu']);
   const arena = box(level('town.arena', { radius: HALL.arena.radius }, 0));

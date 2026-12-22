@@ -58,7 +58,7 @@ export function houseSigns(params) {
   if (p.shop === 'barber') { flat('poster-barber', -p.w / 2 + 0.42, 1.55, 0.5, 0.72, 0.05); }
   if (p.shop === 'store') { blade('blade-store'); flat('vending', 4.2, 1.0, 0.88, 1.62, 0.74, 1); }
   if (p.mural) out.push({ id: p.mural, at: [p.w / 2 + 0.03, 1.5 + (S.top - 1.1) / 2, 0], ry: Math.PI / 2, w: p.d - 1.2, h: S.top - 1.1, glow: 0.12 });
-  if (p.shop === 'tea') { out.push({ id: 'plaque-tea', at: [0, G - 0.32, z + 1.02], w: 2.6, h: 0.72, glow: 0.35 }); out.push({ id: 'flag-tea', at: [p.w / 2 - 0.9, 2.05, z + 1.28], w: 0.6, h: 1.1, glow: 0 }); }
+  if (p.shop === 'tea') { out.push({ id: 'plaque-tea', at: [0, G - 0.44, z + 1.1], w: 2.6, h: 0.72, glow: 0.35 }); out.push({ id: 'flag-tea', at: [p.w / 2 - 0.9, 2.05, z + 1.28], w: 0.6, h: 1.1, glow: 0 }); }
   if (p.shop === 'granny') flat('notice-granny', 1.6, 1.62, 0.6, 0.46, 0.06);
   if (old && p.shop !== 'tea') { flat('couplet-l', -1.02, 1.35, 0.26, 1.7, 0.1); flat('couplet-r', 1.02, 1.35, 0.26, 1.7, 0.1); }
   if (!old && p.shop === 'none') { flat('couplet-l', -1.1, 1.4, 0.28, 1.8); flat('couplet-r', 1.1, 1.4, 0.28, 1.8); }
@@ -340,7 +340,7 @@ function roofTerrace(k, S, W, crown) {
   if (L < 2) for (const at of [W.front, W.back, W.left, W.right]) {
     const h = at.half;
     k.face(PAINT, [at(h - t, top, -t), at(-h + t, top, -t), at(-h + t, crown, -t), at(h - t, crown, -t)], inn);
-    panel(k, PAINT, at, -h - 0.06, h + 0.06, crown, crown + 0.12, -t - 0.05, 0.1, at === W.front ? p.accent : p.trim, L ? 'fu' : 'fudlr');
+    panel(k, PAINT, at, -h - 0.06, h + 0.06, crown, crown + 0.12, -t - 0.05, 0.1, at === W.front ? p.accent : p.trim, L ? 'fud' : 'fudlr');
     if (!L) k.face(PAINT, [at(h, crown, -t - 0.05), at(-h, crown, -t - 0.05), at(-h, crown + 0.12, -t - 0.05), at(h, crown + 0.12, -t - 0.05)], inn);
   }
   // Stair house at the back, with a coloured roof.
@@ -367,7 +367,7 @@ function roofTerrace(k, S, W, crown) {
   if (p.cap) { // hat of glazed tiles over the parapet
     const out = 0.75, y0 = crown - 0.1, y1 = crown + 0.62, c = { step: 0.62, rib: 0.08, under: true };
     for (const at of [W.front, W.left, W.right, W.back]) ribbed(k, CLAY, at(-at.half - out, y0, out), at(at.half + out, y0, out), at(-at.half + 0.1, y1, -0.1), at(at.half - 0.1, y1, -0.1), p.cap, c);
-    if (L < 2) for (const at of [W.front, W.left, W.right, W.back]) k.beam(CLAY, at(-at.half + 0.1, y1 + 0.04, -0.1), at(at.half - 0.1, y1 + 0.04, -0.1), 0.24, 0.2, { colors: [mul(p.cap, 0.85), p.cap], end: null });
+    if (L < 2) for (const at of [W.front, W.left, W.right, W.back]) k.beam(CLAY, at(-at.half + 0.1, y1 + 0.04, -0.1), at(at.half - 0.1, y1 + 0.02, -0.1), 0.3, 0.34, { colors: [mul(p.cap, 0.85), p.cap], end: null });
   }
 }
 

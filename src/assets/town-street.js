@@ -60,9 +60,9 @@ define('town.busStop', {
   build(k, p) {
     const L = k.level, w = 5, c = [mul(p.color, 0.8), p.color];
     for (const x of [-w / 2 + 0.12, w / 2 - 0.12]) for (const z of [-0.65, 0.45]) if (L < 2 || z < 0) k.beam(METAL, [x, -0.2, z], [x, 2.48, z], 0.1, 0.1, { colors: c, end: null });
-    k.box(METAL, [0, 2.56, 0.02], [w + 0.4, 0.14, 1.75], '#f7f5ea', { faces: 'xXyYzZ' }); k.box(METAL, [0, 2.62, 0.82], [w + 0.44, 0.4, 0.05], p.color, { faces: 'xXYzZ' });
+    k.box(METAL, [0, 2.56, -0.04], [w + 0.4, 0.14, 1.68], '#f7f5ea', { faces: 'xXyYzZ' }); k.box(METAL, [0, 2.62, 0.82], [w + 0.44, 0.4, 0.05], p.color, { faces: 'xXYzZ' });
     if (!L) k.box(GLASS, [0, 2.47, 0.05], [w * 0.7, 0.05, 0.16], '#fff6dc', { faces: 'xXyzZ' });
-    for (const s of [1, -1]) rect(k, GLASS, (u, v, o) => [s * u, v, -0.66 + s * o], -w / 2 + 0.2, w / 2 - 0.2, 0.35, 2.3, 0.01, mix(PANE[0], PANE[1], 0.6), mul(PANE[1], 1.15));
+    for (const s of [1, -1]) rect(k, METAL, (u, v, o) => [s * u, v, -0.66 + s * o], -w / 2 + 0.2, w / 2 - 0.2, 0.35, 2.3, 0.01, mix(PANE[0], PANE[1], 0.6), mul(PANE[1], 1.15));
     if (L < 2) { for (const x of [-1.95, -0.72, 0.8, 2]) k.beam(METAL, [x, 0.3, -0.64], [x, 2.45, -0.64], 0.05, 0.05, { colors: c, end: null }); }
     for (let i = 0; i < k.pick(3, 1); i++) k.box(WOOD, [0, 0.46, -0.34 + (L ? 0.13 : i * 0.14)], [w - 1.3, 0.06, L ? 0.42 : 0.12], '#dba868', { faces: 'xXYzZ' });
     if (L < 2) for (const x of [-1.5, 0, 1.5]) k.box(METAL, [x, 0.21, -0.2], [0.08, 0.46, 0.36], c[0], { faces: 'xXzZ' });
@@ -83,7 +83,7 @@ define('town.scooter', {
     // Body: apron, foot board, tail as swept sections [z, y0, y1, half width].
     const hull = (rows, shade = 1) => {
       const m = rows.map(([z, y0, y1, w, t = 0.72]) => [[-w, y0, z], [w, y0, z], [w * t, y1, z], [-w * t, y1, z]]);
-      for (let i = 0; i + 1 < m.length; i++) for (let j = 0; j < 4; j++) { const q = (j + 1) % 4; k.face(METAL, [m[i][j], m[i][q], m[i + 1][q], m[i + 1][j]].reverse(), mul(c, shade * [0.7, 0.92, 1.12, 0.92][j])); }
+      for (let i = 0; i + 1 < m.length; i++) for (let j = 0; j < 4; j++) { const q = (j + 1) % 4; k.face(METAL, [m[i][j], m[i][q], m[i + 1][q], m[i + 1][j]], mul(c, shade * [0.7, 0.92, 1.12, 0.92][j])); }
       k.face(METAL, [...m[0]].reverse(), mul(c, 0.85 * shade)); k.face(METAL, m[m.length - 1], mul(c, 0.95 * shade));
     };
     hull(L > 1 ? [[-0.85, 0.42, 0.74, 0.12], [-0.1, 0.3, 0.7, 0.17]] : [[-0.9, 0.5, 0.72, 0.07], [-0.62, 0.4, 0.76, 0.16], [-0.25, 0.28, 0.72, 0.18], [-0.12, 0.26, 0.6, 0.17]]);
@@ -115,7 +115,7 @@ define('town.van', {
     // Section by section from the tail to the nose: [z, floor, belt, roof, width at the roof].
     const rows = [[-2.05, 0.42, 0.95, 1.72, 0.7], [-1.95, 0.32, 0.95, 1.86, 0.74], [0.55, 0.32, 0.95, 1.86, 0.74], [1.2, 0.32, 0.98, 1.74, 0.7], [1.78, 0.34, 1.0, 1.04, 0.72], [2.05, 0.42, 0.86, 0.9, 0.66]];
     const sect = ([z, y0, y1, y2, w]) => [[-W + 0.04, y0, z], [W - 0.04, y0, z], [W, y1, z], [w, y2, z], [-w, y2, z], [-W, y1, z]], S = rows.map(sect);
-    for (let i = 0; i + 1 < S.length; i++) for (let j = 1; j < 6; j++) { const q = (j + 1) % 6, top = j === 3; const base = j === 1 || j === 5 ? c : b; k.face(METAL, [S[i][j], S[i][q], S[i + 1][q], S[i + 1][j]].reverse(), [0, 1].flatMap(() => [mul(base, top ? 1.08 : 0.98), mul(base, top ? 1.08 : 0.98)])); }
+    for (let i = 0; i + 1 < S.length; i++) for (let j = 1; j < 6; j++) { const q = (j + 1) % 6, top = j === 3; const base = j === 1 || j === 5 ? c : b; k.face(METAL, [S[i][j], S[i][q], S[i + 1][q], S[i + 1][j]], [0, 1].flatMap(() => [mul(base, top ? 1.08 : 0.98), mul(base, top ? 1.08 : 0.98)])); }
     k.face(METAL, [...S[0]].reverse(), [c, c, c, b, b, c].map((q) => mul(q, 0.95))); k.face(METAL, S[S.length - 1], mul(c, 1));
     const P = (i, t, u) => { const a = S[i], q = S[i + 1], m = (j) => [0, 1, 2].map((n) => lerp(a[j][n], q[j][n], t)); const l = m(4), r = m(3); return [lerp(l[0], r[0], u), l[1], l[2]]; };
     { const o = 0.012, w = (t, u) => { const q = P(3, t, u); return [q[0], q[1] + o, q[2] + o]; }; k.face(GLASS, [w(0.92, 0.07), w(0.92, 0.93), w(0.1, 0.9), w(0.1, 0.1)], [mul(PANE[0], 1), mul(PANE[0], 1), col(PANE[1]), col(PANE[1])]); }
@@ -420,7 +420,7 @@ define('town.marker', {
     // Ribbon with a bell.
     const N = k.pick(14, 8);
     for (let j = 0; j < N; j++) { const a0 = (j / N) * TAU, a1 = ((j + 1) / N) * TAU; k.face(CLOTH, [P(a0, 0.24, 0.025), P(a1, 0.24, 0.025), P(a1, 0.33, 0.03), P(a0, 0.33, 0.03)], mul(p.ribbon, 1 + (j % 2) * 0.08)); }
-    if (!L) { const b = P(0, 0.25, 0.09); k.cobble(METAL, [b[0], b[1] - 0.07, b[2]], [0.13, 0.13, 0.13], '#f2c247', { sides: 7 }); for (const s of [-1, 1]) k.face(CLOTH, [[s * 0.03, 0.29, b[2] - 0.05], [s * 0.2, 0.22, b[2] - 0.05], [s * 0.2, 0.37, b[2] - 0.06]].sort((a, q) => (s > 0 ? 0 : 0)), mul(p.ribbon, 1.1)); }
+    if (!L) { const b = P(0, 0.25, 0.09); k.cobble(METAL, [b[0], b[1] - 0.07, b[2]], [0.13, 0.13, 0.13], '#f2c247', { sides: 7 }); for (const s of [-1, 1]) k.face(CLOTH, [[s * 0.03, 0.29, b[2] - 0.05], [s * 0.2, 0.22, b[2] - 0.05], [s * 0.2, 0.37, b[2] - 0.06]], mul(p.ribbon, 1.1)); }
   },
 });
 
@@ -434,7 +434,7 @@ define('town.repeller', {
     k.box(PAINT, [0, 0.02, 0], [0.5, 0.24, 0.5], '#cbc3b2', { faces: 'xXYzZ', top: 0.85 });
     k.box(METAL, [0, 1.4, 0.06], [0.54, 0.74, 0.28], '#aab4b6', { faces: 'xXyYzZ' });
     if (L < 2) { k.box(METAL, [0, 1.8, 0.08], [0.64, 0.05, 0.4], '#8b979a', { faces: 'xXyYzZ' }); }
-    k.at([0, 2.12, 0.02], { rx: Math.PI / 2 - 0.12 }, () => k.turn(METAL, [[0.06, -0.16], [0.09, 0.04], [0.16, 0.2], [0.3, 0.36], [0.31, 0.39], [0.1, 0.14]], k.pick(12, 8, 5), (i, j) => mul('#e6e9e4', [0.7, 0.9, 1, 1.05, 1.1, 0.45][i] * (j % 2 ? 0.96 : 1.03)), { cap: false }));
+    k.at([0, 2.12, 0.02], { rx: Math.PI / 2 - 0.12 }, () => k.turn(METAL, [[0.06, -0.16], [0.09, 0.04], [0.16, 0.2], [0.3, 0.36], [0.31, 0.39], [0.12, 0.16], [0, 0.16]], k.pick(12, 8, 5), (i, j) => mul('#e6e9e4', [0.7, 0.9, 1, 1.05, 1.1, 0.42, 0.3][i] * (j % 2 ? 0.96 : 1.03)), { cap: false }));
     k.cobble(GLOW, [0.19, 1.86, 0.1], [0.11, 0.12, 0.11], '#e23a2a', { sides: 6, simple: L > 0 });
     if (L) return;
     k.beam(METAL, [-0.2, 1.8, 0], [-0.2, 2.62, -0.02], 0.018, 0.018, { colors: ['#4c5558', '#4c5558'] });
@@ -449,7 +449,7 @@ define('town.tealeaf', {
   radius: 1, params: { length: 3 },
   build(k, p, rng) {
     const w = p.length, L = k.level, nu = k.pick(6, 4, 2), prof = k.pick([[0.42, 0], [0.54, 0.34], [0.42, 0.66], [0.14, 0.8], [-0.14, 0.8], [-0.42, 0.66], [-0.54, 0.34], [-0.42, 0]], [[0.46, 0], [0.5, 0.4], [0.26, 0.78], [-0.26, 0.78], [-0.5, 0.4], [-0.46, 0]], [[0.5, 0], [0.34, 0.74], [-0.34, 0.74], [-0.5, 0]]);
-    const shade = (v) => mix('#2f6b34', '#8cc04c', v), rows = Array.from({ length: nu + 1 }, (_, i) => { const x = lerp(-w / 2, w / 2, i / nu), end = i === 0 || i === nu ? 0.62 : 1; return prof.map(([z, y]) => { const j = L ? 0 : rng.range(-0.05, 0.05); return [[x + j * (end < 1 ? 0 : 1), y * end + (y ? j : 0) - (y ? 0 : 0.15), z * end + j], mul(shade(clamp(y / 0.8 + rng.range(-0.14, 0.14))), 1)]; }); });
+    const shade = (v) => mix('#2f6b34', '#8cc04c', v), rows = Array.from({ length: nu + 1 }, (_, i) => { const x = lerp(-w / 2, w / 2, i / nu), end = i === 0 || i === nu ? 0.88 : 1; return prof.map(([z, y]) => { const j = L ? 0 : rng.range(-0.05, 0.05); return [[x + j * (end < 1 ? 0 : 1), y * end + (y ? j : 0) - (y ? 0 : 0.15), z * end + j], mul(shade(clamp(y / 0.8 + rng.range(-0.14, 0.14))), 1)]; }); });
     for (let i = 0; i < nu; i++) for (let j = 0; j + 1 < prof.length; j++) { const f = [rows[i][j], rows[i + 1][j], rows[i + 1][j + 1], rows[i][j + 1]]; k.face({ ...LEAF, wind: 0.3 }, f.map((q) => q[0]), f.map((q) => q[1])); }
     if (L > 1) return;
     for (const i of [0, nu]) { const f = rows[i].map((q) => q[0]); k.face(LEAF, i ? f : [...f].reverse(), mul('#4a8a3c', 0.9)); }
