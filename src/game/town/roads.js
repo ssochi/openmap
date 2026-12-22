@@ -146,7 +146,9 @@ export function pavingData(heightAt) {
 /** Clears the grass and paints bare ground under everything this layer draws; for the map script, after the grading. */
 export function pave(map) {
   const t = map.terrain, { rects, paths } = doorsteps();
-  const line = (points, width) => { const area = { points: points.map(([x, z]) => [x, z]), width, falloff: 0.35 }; t.paint('grass', area, -1); t.paint('dirt', area, 1); };
+  const line = (points, width) => { // in pieces: a stroke looks at its whole box, point by point
+    for (let i = 0; i < points.length - 1; i += 8) { const area = { points: points.slice(i, i + 9).map(([x, z]) => [x, z]), width, falloff: 0.35 }; t.paint('grass', area, -1); t.paint('dirt', area, 1); }
+  };
   const block = ({ x, z, w, d, rotation = 0 }) => { // a rectangle as strokes side by side, so that its corners are covered too
     const c = Math.cos(rotation), s = Math.sin(rotation), n = Math.max(1, Math.round((d + 0.6) / 2.4)), q = (d + 0.6) / n;
     const at = (u, v) => [x + u * c + v * s, z - u * s + v * c];

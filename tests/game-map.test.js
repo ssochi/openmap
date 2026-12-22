@@ -6,7 +6,7 @@ import { assetInfo } from '../src/assets/index.js';
 import { propCircles } from '../src/explore/props.js';
 import build, { config, sightTop } from '../maps/yunjiao.js';
 import {
-  BRIDGE, BUILDINGS, BUS_STOP, COLLIDERS, COURT, DECKS, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, PLAYABLE, REGIONS,
+  BARRIERS, BRIDGE, BUILDINGS, BUS_STOP, COLLIDERS, COURT, DECKS, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, PLAYABLE, REGIONS,
   ROAD, ROAD_BRIDGE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, inTown, regionAt,
 } from '../src/game/data/places.js';
 
@@ -62,7 +62,7 @@ test('road, trails and steps follow their lines and can be walked', () => {
 
 test('nothing solid stands in the way', () => {
   for (const [name, line] of Object.entries(WAYS)) along(line, (x, z) => {
-    if (deckAt(x, z) || Math.max(Math.abs(x), Math.abs(z)) > 228) return; // the tunnels at both ends of the road
+    if (deckAt(x, z) || Math.max(Math.abs(x), Math.abs(z)) > 228 || BARRIERS.some((b) => Math.hypot(b.x - x, b.z - z) < 3)) return; // closed before the tunnels
     assert.ok(room(x, z) > 0.55, `${name} at ${x.toFixed(0)}, ${z.toFixed(0)}: ${room(x, z).toFixed(2)} m`);
   });
 });
@@ -104,7 +104,7 @@ test('there is room for a fight every 25 m in the wild', () => {
   const discs = [...map.glades, ...['firstFight', 'firstPact', 'bambooClearing', 'eggs'].map((id) => [SPOTS[id].x, SPOTS[id].z])]
     .filter(([x, z]) => dry(x, z) && steepest(x, z, 4.6) <= 15 && steepest(x, z, 2.4) <= 15 && room(x, z) > 4.6);
   let all = 0, near = 0;
-  for (const r of REGIONS) for (const [cx, cz, radius] of r.at) for (let dz = -radius; dz <= radius; dz += 8) for (let dx = -radius; dx <= radius; dx += 8) {
+  for (const r of REGIONS) for (const [cx, cz, radius] of r.land) for (let dz = -radius; dz <= radius; dz += 8) for (let dx = -radius; dx <= radius; dx += 8) {
     const x = cx + dx, z = cz + dz;
     if (Math.hypot(dx, dz) > radius || regionAt(x, z) !== r || !dry(x, z) || t.slopeAt(x, z) > 30 || Math.max(Math.abs(x), Math.abs(z)) > 225) continue;
     all++;

@@ -10,6 +10,7 @@ import { applyLighting } from '../../render/lighting.js';
 import { RENDER_ORDER } from '../../render/order.js';
 import { lampLight } from '../../world/settleLayer.js';
 import { createSmoke } from '../../world/smoke.js';
+import { GUIDES } from '../data/places.js';
 import { signPanels, steamOf } from './buildings.js';
 
 const SANS = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Noto Sans SC","Source Han Sans SC","WenQuanYi Zen Hei",sans-serif';
@@ -172,6 +173,11 @@ export const ART = {
   },
   van: (c, w, h) => { word(c, '云脚快递', 0, h * 0.02, w, h * 0.6, { color: '#1f8a82', gap: 0.05 }); word(c, '慢一点 稳一点', w * 0.12, h * 0.68, w * 0.76, h * 0.26, { color: '#e2583c', heavy: 0.02 }); },
 };
+/** Boards of the wild: way signs (brush strokes on the wood), the closed road, the machine in the bamboo. */
+for (const { to } of GUIDES) for (const [text] of to) ART[text] = (c, w, h) => word(c, text, 0, 0, w, h, { color: '#5a3222', heavy: 0.045, gap: 0.04 });
+ART['山洞午睡中'] = (c, w, h) => word(c, '山洞午睡中', 0, 0, w, h, { color: '#33302a', heavy: 0.08, gap: 0.06 });
+ART['醒了再走，不急'] = (c, w, h) => word(c, '醒了再走，不急', 0, 0, w, h, { color: '#8f4a1c', heavy: 0.03, gap: 0.04 });
+ART['竹风汽水'] = (c, w, h) => word(c, '竹风汽水', 0, 0, w, h, { color: '#1f7a72', heavy: 0.06, gap: 0.08 });
 function fade2(c, x, y, w, h, a, b) { c.save(); c.translate(x, y); fade(c, a, b, w, h); c.restore(); }
 
 /** Pixels per metre; boards you walk past get more than pictures behind glass. */

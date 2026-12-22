@@ -5,10 +5,10 @@ import { icoSphere, rng, spline, Noise, clamp, lerp, smoothstep } from '../src/m
 import { Color } from 'three';
 import { defineAsset, hasAsset } from '../src/assets/index.js';
 import { isMobileTier } from '../src/render/tier.js';
-import { Kit, STONE as LAID, PLASTER, WOOD, mix, mul } from '../src/assets/village-kit.js';
+import { Kit, LEAF, STONE as LAID, PLASTER, WOOD, mix, mul } from '../src/assets/village-kit.js';
 import {
-  BRIDGE, BUILDINGS, BUS_STOP, COURT, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, RIVER, ROAD, ROAD_BRIDGE,
-  SIZE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, inTown, regionAt,
+  BRIDGE, BUILDINGS, BUS_STOP, COURT, FINDS, FORDS, GUIDES, HALL, LAKES, MARKERS, OLD_LANE, PAPERS, PAVILIONS, PEOPLE, REGIONS, RIVER, ROAD, ROAD_BRIDGE,
+  SIZE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, TUNNELS, TUNNEL_BEND, inTown, regionAt,
 } from '../src/game/data/places.js';
 
 export const config = { size: SIZE, seed: 11 };
@@ -39,7 +39,7 @@ kit('stone.flags', {
 });
 
 kit('gate.tunnel', {
-  description: 'Mouth of a road tunnel (opening 8 m wide, 5.8 m high) facing +Z, its face at z = 0: laid stone, a concrete ring, dark after a few metres.', radius: 7,
+  description: 'Mouth of a road tunnel (opening 8 m wide, 5.8 m high) facing +Z, its face at z = 0: laid stone, a concrete ring, inside a lit vault that bends to the right after a few metres (TUNNEL_BEND).', radius: 7,
   build(k) {
     const N = k.pick(14, 10, 6), R = 4, foot = 1.8, W = 8.5, H = 9.5, ring = [], outer = [], wide = [];
     for (let i = 0; i <= N; i++) {
@@ -54,11 +54,27 @@ kit('gate.tunnel', {
     strip(PLASTER, ring, outer, 0.35, 0.35, mul(CEMENT, 1.05), mul(CEMENT, 1.02));
     strip(PLASTER, outer, outer, 0.35, 0, mul(CEMENT, 0.8), mul(CEMENT, 0.7));
     strip(LAID, outer, wide, 0, 0, mul('#b7a88c', 0.95), mul('#c9bb9d', 1));
-    strip(PLASTER, ring, ring, -5, 0.35, mul('#4a463f', 0.35), mul(CEMENT, 0.62));
-    k.face(PLASTER, [[-R, -0.6, -5], [R, -0.6, -5], ...[...ring].reverse().map(([x, y]) => [x, y, -5])], mul('#2c2f33', 0.5));
+    strip(PLASTER, ring, ring, 0, 0.35, mul(CEMENT, 0.8), mul(CEMENT, 0.9));
+    // Inside: round the bend of TUNNEL_BEND, a row of lamps under the vault, so that nobody looks into a black hole.
+    const M = k.pick(9, 6, 3), { radius, angle } = TUNNEL_BEND, turn = (a) => ([x, y]) => [radius - (radius - x) * Math.cos(a), y, -(radius - x) * Math.sin(a)];
+    const shell = [[-R, -0.6], [-R, 0], [-R, 1], ...ring, [R, 1], [R, 0], [R, -0.6]], n = shell.length - 1;
+    k.sheet(PLASTER, n, M, (u, v) => {
+      const p = shell[Math.round(u * n)], a = v * angle, high = p[1] / (R + foot), lamp = 0.5 + 0.5 * Math.cos(v * M * Math.PI * (k.level ? 2 : 1));
+      const c = p[1] < 1.2 ? '#e09a3e' : mix('#ecd3a0', '#ffe3a4', lamp * high);
+      return { p: turn(a)(p), c: mul(c, lerp(1.15, 0.8, v) * (0.78 + 0.4 * lamp)) };
+    }, { flip: true });
+    const last = turn(angle);
+    k.face(PLASTER, [last([-R, -0.6]), last([R, -0.6]), ...[...ring].reverse().map(last)], mul('#7d6a4c', 0.55));
+    k.sheet(LAID, 2, M, (u, v) => ({ p: turn(v * angle)([lerp(-R, R, u), 0.035]), c: mul('#8d9094', lerp(0.95, 0.7, v)) }));
+    k.sheet(PLASTER, 1, M, (u, v) => ({ p: turn(v * angle)([lerp(-0.08, 0.08, u), 0.05]), c: mul('#f4ead0', lerp(1, 0.7, v)) }));
+    for (let i = 0; i < 5; i++) for (const s of [-1, 1]) {
+      const a = angle * (0.1 + i * 0.2), at = turn(a);
+      k.at(at([s * 2.6, 4.72]), { ry: a, rz: s * -0.7 }, () => k.box({ ...PLASTER, emissive: '#ffffff' }, [0, 0, 0], [0.34, 0.08, 1.1], '#fff0c4', { faces: 'yxXzZ' }));
+    }
+    // The hill over it, seen from the slopes at its side.
+    k.sheet(LEAF, 6, 3, (u, v) => ({ p: [lerp(-W - 4, W + 9, u), H + 0.3 + 1.5 * v - 7 * Math.abs(2 * u - 1) ** 2.4 + 0.5 * Math.sin(u * 19) * v, lerp(-0.6, -19, v)], c: mix('#79b045', '#9cc95c', 0.5 + 0.5 * Math.sin(u * 9 + v * 5)) }));
     k.box(LAID, [0, H + 0.2, -0.1], [W * 2 + 0.8, 0.6, 1.5], '#d9ccb0', { faces: 'xXYzZy' });
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) k.box(LAID, [s * (W + 1.1 + i * 2.1), 3.3 - i * 1.5, 0.5 + i * 0.9], [2.4, 8.2 - i * 2.4, 1], mix('#c2b395', '#9aa56c', i * 0.15), { faces: 'xXYZz', vary: 0.03 });
-    for (const x of [-1, 1]) k.box({ ...PLASTER, glow: 'night' }, [x * 3.0, 4.6, -1.2], [0.7, 0.14, 0.3], '#fff2cf', { faces: 'xXyYzZ' });
   },
 });
 
@@ -130,7 +146,7 @@ const RELIEF = [
   [-95, -238, 76, 3], [-160, -205, 66, 3], [-205, -150, 58, 3], [-40, -215, 62, 2], [30, -205, 50, 3], [95, -205, 48, 3], [150, -215, 47, 2],
   [-150, -150, 47, 1], [-20, -165, 33, 2], [60, -160, 33, 2], [112, -168, 36, 1],
   // west: a wide meadow floor with a low swell
-  [-215, -80, 38, 2], [-222, -20, 24, 1], [-222, 30, 17, 1], [-165, 25, 12.5, 1], [-180, 100, 12.2, 2], [-228, 110, 19, 1], [-225, 175, 17, 1], [-165, -10, 14, 1], [-120, -45, 14, 1],
+  [-215, -80, 38, 2], [-222, -20, 24, 1], [-222, 30, 17, 1], [-165, 25, 12.5, 1], [-180, 100, 12.2, 2], [-228, 110, 19, 1], [-225, 175, 17, 1], [-178, 250, 11, 3], [-165, -10, 14, 1], [-120, -45, 14, 1],
   [-60, -20, 13, 1], [-85, 0, 12.6, 1],
   // south: bamboo saddle and tea hills
   [-20, 100, 15, 1], [-70, 105, 13.5, 2], [-60, 222, 33, 2], [-110, 215, 20, 2], [0, 225, 40, 2], [60, 232, 47, 2], [100, 225, 48, 2], [10, 160, 27, 1], [85, 140, 29, 1],
@@ -156,7 +172,7 @@ const outlook = (x, z) => [[SPOTS.lookout, 0.8, 48], [SPOTS.teaTop, 3.6, 40]].so
 });
 
 /** Mountains at the edge of the map, by the angle of the place (0 = east, quarter turns clockwise): metres above the ground there. */
-const RIM = [[0, 26], [0.6, 24], [1.2, 24], [1.75, 26], [2.1, 18], [2.4, 14], [2.75, 24], [3.14, 22], [3.6, 26], [4.2, 30], [4.7, 26], [5.2, 24], [5.7, 24], [6.2832, 26]];
+const RIM = [[0, 26], [0.6, 24], [1.2, 24], [1.75, 26], [2.05, 18], [2.16, 8], [2.3, 8], [2.45, 14], [2.75, 24], [3.14, 22], [3.6, 26], [4.2, 30], [4.7, 26], [5.2, 24], [5.7, 24], [6.2832, 26]];
 
 const lotOf = (x, z, w, d, y, rotation = 0) => { const turned = Math.abs(Math.sin(rotation)) > 0.7; return { x, z, hw: (turned ? d : w) / 2, hd: (turned ? w : d) / 2, y }; };
 const LOTS = [
@@ -171,15 +187,36 @@ const outside = (l, x, z) => Math.hypot(Math.max(0, Math.abs(x - l.x) - l.hw), M
 const WALL = 4.9, QUAY = 1.5;
 const walled = (x, z) => x < 28 && z < 34 && z > -66;
 
-/** Closest place on a graded line: writes distance and height. */
-const _near = { d: 0, h: 0, i: 0, t: 0 };
+/**
+ * Closest place on a graded line: writes distance and height. Every line keeps squares of sixteen metres with the segments that
+ * can be the nearest from there (a line is asked millions of times while the map is built).
+ */
+const _near = { d: 0, h: 0, i: 0, t: 0 }, SQ = 16, squares = new WeakMap(), every = new WeakMap();
 function near(line, x, z) {
-  _near.d = Infinity;
-  for (let i = 1; i < line.length; i++) {
-    const a = line[i - 1], b = line[i], dx = b[0] - a[0], dz = b[1] - a[1];
-    const t = clamp(((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz)), d = Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z);
-    if (d < _near.d) { _near.d = d; _near.h = a[2] + (b[2] - a[2]) * t; _near.i = i; _near.t = t; }
+  if (line.length < 3) return nearest(line, all(line), x, z);
+  let grid = squares.get(line);
+  if (!grid) squares.set(line, (grid = new Map()));
+  const gx = Math.floor(x / SQ), gz = Math.floor(z / SQ), key = gx * 4096 + gz;
+  let list = grid.get(key);
+  if (!list) {
+    const cx = (gx + 0.5) * SQ, cz = (gz + 0.5) * SQ, far = nearest(line, all(line), cx, cz).d + SQ * 1.4143;
+    list = all(line).filter((i) => nearest(line, [i], cx, cz).d <= far);
+    grid.set(key, list);
   }
+  return nearest(line, list, x, z);
+}
+function all(line) { let l = every.get(line); if (!l) every.set(line, (l = line.slice(1).map((_, i) => i + 1))); return l; }
+function nearest(line, list, x, z) {
+  let best = Infinity, at = 1, along = 0;
+  for (let n = 0; n < list.length; n++) {
+    const i = list[n], a = line[i - 1], b = line[i], dx = b[0] - a[0], dz = b[1] - a[1], ex = x - a[0], ez = z - a[1];
+    let t = (ex * dx + ez * dz) / (dx * dx + dz * dz);
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const px = dx * t - ex, pz = dz * t - ez, d = px * px + pz * pz;
+    if (d < best) { best = d; at = i; along = t; }
+  }
+  const a = line[at - 1], b = line[at];
+  _near.d = Math.sqrt(best); _near.h = a[2] + (b[2] - a[2]) * along; _near.i = at; _near.t = along;
   return _near;
 }
 
@@ -194,6 +231,16 @@ function band(t, line, reach, fn) {
     }
   }
   t.version++;
+}
+
+/** Paints a layer along a line, like terrain.paint({ points, width, falloff, noise }), without asking the whole map. */
+function stroke(t, layer, line, { width, falloff = 0.5, noise = null }, amount) {
+  const w = width / 2, data = t.layers[layer], nz = noise && new Noise(noise.seed);
+  band(t, line, w, (k, x, z, d) => {
+    let a = 1 - smoothstep(w * (1 - falloff), w, d);
+    if (nz && a > 0) a = clamp(a + nz.fbm(x / noise.scale, z / noise.scale, 0, { octaves: 3 }) * noise.amount);
+    data[k] = clamp(data[k] + a * amount);
+  });
 }
 
 /** The stream as [x, z, water level]: runs of quiet water with falls of two and a half metres. */
@@ -219,7 +266,7 @@ function course() {
 
 /** [line, half width, slope of the bank below, slope of the cutting above], the most important last. */
 const GRADED = [
-  ...Object.values(TRAILS).map((l) => [l, 1.5, 0.45, 0.6]), [STEPS, 1.7, 0.5, 0.65], [OLD_LANE, 2, 0.3, 0.3], [TEA_ROAD, 2.4, 0.5, 0.7], [ROAD, 4.4, 0.45, 0.6],
+  ...Object.values(TRAILS).map((l) => [l, 1.5, 0.45, 0.6]), [STEPS, 1.7, 0.5, 0.65], [OLD_LANE, 2, 0.3, 0.3], [TEA_ROAD, 2.4, 0.5, 0.7], ...TUNNELS.map(({ line }) => [line, 4.4, 0.45, 0.9]), [ROAD, 4.4, 0.45, 0.6],
 ];
 
 function sculpt(map) {
@@ -257,7 +304,7 @@ function sculpt(map) {
     const wild = inTown(x, z) ? 0.12 : 1;
     h += wild * (nz.fbm(x / 80, z / 80, 0, { octaves: 2 }) * 9 * smoothstep(6, 46, d) + nz.fbm(x / 26, z / 26, 5, { octaves: 2 }) * 2.1 * smoothstep(3, 16, d));
     const wobble = nz.fbm(x / 55, z / 55, 9, { octaves: 3 }), e = Math.max(Math.abs(x), Math.abs(z)) + wobble * 20;
-    const inner = 214 + (x > 150 && z < -140 ? 15 : 0) + (x < -120 && z > 170 ? 10 : 0);
+    const inner = 214 + (x > 150 && z < -140 ? 15 : 0) + (x < -120 && z > 170 ? 18 : 0);
     if (e > inner) {
       const a = (Math.atan2(z, x) + Math.PI * 2) % (Math.PI * 2);
       let i = 1;
@@ -302,6 +349,9 @@ function sculpt(map) {
   quay();
   // Landings beside the steps for the first fights.
   for (const f of FIGHTS) { const y = near(STEPS, f.x, f.z).h; t.apply((px, pz, h) => lerp(y, h, smoothstep(5.4, 9, Math.hypot(px - f.x, pz - f.z))), { x: f.x, z: f.z, radius: 9, falloff: 0 }); }
+  settle(t, stream);
+  // Level ground under what stands about in the wild.
+  for (const f of [...FINDS, ...PAPERS, ...GUIDES]) if (!f.water) { const y = t.heightAt(f.x, f.z), r = f.r ?? (f.model ? 2 : 0.9); t.apply((px, pz, h) => lerp(y, h, smoothstep(r, r * 2 + 1.6, Math.hypot(px - f.x, pz - f.z))), { x: f.x, z: f.z, radius: r * 2 + 2, falloff: 0 }); }
   for (const [line, w, fill, cut] of GRADED) grade(line, w, fill * 1.6, cut * 1.6, (x, z) => smoothstep(6, 8.6, bank(x, z)));
   // Abutments at both ends of the bridges.
   for (const b of [BRIDGE, ROAD_BRIDGE]) for (const s of [-1, 1]) {
@@ -314,9 +364,32 @@ function sculpt(map) {
     const y = map.waterLevelAt(x, z), reach = (k) => [x + Math.cos(a) * k, z - Math.sin(a) * k];
     t.apply((px, pz, h) => Math.max(h, y - 0.32), { points: [reach(-7), reach(7)], width: 6, falloff: 0.5 });
   }
-  t.rockSlope = 41;
-  t.rockStyle = { strata: 0.4, blocks: 0.5 };
+  t.rockSlope = 48;
+  t.rockStyle = { strata: 0.75, blocks: 0.8 };
   return stream;
+}
+
+/** Slopes steeper than forty-two degrees slide down until they hold (and carry grass); the quarry and the bed of the stream stay. */
+function settle(t, stream) {
+  const { res, cell, heights: h } = t, half = SIZE / 2, most = Math.tan((42 * Math.PI) / 180) * cell;
+  const fixed = (k) => { const x = (k % res) * cell - half, z = Math.floor(k / res) * cell - half; return Math.hypot(x - 198, z - 146) < 54 || near(stream, x, z).d < 7 || LAKES.some((l) => Math.hypot(x - l.x, z - l.z) < l.radius + 3); };
+  const held = new Map(), stay = (k) => { let v = held.get(k); if (v === undefined) held.set(k, (v = fixed(k))); return v; };
+  let work = [];
+  for (let j = 1; j < res - 1; j++) for (let i = 1; i < res - 1; i++) { const k = j * res + i; if (Math.abs(h[k + 1] - h[k]) > most || Math.abs(h[k + res] - h[k]) > most) work.push(k); }
+  for (let pass = 0; pass < 30 && work.length; pass++) {
+    const next = new Set();
+    for (const k of work) for (const q of [k + 1, k + res, k - 1, k - res]) {
+      const i = q % res, d = h[k] - h[q], over = Math.abs(d) - most;
+      if (over <= 0 || i === 0 || i === res - 1 || q < res || q >= res * (res - 1)) continue;
+      const a = stay(k), b = stay(q), move = Math.sign(d) * over * (a || b ? 0.5 : 0.28);
+      if (a && b) continue;
+      if (!a) h[k] -= move;
+      if (!b) h[q] += move;
+      if (over > 0.03) { next.add(k); next.add(q); for (const n of [k - 1, k - res]) next.add(n); }
+    }
+    work = [...next].filter((k) => k > res && k < res * (res - 1));
+  }
+  t.version++;
 }
 
 /**
@@ -335,7 +408,7 @@ function clearings(map, stream) {
     }
     map.glades.push([x, z]);
   };
-  for (const [x, z] of BETWEEN) level(x, z);
+  for (const [x, z] of BETWEEN) if (near(stream, x, z).d > 11.5) level(x, z);
   for (let gz = -230; gz <= 230; gz += step) for (let gx = -230 + ((gz / step) & 1) * step * 0.5; gx <= 230; gx += step) {
     let best = null, least = 40;
     for (let i = 0; i < 12; i++) {
@@ -348,8 +421,9 @@ function clearings(map, stream) {
     if (best && (least <= 9 || !GRADED.some(([line, w]) => near(line, best[0], best[1]).d < w + 9))) level(best[0], best[1]);
   }
 }
-/** Level places between the bends of the steps and the trails. */
-const BETWEEN = [[-96, -104], [-79, -131], [-49, -110], [-100, 147], [48, 175], [-148, 212]];
+/** Level places beside the paths: where the yaoguai live (REGIONS), and between the bends of the steps. */
+const HOMES = REGIONS.flatMap((r) => r.at);
+const BETWEEN = [...HOMES, [-49, -110], [-148, 212]];
 
 // ------------------------------------------------------------------ plants
 
@@ -368,7 +442,7 @@ function plant(map) {
   // Phones draw one model of a kind and a thinner stand of them (draw calls and triangles).
   const lean = isMobileTier(), sow = (what, o) => map.scatter(what, lean ? { ...o, density: o.density * (o.thin ?? 0.62), variants: Math.min(o.variants ?? 3, o.kinds ?? 1) } : o);
   const t = map.terrain, nz = new Noise(8);
-  const ways = GRADED.map(([line, w]) => [line, w]);
+  const ways = [...GRADED.map(([line, w]) => [line, w]), ...SHORTCUTS.map((line) => [line, 1])];
   /** 1 where something of radius r may stand: off the ways, lots and out of the first look when it is `high` metres tall. */
   const open = (r, high = 0) => (x, z) => {
     if (high && (t.heightAt(x, z) + high > sightTop(x, z) || (high > 3 && outlook(x, z)))) return 0;
@@ -412,7 +486,7 @@ function plant(map) {
 
   // --- bamboo grove: culms close together with lanes and glades between them
   const south = { rect: [-140, 90, 10, 240] };
-  sow({ name: 'tree.bamboo', params: lean ? { sprays: 42, leafSize: 1.3 } : {} }, { area: south, density: 0.062, spacing: 3.5, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, kinds: 2, thin: 0.68, ...dry, seed: 31 });
+  sow({ name: 'tree.bamboo', params: lean ? { sprays: 42, leafSize: 1.3 } : {} }, { area: south, density: 0.062, spacing: 3.5, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, kinds: 2, thin: 0.6, ...dry, seed: 31 });
   sow([{ name: 'ground.litter', params: {} }, { name: 'plant.shoot', weight: 0.45 }], { area: south, density: 0.06, mask: within(['bamboo'], 0.2), slope: [0, 30], align: 1, scale: [0.9, 1.7], variants: 2, seed: 32 });
   sow('rock.mossy', { area: south, density: 0.004, spacing: 5, mask: within(['bamboo'], 1), slope: [0, 34], scale: [0.4, 0.9], sink: 0.3, variants: 2, seed: 33 });
 
@@ -457,7 +531,7 @@ const put = (map, name, x, z, rotation = 0, o = {}) => hasAsset(name) && map.pla
 async function townModules() {
   let mods;
   try { mods = Object.values(import.meta.glob('../src/game/town/*.js', { eager: true })); } catch {
-    mods = await Promise.all(['buildings', 'roads', 'wires', 'signs'].map((n) => import(/* @vite-ignore */ `../src/game/town/${n}.js`).catch(() => ({}))));
+    mods = await Promise.all(['buildings', 'roads', 'wires', 'signs', 'finds'].map((n) => import(/* @vite-ignore */ `../src/game/town/${n}.js`).catch(() => ({}))));
   }
   return Object.assign({}, ...mods);
 }
@@ -476,6 +550,27 @@ const STREET = [
   ['drying', 27, -20, TURN], ['drying', 33, 4, TURN], ['drying', -24, 60.5, 0], ['drying', -20, 61.6, 0], ['drying', -57, 57, TURN], ['tub', -92, -46, 0], ['tub', -56.6, -74, 0], ['tub', -9.8, 23.4, 0], ['tub', 95.4, 196.6, 0],
 ];
 
+/** Trodden shortcuts of the town: between the backs of the houses, to the water, to the court. */
+const SHORTCUTS = [
+  [[-39.5, 14], [-56, 9], [-74, 5], [-90, 9], [-96.5, 24], [-94, 36]], [[-74, 5], [-84, -12], [-88, -22]], [[14, -5], [32, -7], [44, -3], [58, 4]],
+  [[-76, 60], [-62, 68.5], [-38, 66.5], [-12, 65], [12, 62]], [[44, -3], [48, -22], [62, -30], [84, -30]],
+];
+/** Behind the houses: [asset, x, z, rotation, params]. All of it belongs to the settlement layer. */
+const YARDS = [
+  // between station and square: the common vegetable garden, bees, a seat by the water
+  ...[[-70, 16], [-66.4, 16], [-62.8, 16], [-70, 13.2], [-66.4, 13.2], [-62.8, 13.2]].map(([x, z]) => ['village.bed', x, z, 0]), ...[-71, -68, -65, -62].map((x) => ['village.fence', x, 18.4, 0]),
+  ['village.scarecrow', -59.4, 14.6, 0.4], ['village.washing', -81, 15.5, 0.2], ['village.hives', -88, 1, 1.2], ['village.haystack', -80.5, -2, 0], ['village.cart', -77, -2.6, 0.5], ['village.well', -56, 3.6, 0.3],
+  ['town.bench', -90.6, -20, -2.2], ['village.goods', -76.4, 24.8, 0], ['village.washing', -58, 23.4, 0], ['town.tub', -52.4, 23.6, 0],
+  // south of the inn, the workshop and the old house
+  ['village.washing', -46, 61.4, 0], ['village.bed', -36.6, 62, 0], ['village.bed', -33, 62, 0], ['village.haystack', -70, 64.4, 0], ['village.hives', -53, 71, 2.8], ['village.goods', -52.4, 60.6, 2],
+  ['village.cart', -5, 61, 2.6], ['village.bed', -2.6, 57.6, 0], ['village.bed', 1, 57.6, 0], ['village.well', -29, 70.6, 0], ['town.bench', -22, 69, 3.14], ['find.swing', -44, 71.6, 0.4],
+  // east of the lane, towards the court
+  ...[[37.4, 13], [41, 13], [37.4, 16], [41, 16]].map(([x, z]) => ['village.bed', x, z, 0]), ['village.washing', 36, -13.4, 0.9], ['village.haystack', 52, -14, 0], ['village.cart', 55.4, -12.6, 2.4], ['village.hives', 41, -27.6, 0.3],
+  ['village.scarecrow', 44, 18.6, 2.6], ['town.bench', 63, -26.4, 0.2], ['village.goods', 30.2, 22, 0], ['village.bed', 33.4, -9.8, 0],
+  // pennants over the square
+  ['village.bunting', -36.6, 17, TURN], ['village.bunting', -36.6, 23.2, TURN], ['village.bunting', -3.2, 2, TURN], ['village.bunting', -3.2, 8.2, TURN], ['village.bunting', -16, -3.6, 0], ['village.bunting', -22.2, -3.6, 0],
+];
+
 /** Houses, hall, bridges, poles and lamps, and everything that stands about in the streets. */
 function town(map, mods) {
   const t = map.terrain, { y } = HALL, taken = [...Object.values(PEOPLE), BUS_STOP, ...STREET.map(([, x, z]) => ({ x, z }))];
@@ -491,6 +586,8 @@ function town(map, mods) {
   put(map, 'town.repeller', SPOTS.repeller.x, SPOTS.repeller.z, 0.3);
   MARKERS.forEach(([x, z], i) => put(map, 'town.marker', x, z, Math.atan2(x - 10, z - 10), { seed: i }));
   for (const [name, x, z, rotation, params] of STREET) put(map, `town.${name}`, x, z, rotation, { params, seed: Math.abs(Math.round(x)) % 3 });
+
+  for (const [name, x, z, rotation, params] of YARDS) if (free(x, z, 0.5)) put(map, name, x, z, rotation, { params, seed: 1 + (Math.abs(Math.round(x + z)) % 4), sink: 0.03 });
 
   // The old camphor of the square, vegetable plots behind the houses, wheat beside the hall road.
   const row = (crop, x, z, a) => put(map, 'plant.croprow', x, z, a, { sink: 0.06, params: { crop }, seed: Math.abs(Math.round(x * 3 + z)) % 3, collide: false });
@@ -572,9 +669,10 @@ function stonework(map) {
     map.place('stone.flags', { x: terrace.x + (i + 0.5) * 4.02, z: terrace.z + 3.4 - j * 4.02, rotation: r.int(0, 3) * Math.PI / 2, seed: r.int(1, 3), sink: 0, collide: false });
   }
   for (const [x, z, a] of FORDS) map.place('stone.stepping', { x, z, y: map.waterLevelAt(x, z) + 0.02, rotation: a, seed: 2, scale: 1.15, params: { length: 7, count: 7, size: 0.52, top: '#cfc6b2', base: '#8d8675' } });
-  for (const [end, next] of [[ROAD[0], ROAD[1]], [ROAD[ROAD.length - 1], ROAD[ROAD.length - 2]]]) {
-    t.paint('grass', { x: end[0], z: end[1], radius: 9, falloff: 0.3 }, -1);
-    map.place('gate.tunnel', { x: end[0], z: end[1], y: end[2], rotation: Math.atan2(next[0] - end[0], next[1] - end[1]) });
+  for (const { x, z, y, yaw, line } of TUNNELS) {
+    t.paint('grass', { x, z, radius: 9, falloff: 0.3 }, -1);
+    stroke(t, 'grass', line, { width: 13, falloff: 0.2 }, -1);
+    map.place('gate.tunnel', { x, z, y, rotation: yaw });
   }
   const [a, b] = [RIVER[1], RIVER[2]];
   map.place('gate.weir', { x: a[0] + 0.8, z: a[1] - 1.6, y: 33, rotation: Math.atan2(b[0] - a[0], b[1] - a[1]) });
@@ -599,6 +697,34 @@ function quarry(map) {
   for (const [x, z, k, seed] of [[182, 166, 1.5, 1], [212, 124, 1.2, 2], [177, 119, 1.0, 3]]) map.place('rock.spire', { x, z, scale: k, seed, sink: 0.2, rotation: x, params: { base: '#b9834c', top: '#f0d3a2', lichenAmount: 0.05 } });
 }
 
+/** Lawns: round the homes of the yaoguai (they are knee-high), beside the paths, in the glades and in town. */
+const LAWN = 0.4; // of the height of the sward
+function mow(map) {
+  const grow = map.sward.bind(map), discs = [...HOMES.map(([x, z]) => [x, z, 11]), ...map.glades.map(([x, z]) => [x, z, 5]), ...FIGHTS.map(({ x, z }) => [x, z, 8]), [SPOTS.bambooClearing.x, SPOTS.bambooClearing.z, 13], [SPOTS.eggs.x, SPOTS.eggs.z, 10], ...[...FINDS, ...PAPERS, ...GUIDES].map(({ x, z, r = 1.6 }) => [x, z, r + 3])];
+  map.sward = () => {
+    const s = grow();
+    if (!s) return s;
+    const { res, size, height, tall, short, bloom } = s, n = res, step = size / n, half = size / 2, lawn = new Float32Array(n * n), nz = new Noise(77);
+    const each = (x0, z0, x1, z1, fn) => {
+      for (let j = Math.max(0, Math.floor((z0 + half) / step)); j <= Math.min(n - 1, (z1 + half) / step); j++) for (let i = Math.max(0, Math.floor((x0 + half) / step)); i <= Math.min(n - 1, (x1 + half) / step); i++) fn(j * n + i, i * step - half, j * step - half);
+    };
+    for (const [x, z, r] of discs) each(x - r - 6, z - r - 6, x + r + 6, z + r + 6, (k, px, pz) => { lawn[k] = Math.max(lawn[k], 1 - smoothstep(r - 1, r + 5, Math.hypot(px - x, pz - z) + nz.noise3(px / 4, pz / 4, 1) * 2)); });
+    for (const [line, w] of GRADED) for (let i = 1; i < line.length; i++) {
+      const [ax, az] = line[i - 1], [bx, bz] = line[i], r = w + 8, seg = [line[i - 1], line[i]];
+      each(Math.min(ax, bx) - r, Math.min(az, bz) - r, Math.max(ax, bx) + r, Math.max(az, bz) + r, (k, px, pz) => { // here a wide verge, there the tall grass comes up to the path
+        const wide = smoothstep(-0.25, 0.3, nz.noise3(px / 22, pz / 22, 2)), d = near(seg, px, pz).d;
+        lawn[k] = Math.max(lawn[k], 0.85 * (1 - smoothstep(w + 0.4 + wide * 2, w + 2 + wide * 6, d)));
+      });
+    }
+    each(-130, -66, 150, 84, (k, px, pz) => { if (inTown(px, pz)) lawn[k] = Math.max(lawn[k], 0.8 + 0.2 * nz.noise3(px / 9, pz / 9, 3)); });
+    for (let k = 0; k < n * n; k++) if (lawn[k] > 0) {
+      const a = lawn[k];
+      height[k] = lerp(height[k], Math.min(height[k], LAWN), a); tall[k] *= 1 - a; short[k] = Math.max(short[k], a * 0.7); bloom[k] *= 1 - a * 0.35;
+    }
+    return s;
+  };
+}
+
 /** Places that the story fights in: nothing grows there. */
 const FIGHTS = [{ ...SPOTS.firstFight, r: 6 }, { ...SPOTS.firstPact, r: 6 }];
 
@@ -606,9 +732,10 @@ export default async function build(map) {
   const stream = sculpt(map), t = map.terrain, mods = await townModules();
   map.stream = stream;
   // --- ground: trodden earth, bare lots, ochre rubble in the quarry
-  for (const line of Object.values(TRAILS)) t.paint('dirt', { points: line, width: 2.3, falloff: 0.6, noise: { scale: 3, amount: 0.35, seed: 5 } }, 0.95);
-  t.paint('dirt', { points: STEPS, width: 3.2, falloff: 0.6, noise: { scale: 3, amount: 0.4, seed: 6 } }, 0.8);
-  for (const [line, w] of [[ROAD, 7.4], [TEA_ROAD, 4.6], [OLD_LANE, 3.8]]) t.paint('dirt', { points: line, width: w, falloff: 0.2 }, 1);
+  for (const line of SHORTCUTS) stroke(t, 'dirt', line, { width: 1.5, falloff: 0.7, noise: { scale: 3, amount: 0.4, seed: 8 } }, 0.9);
+  for (const line of Object.values(TRAILS)) stroke(t, 'dirt', line, { width: 2.3, falloff: 0.6, noise: { scale: 3, amount: 0.35, seed: 5 } }, 0.95);
+  stroke(t, 'dirt', STEPS, { width: 3.2, falloff: 0.6, noise: { scale: 3, amount: 0.4, seed: 6 } }, 0.8);
+  for (const [line, w] of [[ROAD, 7.4], [TEA_ROAD, 4.6], [OLD_LANE, 3.8]]) stroke(t, 'dirt', line, { width: w, falloff: 0.2 }, 1);
   for (const l of LOTS) t.paint('dirt', { rect: [l.x - l.hw, l.z - l.hd, l.x + l.hw, l.z + l.hd], falloff: 0.6 }, 0.9);
   t.paint('grass', { rect: [-108, -203, -82, -182.5], falloff: 0.8 }, -1);
   t.paint('dirt', { x: 198, z: 146, radius: 44, falloff: 0.5, noise: { scale: 12, amount: 0.8, seed: 7 } }, 0.85);
@@ -616,15 +743,19 @@ export default async function build(map) {
   mods.pave?.(map);
 
   map.colors({ grassA: '#8fc748', grassB: '#5ea33e', grassDry: '#c3cd62', dirt: '#dac598', dirtDark: '#bfa273', sand: '#dccda2', rockA: '#ecd0a0', rockB: '#cda06a', forestFloor: '#7da18a' }, { shallow: '#8fd8c8', deep: '#2f86a0' });
-  map.grass({ height: 0.46, tip: '#d2e67e', patches: { tall: 0.2, dry: 0.4, bloom: 0.3 } });
+  map.grass({ height: 0.46, tip: '#d2e67e', patches: { tall: 0.3, dry: 0.4, bloom: 0.3 } });
   keepFree(map);
   stonework(map);
   quarry(map);
+  mods.placeFinds?.(map);
   const poles = town(map, mods);
   teaRows(map);
   plant(map);
   for (const layer of [mods.createRoads, mods.createWires && ((ctx) => mods.createWires(ctx, poles)), mods.createSigns]) if (layer) map.layer(layer);
-  map.horizon({ layers: 3, distance: [520, 3200], height: [105, 440], roughness: 0.3, mesa: 0, gaps: 0.35, forest: 0.7, haze: [0, 0.16], colors: { grass: '#7cb350', forest: '#3f7f58', rock: '#a9b7ba', rockDark: '#8198a6' }, seed: 4 });
+  mow(map);
+  // The feet of the ranges lie far below the rim of the map, and with them the mist that hides them: seen over the rim it
+  // would look like a lake.
+  map.horizon({ level: -55, layers: 3, distance: [520, 3200], height: [215, 550], roughness: 0.3, mesa: 0, gaps: 0.35, forest: 0.7, haze: [0, 0.16], colors: { grass: '#7cb350', forest: '#3f7f58', rock: '#a9b7ba', rockDark: '#8198a6' }, seed: 4 });
   map.environment({
     time: 7.5, shadowFar: 420,
     look: { fog: { color: '#7fb0e2', density: 0.0009, heightFalloff: 0.006, max: 0.7 }, sky: { zenith: '#4a9be8', horizon: '#d3ecf6' }, clouds: { cover: 0.4, soft: 0.8 } },
@@ -634,4 +765,7 @@ export default async function build(map) {
   map.atmosphere({ streaks: 0.12 });
   map.sound();
   map.view({ position: [GATE.x, GATE.y + 0.8, GATE.z], target: [20, 10, 0] });
+  // Birds in the trees, a heron or two, butterflies, dragonflies and fish; the ground is left to the yaoguai.
+  const lean = isMobileTier();
+  map.wildlife({ herds: false, hoppers: false, prowlers: false, migration: false, coveys: lean ? false : 5, waders: lean ? false : 3, soarers: lean ? false : 1, songbirds: lean ? 4 : 7, butterflies: { scale: 1.5 }, seed: 7 });
 }
