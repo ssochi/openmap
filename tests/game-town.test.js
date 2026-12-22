@@ -1,6 +1,7 @@
 // Models, roads, wires and signs of the modern town (src/assets/town*.js, src/game/town/).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Ray, Vector3 } from 'three';
 import { assetInfo, assetParts, listAssets } from '../src/assets/index.js';
 import { bridgeDeck } from '../src/assets/town-street.js';
 import { ARENA_ELEMENTS } from '../src/assets/town-hall.js';
@@ -201,4 +202,66 @@ test('way signs, barriers and wind wheels: models of one common draw, every boar
   assert.equal(sign.length, 2, 'one on each side of the board');
   const away = [tx - x, tz - z]; // the board stands on the side of the post that it points to
   assert.ok((sign[0].x + sign[1].x - 2 * x) * away[0] + (sign[0].z + sign[1].z - 2 * z) * away[1] > 0);
+
+const SHOPS = BUILDINGS.map((b) => HOUSES[b.id]).filter((h) => h.shop && h.style !== 'old');
+
+test('shops are built, not extruded: round corners, windows deep in the wall, plaster that changes its tone', () => {
+  assert.ok(SHOPS.length >= 6);
+  for (const h of SHOPS) {
+    const back = -h.d / 2;
+    let round = 0, deep = 0, light = 0, dark = 9;
+    for (const { geometry: g } of level('town.house', h, 0)) {
+      const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color;
+      for (let i = 0; i < p.count; i++) {
+        const x = Math.abs(p.getX(i)), y = p.getY(i), z = p.getZ(i), nx = Math.abs(n.getX(i)), nz = n.getZ(i);
+        if (y < 0 || y > 3.6 || z > back + 0.3) continue;
+        if (x > h.w / 2 - 0.2 && nx > 0.5 && nz < -0.5) round++;
+        if (x < h.w / 2 - 0.4 && nz < -0.9 && z > back + 0.1) deep++;
+        if (nz < -0.9 && Math.abs(z - back) < 0.02) { const l = c.getX(i) + c.getY(i) + c.getZ(i); light = Math.max(light, l); dark = Math.min(dark, l); }
+      }
+    }
+    assert.ok(round >= 6 && deep >= 8 && light / dark > 1.3, `${h.shop}: ${round} ${deep} ${light / dark}`);
+  }
+});
+
+test('the names of the shops can be read from the street: nothing of the house stands before them', () => {
+  const ray = new Ray(), a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+  for (const h of SHOPS) {
+    const sign = assetInfo('town.house').signs({ ...assetInfo('town.house').params, ...h }).find((s) => s.id === h.sign), parts = level('town.house', h, 0);
+    assert.ok(sign, h.shop);
+    let hidden = 0, all = 0;
+    for (const eye of [-3, 0, 3]) for (let i = 0; i < 9; i++) for (const v of [-0.25, 0, 0.25]) {
+      ray.origin.set(sign.at[0] + (i / 8 - 0.5) * sign.w * 0.42, sign.at[1] + v * sign.h, sign.at[2] + 0.02);
+      ray.direction.set(eye, 1.7, h.d / 2 + 8).sub(ray.origin).normalize();
+      all++;
+      if (parts.some(({ geometry: { index, attributes: { position: p } } }) => {
+        for (let k = 0, m = index ? index.count : p.count; k < m; k += 3) { const q = (j) => (index ? index.getX(k + j) : k + j); if (ray.intersectTriangle(a.fromBufferAttribute(p, q(0)), b.fromBufferAttribute(p, q(1)), c.fromBufferAttribute(p, q(2)), false, hit)) return true; }
+        return false;
+      })) hidden++;
+    }
+    assert.ok(hidden / all < 0.06, `${h.shop}: ${hidden} of ${all} hidden`);
+  }
+});
+
+test('houses keep their budget whatever the seed', () => {
+  for (const { id } of BUILDINGS) {
+    const h = HOUSES[id]; if (id === 'temple') continue;
+    const most = h.shop === 'inn' || h.shop === 'tea' ? 12000 : 8000;
+    for (const seed of [1, 3, 5, 9]) { const n = level('town.house', { ...h, seed }, 0).reduce((q, { geometry: g }) => q + (g.index ? g.index.count : g.attributes.position.count) / 3, 0); assert.ok(n <= most * 1.01, `${id} ${seed}: ${n}`); }
+  }
+});
+
+test('no side of a house is a bare field: no empty square of three metres on any wall', () => {
+  for (const { id } of BUILDINGS) {
+    const h = { ...assetInfo('town.house').params, ...HOUSES[id] }, spots = []; if (id === 'temple') continue;
+    for (const { geometry: { index, attributes: { position: p } } } of level('town.house', HOUSES[id], 0)) for (let k = 0; k < index.count; k++) { // along the edges of all triangles
+      const [A, B] = [index.getX(k), index.getX(k % 3 === 2 ? k - 2 : k + 1)].map((i) => [p.getX(i), p.getY(i), p.getZ(i)]), n = Math.ceil(Math.hypot(...A.map((q, i) => q - B[i])) / 0.5);
+      for (let i = 0; i < n; i++) spots.push(A.map((q, j) => q + ((B[j] - q) * i) / n));
+    }
+    for (const [side, half, off] of [['left', h.d / 2, (q) => [q[2], -q[0] - h.w / 2]], ['right', h.d / 2, (q) => [q[2], q[0] - h.w / 2]], ['back', h.w / 2, (q) => [q[0], -q[2] - h.d / 2]]]) {
+      if (side !== 'back' && h.mural) continue; // painted from edge to edge
+      const near = spots.map((q) => [...off(q), q[1]]).filter(([, o]) => (o > 0.035 && o < 1.2) || (o < -0.05 && o > -0.3)); // stands out of the wall or is let into it
+      for (let u = -half + 1.5; u <= half - 1.5; u += 0.5) for (let v = 1.5; v < (h.floors === 1 ? 2.5 : 5.5); v += 0.5) assert.ok(near.some(([a, , b]) => Math.abs(a - u) < 1.5 && Math.abs(b - v) < 1.5), `${id} ${side} at ${u}, ${v}`);
+    }
+  }
 });
