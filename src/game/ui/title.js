@@ -2,7 +2,7 @@
 import { clamp, h } from './dom.js';
 import { brush, hero, icon, logo } from './icons.js';
 
-export const HEROES = [
+const HEROES = [
   { id: 'mang', name: '阿芒', text: '芒种那天上的山\n走得快，问得多' },
   { id: 'dong', name: '阿冬', text: '立冬那天上的山\n话不多，记性好' },
 ];

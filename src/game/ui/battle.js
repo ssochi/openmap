@@ -53,7 +53,7 @@ export class BattleUI {
     this.tracer = new Trace(ctx);
     /** Optional: (side) => { x, y, z } above the head of the one in front; numbers then rise there. */
     this.locate = null;
-    ctx.layers.global = (code) => { if (!this.isOpen || code !== 'Tab') return false; this.speed = this.speed === 2 ? 1 : 2; return true; };
+    ctx.layers.global = (code) => { if (!this.isOpen || (code !== 'Tab' && code !== 'KeyQ')) return false; this.speed = this.speed === 2 ? 1 : 2; return true; };
   }
 
   get speed() { return this.speedNow; }

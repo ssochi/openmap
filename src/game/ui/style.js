@@ -247,7 +247,7 @@ const css = `
 @media (orientation: landscape) and (max-height: 480px) {
   .title { padding-top: calc(var(--st) + 10u); } .title .logo { width: 330u; } .title .foot { gap: 7u; } .heroes .b { height: 158u; width: 220u; flex-direction: column; padding: 0 8u 8u 98u; text-align: left; align-items: flex-start; justify-content: center; } .heroes .pic { left: 6u; margin: 0; bottom: 0; width: 98u; height: 130u; } .heroes .nm { box-shadow: none; } .title.choosing .logo { display: none; } .title .duo { flex-direction: row !important; }
   .title .duo { gap: 12u; justify-content: center; }
-  .base { grid-template-columns: 276u minmax(0, 520u); } .acts .b { font-size: 16u; } .acts .pc { font-size: 16u; } .moves .b { min-height: 62u; padding: 4u 9u 6u; } .deck { grid-template-columns: 1fr 1fr 116u; }
+  .coach { position: fixed; bottom: auto; top: calc(var(--st) + 12u); right: calc(var(--sr) + 96u); } .base { grid-template-columns: 276u minmax(0, 520u); } .acts .b { font-size: 16u; } .acts .pc { font-size: 16u; } .moves .b { min-height: 62u; padding: 4u 9u 6u; } .deck { grid-template-columns: 1fr 1fr 116u; }
   .menu { padding: 10u; } .tabs { width: 112u; gap: 4u; } .tabs .b { padding: 4u 10u; font-size: 15t; } .list { width: 250u; } .tiles { grid-template-columns: repeat(3, 1fr); }
   .info .head .face { width: 66u; height: 66u; } .toasts { top: calc(var(--st) + 12u); left: calc(var(--sl) + 292u); right: calc(var(--sr) + 130u); } .toasts .sms { width: 100%; }
   .say { min-height: 96u; padding: 20u 20u 16u; } .talk { padding-bottom: calc(var(--sb) + 10u); } .talk.ask { flex-direction: row; align-items: flex-end; justify-content: center; } .talk.ask .say { flex: 1; } .talk.ask .opts { flex: 1; order: 2; max-width: 380u; }

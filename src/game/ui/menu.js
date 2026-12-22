@@ -7,7 +7,7 @@ import { mateParts } from './battle.js';
 import { badge, face, icon, slip } from './icons.js';
 
 const TABS = [['party', '队伍', 'party'], ['book', '照一照', 'mirror'], ['talismans', '符', 'paper'], ['settings', '设置', 'gear']];
-export const SLOTS = 3; // talismans that go along
+const SLOTS = 3; // talismans that go along
 const PARTY_MAX = 6;
 const KINDS = { hit: '不花炁', small: '小招', big: '大招', change: '变化' };
 

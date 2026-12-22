@@ -4,7 +4,7 @@ import { clamp, h } from './dom.js';
 import { brush, face, icon, mark } from './icons.js';
 
 const COLORS = [[0.5, '#3f9558'], [0.22, '#e29a1f'], [0, '#cf3f2c']];
-export const hpColor = (k) => COLORS.find(([least]) => k > least)?.[1] ?? '#8d8172';
+const hpColor = (k) => COLORS.find(([least]) => k > least)?.[1] ?? '#8d8172';
 export const hpClass = (k) => (k > 0.5 ? '' : k > 0.22 ? 'mid' : 'low');
 
 export class Hud {
