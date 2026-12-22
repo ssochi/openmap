@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { PerspectiveCamera, Vector3 } from 'three';
 import { WorldMap } from '../src/world/WorldMap.js';
-import { GRASS_DEFAULTS, Grass } from '../src/world/Grass.js';
+import { GRASS_DEFAULTS, Grass, MOBILE_GRASS, grassSettings } from '../src/world/Grass.js';
+import { ShaderLib } from 'three';
+import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 import { GrassFields, fieldBytes } from '../src/world/grassFields.js';
 import { GrassWorkerClient, grassKernel, grassWorkerSource } from '../src/world/grassWorker.js';
 import { createGroundUniforms } from '../src/world/terrainMaterial.js';
@@ -478,4 +480,48 @@ test('dispose frees every tile', () => {
   assert.equal(grass.tiles.size, 0);
   assert.equal(grass.object.children.filter((c) => c.isMesh).length, 0);
   assert.equal(grass.bladeCount(), 0);
+});
+
+test('the mobile tier uses MOBILE_GRASS unless the map set the option', () => {
+  assert.deepEqual(grassSettings({ height: 0.4 }, false), { ...GRASS_DEFAULTS, height: 0.4 });
+  const m = grassSettings({ height: 0.4, distance: 90 }, true);
+  assert.equal(m.density, MOBILE_GRASS.density);
+  assert.equal(m.height, 0.4);
+  assert.equal(m.distance, 90); // set by the map
+  assert.equal(grassSettings({ density: 24 }, true).density, MOBILE_GRASS.maxDensity); // capped
+  assert.equal(grassSettings({ density: 5 }, true).density, 5);
+  assert.equal(grassSettings({ detail: false }, true).detail, false);
+  const map = fixture();
+  try {
+    setShaderTier('mobile');
+    const g = new Grass(map.terrain, {}, hooksFor(map, { worker: null }));
+    assert.equal(g.o.segmentsFar, 2);
+    assert.equal(g.near.o.segments, 3);
+    assert.equal(g.near.o.distance, 11);
+    const t = g._buildTile(0, 0);
+    assert.equal(t.mesh.castShadow, false);
+    // A disc of the full reach, thinned by the LOD, seen through a wide view: within the phone budget.
+    const o = g.o, cells = 400;
+    let n = 0;
+    for (let i = 0; i < cells; i++) {
+      const d = ((i + 0.5) / cells) * o.distance, f = d / o.distance;
+      n += o.maxDensity * 2 * Math.PI * d * (o.distance / cells) * (f < 0.3 ? 1 : 1 - ((f - 0.3) / 0.7) * 0.72);
+    }
+    assert.ok(n * 0.45 + 22 * Math.PI * 121 < 60000, `${n} blades around the camera`);
+    g.dispose();
+  } finally { resetShaderTier(); }
+});
+
+test('the blade program: colour and light in the vertex stage, one shadow lookup per fragment', () => {
+  const map = fixture();
+  const g = new Grass(map.terrain, {}, hooksFor(map, { worker: null }));
+  const shader = { uniforms: {}, vertexShader: ShaderLib.toon.vertexShader, fragmentShader: ShaderLib.toon.fragmentShader };
+  g.material.onBeforeCompile(shader, null);
+  const vs = shader.vertexShader, main = shader.fragmentShader.slice(shader.fragmentShader.lastIndexOf('void main() {'));
+  assert.match(vs, /omGroundFields\(iPos\.xz\)/);
+  assert.match(vs, /vGrassSun = /);
+  assert.doesNotMatch(shader.fragmentShader, /omGrassColor/);
+  assert.equal(main.split('omGrade(').length - 1, 1); // graded once, whatever the shared fog block does
+  assert.ok(shader.uniforms.uGroundFields && shader.uniforms.uGrassLook);
+  g.dispose();
 });
