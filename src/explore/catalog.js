@@ -27,13 +27,15 @@ export const MAPS = [
   {
     id: 'bench-lake',
     title: '湖景',
-    subtitle: '午后逆光，湖心岛与对岸山脉 · 1.5 km',
+    subtitle: '午后逆光，木桥、岛上石门与天然石拱 · 1.5 km',
     heavy: true,
     load: () => import('../../maps/bench-lake.js'),
     viewpoints: [
-      { name: '对岸群山', position: [-236, 60, 396], target: [0, 50, -400], mode: 'fly' },
-      { name: '湖上低飞', position: [200, 12, 120], target: [-200, 6, 40], mode: 'fly' },
+      { name: '对岸群山', position: [-140, 36, 490], target: [-60, 34, -400], mode: 'fly' },
+      { name: '湖上低飞', position: [276, 9, 249], target: [208, 12, 284], mode: 'fly' },
       { name: '西岸树林', position: [-550, null, 445], target: [-400, null, 380], mode: 'walk' },
+      { name: '岸边营地', position: [324, null, 202], target: [288, null, 214], mode: 'walk' },
+      { name: '岛上石门', position: [258, null, 237.5], target: [236, 17, 242.5], mode: 'walk' },
     ],
   },
   {
@@ -61,9 +63,13 @@ export const MAPS = [
   {
     id: 'bench-night',
     title: '夜晚草坡',
-    subtitle: '月光、星空和萤火虫 · 768 m',
+    subtitle: '月下孤树、水塘废墟与一堆篝火 · 768 m',
     load: () => import('../../maps/bench-night.js'),
-    viewpoints: [],
+    viewpoints: [
+      { name: '月下水塘', position: [58.5, null, 117.5], target: [8, 12.5, 69], mode: 'walk' },
+      { name: '废墟篝火', position: [24, null, 79.5], target: [6, 11.2, 66], mode: 'walk' },
+      { name: '夜谷全景', position: [84, 34, 150], target: [-8, 14, 74], mode: 'fly' },
+    ],
   },
   {
     id: 'bench-forest',
