@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Vector3 } from 'three';
 import { readFileSync, readdirSync } from 'node:fs';
 import '../src/game/models/people.js';
 import { Actor, BODY, actorDef } from '../src/game/actors.js';
@@ -37,6 +38,25 @@ test('every person of the contract exists, within its size and budget at three l
   const h = (id) => CAST[id].height;
   assert.ok(h('hero-mang') >= 1.45 && h('hero-mang') <= 1.6 && h('dingxiaohe') <= 1.32 && h('tianapo') < 1.45);
   assert.ok(KINDS.every((id) => id === 'tiansui' || h(id) < h('tiansui')), 'the master of the hall is the tallest');
+});
+
+test('every part is of its own stuff, and nothing big wears a printed pattern', () => {
+  for (const id of KINDS) {
+    const { mesh } = model(id), area = new Map(), q = new Vector3();
+    for (const f of mesh.faces) { const s = mesh.materials[f.mat]?.surface ?? 'none'; area.set(s, (area.get(s) ?? 0) + f.areaNormal(q).length()); }
+    assert.ok(area.size >= 6, `${id}: ${[...area.keys()]}`);
+    for (const s of ['skin', 'velvet', 'wet', 'rubber']) assert.ok(area.has(s), `${id} has no ${s}`);
+    for (const s of ['cloth', 'hair']) assert.ok(!area.has(s), `${id}: weave and strands show as noise on a small figure`);
+  }
+});
+
+test('level 1, which casts the shadows, stays inside level 0', () => {
+  // A coarse caster that sticks out draws dark smudges on the face and the clothes (people/body.js: sink).
+  for (const id of KINDS) {
+    const reach = (l, y0, y1, d) => model(id, l).mesh.verts().filter((v) => v.p.y > y0 && v.p.y < y1).reduce((s, v) => Math.max(s, v.p.x * d[0] + v.p.z * d[1]), -9);
+    const { chin } = measure(CAST[id]), h = CAST[id].height;
+    for (const d of [[0, 1], [1, 0], [-1, 0], [0, -1]]) for (const [a, b] of [[chin, h], [chin * 0.5, chin * 0.9]]) assert.ok(reach(1, a, b, d) < reach(0, a, b, d) + 0.004, `${id}: ${d} at ${a.toFixed(2)}`);
+  }
 });
 
 test('the same person is built the same way twice', () => {
