@@ -2,10 +2,11 @@
 //
 // Shading runs on the shared scene contract (render/scene.js): sun / ambient light, cloud
 // shadows (omCloudShadow) and atmosphere (omFog) come from sceneUniforms, and the reflection
-// evaluates the same sky as the dome (omSky from render/sky.js), clouds included.
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial } from 'three';
+// shows the same sky as the dome (omSkyReflect from render/sky.js), clouds included.
+import { BufferAttribute, BufferGeometry, Color, DoubleSide, Mesh, ShaderMaterial, Vector2 } from 'three';
 import { SCENE_GLSL, sceneUniforms } from '../render/scene.js';
-import { SKY_GLSL } from '../render/sky.js';
+import { SKY_GLSL, skyUniforms } from '../render/sky.js';
+import { hazeRadius } from './Backdrop.js';
 
 const WATER_COMMON = /* glsl */ `
 uniform sampler2D uHeightMap;
@@ -53,6 +54,7 @@ ${SCENE_GLSL}
 ${SKY_GLSL}
 ${WATER_COMMON}
 uniform vec3 uShallow, uDeep, uFoam;
+uniform vec2 uSeaHaze; // the open sea fades into the haze between these distances from the map centre
 varying vec3 vWorld;
 varying vec2 vFlow;
 varying vec2 vRiver;
@@ -132,7 +134,7 @@ void main() {
   vec3 r = reflect(-v, n);
   r.y = abs(r.y) + 0.02;
   r = normalize(r);
-  vec3 sky = omSky(r, vWorld, 0.0);
+  vec3 sky = omSkyReflect(r, vWorld);
   float fres = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
   fres = mix(fres, 1.0, smoothstep(150.0, 900.0, dist) * 0.5 * (1.0 - ndv));
   float refl = clamp(fres * 0.9 + 0.05, 0.0, 1.0);
@@ -176,7 +178,8 @@ void main() {
   alpha = max(alpha, foam * 0.95);
 
   // Atmosphere: the water fogs like everything else (and turns opaque in the haze).
-  float fogA = omFogAmount(vWorld, cameraPosition);
+  // Beyond the map the sea melts into the haze (from any camera height), so the far ranges never show a foot.
+  float fogA = max(omFogAmount(vWorld, cameraPosition), 0.9 * smoothstep(uSeaHaze.x, uSeaHaze.y, length(p)));
   col = mix(col, omFogColor(-v), fogA);
   alpha = mix(alpha, 1.0, fogA);
 
@@ -202,9 +205,11 @@ export function createWaterMaterial(groundUniforms, env, palette = {}) {
     side: DoubleSide,
     uniforms: {
       ...sceneUniforms,
+      ...skyUniforms,
       uHeightMap: groundUniforms.uHeightMap,
       uTerrainSize: groundUniforms.uTerrainSize,
       uTerrainRes: groundUniforms.uTerrainRes,
+      uSeaHaze: { value: new Vector2(...hazeRadius(groundUniforms.uTerrainSize.value)) },
       uOutsideDepth: { value: 30 },
       uWaveHeight: { value: p.waveHeight ?? 0.07 },
       uShallow: { value: new Color(p.shallow) },

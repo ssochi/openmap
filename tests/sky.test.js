@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { KEYFRAMES, PRESETS, mixPresets, presetAtHour, resolvePreset } from '../src/render/presets.js';
-import { SKY_GLSL, Sky } from '../src/render/sky.js';
+import { SKY_GLSL, Sky, skyUniforms } from '../src/render/sky.js';
+import { SKY_NOISE_SIZE, bakeSkyNoise } from '../src/render/skyNoise.js';
+import { cloudFieldTexture } from '../src/render/cloudField.js';
 import { sceneUniforms, setSceneFromPreset } from '../src/render/scene.js';
 import { WATER_PALETTE, createWaterMaterial, riverGeometry, seaGeometry } from '../src/world/Water.js';
 
@@ -53,11 +55,13 @@ test('sky and water read the shared uniforms', () => {
   for (const k of ['uSunDir', 'uCloudParams', 'uCloudOffset', 'uStars', 'uFogColor']) {
     assert.equal(sky.material.uniforms[k], sceneUniforms[k], k);
   }
-  assert.match(SKY_GLSL, /omCloudField/);
+  assert.equal(sky.material.uniforms.uSkyNoise, skyUniforms.uSkyNoise);
+  assert.match(SKY_GLSL, /vec3 omSkyReflect\(/);
   assert.match(SKY_GLSL, /vec3 omSky\(/);
   const ground = { uHeightMap: { value: null }, uTerrainSize: { value: 512 }, uTerrainRes: { value: 513 } };
   const mat = createWaterMaterial(ground, null, { shallow: '#00ff00' });
   assert.equal(mat.uniforms.uSunColor, sceneUniforms.uSunColor);
+  assert.equal(mat.uniforms.uSkyNoise, skyUniforms.uSkyNoise);
   assert.equal(mat.fog, false);
   assert.equal(mat.uniforms.uShallow.value.getHexString(), '00ff00');
   assert.equal(mat.uniforms.uDeep.value.getHexString(), WATER_PALETTE.deep.slice(1));
@@ -73,4 +77,29 @@ test('water geometry helpers', () => {
   assert.equal(river.attributes.aRiver.count, 6);
   assert.equal(river.attributes.aRiver.getX(4), 4); // metres downstream
   assert.equal(river.attributes.aFlow.getX(0), 1.5);
+});
+
+test('the sky noise atlas is deterministic, tileable and follows the shared cloud field', () => {
+  const a = bakeSkyNoise(), N = SKY_NOISE_SIZE;
+  assert.deepEqual(a, bakeSkyNoise());
+  assert.equal(a.length, N * N * 4);
+  const at = (x, y, c) => a[(((y + N) % N) * N + ((x + N) % N)) * 4 + c];
+  // Steps across the wrap-around edges are no bigger than the steps inside.
+  for (const c of [0, 1, 2]) {
+    let seam = 0, inside = 0;
+    for (let i = 0; i < N; i++) {
+      seam = Math.max(seam, Math.abs(at(-1, i, c) - at(0, i, c)), Math.abs(at(i, -1, c) - at(i, 0, c)));
+      for (let x = 1; x < N; x++) inside = Math.max(inside, Math.abs(at(x, i, c) - at(x - 1, i, c)));
+    }
+    assert.ok(seam <= inside, `channel ${c}: seam ${seam} inside ${inside}`);
+  }
+  // The masses are the ground's cloud shadows, smoothed: strongly correlated with the full field.
+  const img = cloudFieldTexture().image, f = img.width / N;
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const p = at(x, y, 2), q = img.data[(y * f + f / 2) * img.width + x * f + f / 2];
+    sx += p; sy += q; sxx += p * p; syy += q * q; sxy += p * q;
+  }
+  const n = N * N, corr = (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy));
+  assert.ok(corr > 0.93, `correlation ${corr}`);
 });
