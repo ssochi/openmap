@@ -174,7 +174,7 @@ export class Scatter {
 
   /** Let a sun shadow (shadows.js) pull its casters from the batches. */
   attachShadow(shadow) {
-    shadow.casters.push((cascade, frustum, camera) => this.batches.cullCasters(cascade, frustum, camera));
+    shadow.casters.push((cascade, frustum, camera, texel) => this.batches.cullCasters(cascade, frustum, camera, texel));
   }
 
   updateVisibility(camera) {

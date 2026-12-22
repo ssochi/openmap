@@ -188,8 +188,8 @@ export function alphaTexture(kind) {
 // ------------------------------------------------------------ shader patches
 
 // uTime / uWindDir / uWindStrength come from SCENE_GLSL (lit materials) or WIND_UNIFORMS (depth).
-const WIND_UNIFORMS = 'uniform float uTime;\nuniform vec2 uWindDir;\nuniform float uWindStrength;\n';
-const WIND_PARS = /* glsl */ `
+export const WIND_UNIFORMS = 'uniform float uTime;\nuniform vec2 uWindDir;\nuniform float uWindStrength;\n';
+export const WIND_PARS = /* glsl */ `
 attribute float wind;
 uniform float uWindScale;
 vec3 omWindOffset(vec3 worldPos, float weight) {
@@ -336,6 +336,7 @@ export function makeMaterial(desc = {}, features = {}) {
     }
     mat.userData.depthMaterial = depth;
   }
+  mat.userData.windScale = windScale; // shadow casters (casters.js) bake it into their wind weights
   mat.userData.desc = desc;
   mat.userData.features = { vertexColors: !!features.vertexColors, wind: !!features.wind, category: features.category };
   _cache.set(key, mat);

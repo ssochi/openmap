@@ -134,6 +134,26 @@ export function moonAngles(hour, presets = PRESETS) {
 
 // ------------------------------------------------------------------------------ the full look
 
+/** Is the sun the key light at this hour (else the moon)? They change over while neither gives light. */
+export const sunIsKey = (hour, presets = PRESETS) => sunAngles(hour, presets).elevation > -4;
+
+/**
+ * How far a key-light direction authored for one hour holds at another, 0..1: fully within 1.5 h, not at all
+ * from 4 h on, and never when the other body (sun / moon) is the key light. null on either side = 1.
+ */
+export function authoredSunWeight(hour, authored, presets = PRESETS) {
+  if (hour === null || authored === null) return 1;
+  if (sunIsKey(hour, presets) !== sunIsKey(authored, presets)) return 0;
+  const d = Math.abs(wrap24(hour - authored));
+  return 1 - smooth(1.5, 4, Math.min(d, 24 - d));
+}
+
+/** Blend two { elevation, azimuth } (degrees); the azimuth takes the shortest way round. */
+export function lerpSun(a, b, t) {
+  const turn = ((((b.azimuth - a.azimuth) % 360) + 540) % 360) - 180;
+  return { elevation: a.elevation + (b.elevation - a.elevation) * t, azimuth: t >= 1 ? b.azimuth : wrapDeg(a.azimuth + turn * t) };
+}
+
 const NIGHT_BLEND = 2.5; // hours a dusk / dawn transition takes
 
 /**
@@ -171,7 +191,7 @@ export function lookAtTime(hour, presets = PRESETS) {
   const moon = moonAngles(h, presets);
   const sunUp = smooth(-4, 4, sun.elevation);
   const moonUp = smooth(-4, -10, sun.elevation);
-  const keyIsSun = sun.elevation > -4;
+  const keyIsSun = sunIsKey(h, presets);
   look.sun = {
     ...look.sun,
     elevation: keyIsSun ? Math.max(sun.elevation, 0.5) : moon.elevation,

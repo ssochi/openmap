@@ -13,7 +13,7 @@ import { PRESETS } from './presets.js';
 import { directionFromAngles, sceneUniforms, setSceneFromPreset } from './scene.js';
 import { Sky } from './sky.js';
 import { AmbientParticles } from './particles.js';
-import { applyWeather, clonePreset, fogDensityScale, lerpLook, lookAtTime } from './timeofday.js';
+import { applyWeather, authoredSunWeight, clonePreset, fogDensityScale, lerpLook, lerpSun, lookAtTime } from './timeofday.js';
 import { createSun, MOBILE_SHADOWS } from './shadows.js';
 import { adoptMaterials } from './materials.js';
 
@@ -33,13 +33,16 @@ export const HIGH_CAMERA = 40;
  * A camera high above the ground (top views, high flights) needs the cascades to reach the ground
  * (far) and wastes nothing on the air in front of it (depthStart); anything at walking or low flying
  * height starts them at the camera. depthStart never exceeds 2 x altitude or the nearest visible ground.
+ * `capped` (phones): far stays within MOBILE_SHADOWS.highFar x shadowFar, or 1.5 x the nearest visible ground
+ * when even that is farther (ground first seen beyond 4 x altitude, almost edge-on, does not count).
  */
-export function shadowSpan({ altitude, dirY, groundDepth = Infinity, shadowFar, cameraFar = Infinity }) {
+export function shadowSpan({ altitude, dirY, groundDepth = Infinity, shadowFar, cameraFar = Infinity, capped = false }) {
   const alt = Math.max(0, altitude);
   const groundDist = alt / Math.max(-dirY, 0.15);
   const high = alt > HIGH_CAMERA && groundDist > shadowFar * 0.6;
   if (!high) return { high, far: shadowFar, depthStart: 0 };
-  return { high, far: Math.min(groundDist * 1.3, cameraFar), depthStart: Math.min(groundDist * 0.8, groundDepth * 0.8, alt * 2) };
+  const cap = capped ? Math.max(shadowFar * MOBILE_SHADOWS.highFar, Math.min(groundDepth * 1.5, alt * 4)) : Infinity;
+  return { high, far: Math.min(groundDist * 1.3, cameraFar, cap), depthStart: Math.min(groundDist * 0.8, groundDepth * 0.8, alt * 2) };
 }
 
 /** Nearest view depth at which a perspective camera's frustum reaches the plane `altitude` below it. */
@@ -79,11 +82,13 @@ const DEFAULTS = {
   legacyFog: false, // also set scene.fog, for stock three materials that are not on omFog
   particles: null, // ambient particles: 'motes' | 'fireflies' | 'petals' | 'leaves', a list, or [{ kind, density, ... }]
   timeScale: 0, // in-game hours per real second
+  // sun: { elevation, azimuth }   key light direction at `time` (short for look: { sun }); the clock moves it on from there
+  // lookTime                      hour `look` and `sun` were made for, when it is not `time`
 };
 
 /**
  * Sets up the key light (sun / moon with cascaded shadows), sky and atmosphere on a scene.
- * Options: { preset, time, weather, elevation, azimuth, fogNear, fogFar, fogDensity, fogScale,
+ * Options: { preset, time, weather, sun: { elevation, azimuth }, lookTime, elevation, azimuth, fogNear, fogFar, fogDensity, fogScale,
  *            cloudCover, look: { fog: {...}, sky: {...}, ... }, shadowRange, shadowFar, shadowMapSize, shadows,
  *            lights: [...], particles, timeScale }
  */
@@ -102,8 +107,10 @@ export class Environment {
     this.fogScale = o.fogScale * (o.fogNear !== undefined || o.fogFar !== undefined ? fogDensityScale(o.fogNear, o.fogFar) : 1);
     this.fogDensity = o.fogDensity ?? null;
     this.cloudCover = o.cloudCover ?? null;
-    this.lookOverride = o.look ?? null; // partial preset laid over whatever the time of day gives
+    // Partial preset laid over whatever the time of day gives; `sun` is short for `look.sun`.
+    this.lookOverride = o.sun ? { ...o.look, sun: { ...o.sun, ...o.look?.sun } } : o.look ?? null;
     this.lookColorWeight = 1; // how strongly the override's colours apply (numbers always apply)
+    this.lookTime = o.lookTime ?? this._hour(); // the hour the override was made for: its sun direction fades out elsewhere
 
     this.sunDir = sceneUniforms.uSunDir.value; // live reference (water reads it)
     this.sun = createSun({ far: o.shadowFar ?? o.shadowRange * 4.3, mapSize: o.shadowMapSize, castShadow: o.shadows !== false });
@@ -150,6 +157,11 @@ export class Environment {
     return this.look?.grade;
   }
 
+  /** The hour on the clock: the time of day, else the preset's own (null for weather presets). */
+  _hour() {
+    return this.time ?? PRESETS[this.presetName]?.hour ?? null;
+  }
+
   /** The look the current settings ask for (before any transition). */
   targetLook() {
     let look;
@@ -165,7 +177,12 @@ export class Environment {
       if (this.sunOverride.azimuth !== undefined) look.sun.azimuth = this.sunOverride.azimuth;
     }
     if (this.cloudCover !== null) look.clouds.cover = this.cloudCover;
-    if (this.lookOverride) mergeLook(look, this.lookOverride, this.lookColorWeight);
+    if (this.lookOverride) {
+      const { elevation, azimuth } = look.sun;
+      mergeLook(look, this.lookOverride, this.lookColorWeight);
+      // The key light's direction belongs to one hour: elsewhere the clock moves it.
+      if (this.time !== null) Object.assign(look.sun, lerpSun({ elevation, azimuth }, look.sun, authoredSunWeight(this.time, this.lookTime)));
+    }
     look.fog.density = (this.fogDensity ?? look.fog.density) * this.fogScale;
     return look;
   }
@@ -250,9 +267,11 @@ export class Environment {
   /**
    * Art-direct the look: a partial preset laid over the time of day / preset / weather, e.g.
    * setLook({ fog: { color: '#cfe8f2', density: 0.004 }, clouds: { cover: 0.3 } }). null clears it.
+   * A sun direction in it is meant for the current hour and fades out when the clock moves on.
    */
   setLook(patch) {
     this.lookOverride = patch;
+    this.lookTime = this._hour();
     this._apply();
     return this;
   }
@@ -281,7 +300,7 @@ export class Environment {
     this.shadowRange = range;
     this.shadowFar = far ?? range * 4.3;
     if (this.sun.shadow.mobile) this.shadowFar = Math.min(this.shadowFar, MOBILE_SHADOWS.far);
-    this.sun.shadow.camera.far = this.shadowFar;
+    this.sun.shadow.camera.far = this.sun.shadow.range = this.shadowFar;
     return this;
   }
 
@@ -370,10 +389,13 @@ export class Environment {
     let dir = view?.dir;
     if (dir) camera.updateMatrixWorld();
     else dir = camera.getWorldDirection(_dir); // also brings camera.matrixWorld up to date
+    const sh = this.sun.shadow;
     const altitude = view?.altitude ?? camera.position.y - (focus ? focus.y : 0);
-    const span = shadowSpan({ altitude, dirY: dir.y, groundDepth: groundDepth(camera, altitude), shadowFar: this.shadowFar, cameraFar: camera.far });
-    this.sun.shadow.depthStart = span.depthStart;
-    if (this.sun.shadow.camera.far !== span.far) this.sun.shadow.camera.far = span.far;
+    const span = shadowSpan({ altitude, dirY: dir.y, groundDepth: groundDepth(camera, altitude), shadowFar: this.shadowFar, cameraFar: camera.far, capped: sh.mobile });
+    sh.depthStart = span.depthStart;
+    sh.camera.far = span.far;
+    sh.altitude = Math.max(0, altitude);
+    sh.high = span.high;
     const now = u.uTime.value;
     const dt = this._lastTime === null ? 0 : now - this._lastTime;
     if (this._lastTime === null) u.uCloudOffset.value.copy(this._cloudSpeed).multiplyScalar(now);

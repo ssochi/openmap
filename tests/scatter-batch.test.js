@@ -1,14 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Frustum, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { BackSide, DoubleSide, Frustum, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { assetParts } from '../src/assets/index.js';
 import { ScatterBatches, detailRules } from '../src/world/scatterBatches.js';
 import { SHADOW_LAYERS } from '../src/render/order.js';
+import { casterMaterial, casterParts } from '../src/render/casters.js';
 import { CascadedSunShadow, createSun, MOBILE_SHADOWS } from '../src/render/shadows.js';
 import { rng } from '../src/modeler/math.js';
 
 const UP = new Vector3(0, 1, 0);
-function field(n = 900, size = 900) {
-  const r = rng('batch-test'), names = ['tree.oak', 'tree.pine', 'bush.round', 'flower.poppy', 'rock.small', 'rock.boulder'];
+function field(n = 900, size = 900, names = ['tree.oak', 'tree.pine', 'bush.round', 'flower.poppy', 'rock.small', 'rock.boulder']) {
+  const r = rng('batch-test');
   return Array.from({ length: n }, () => {
     const rotation = r() * 6;
     return {
@@ -39,7 +41,7 @@ for (const mobile of [false, true]) {
       s.cull(cam);
       const seen = drawn(s.batches);
       const fr = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
-      const farOf = new Map(s.groups.map((g) => [`${g.name}|${g.variant}`, g.far])); // sized by variant
+      const farOf = new Map(s.groups.map((g) => [`${g.name}|${g.variant}`, g.far]));
       let must = 0;
       for (const i of list) {
         const p = new Vector3(i.x, i.y, i.z), k = [i.x, i.y, i.z].map((v) => Math.fround(v).toFixed(3)).join();
@@ -97,6 +99,97 @@ test('shadow casters: own layers per cascade, never on the camera layer, filled 
   assert.ok(drawn(s.casters[2]).size > 0);
 });
 
+/** A light frustum (straight down) around everything within `half` metres of the origin. */
+function overhead(half = 700) {
+  const light = new OrthographicCamera(-half, half, half, -half, 1, 2000);
+  light.position.set(0, 1000, 0);
+  light.lookAt(0, 0, 0);
+  light.updateMatrixWorld();
+  return new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse));
+}
+
+test('phones: the seeds of a kind share draw distance, fade and levels, so nothing pops while opaque', () => {
+  const s = new ScatterBatches(field(600, 500, ['grass.tuft', 'fern', 'bush.round', 'flower.foxglove', 'flower.wild']), { mobile: true });
+  for (const g of s.groups) {
+    for (const b of g.batches) assert.equal(b.fadeFar, g.far, `${g.name} seed ${g.variant}`);
+    for (const o of s.groups) if (o.kind === g.kind) assert.deepEqual([o.far, o.levels, o.size], [g.far, g.levels, g.size]);
+  }
+});
+
+for (const mobile of [false, true]) {
+  test(`casters are depth-only: no colour material, no more triangles or draws than the model (${mobile ? 'mobile' : 'full'})`, () => {
+    const s = new ScatterBatches(field(300), { mobile }), materials = new Set();
+    for (const list of s.casters) for (const b of list) {
+      assert.ok(b.meshes.length <= 2, `${b.meshes[0].name}: ${b.meshes.length} draws`); // solid, cut-out
+      for (const m of b.meshes) {
+        materials.add(m.material);
+        assert.ok(m.material.isRawShaderMaterial && m.material.name === 'om-caster');
+        assert.equal(m.customDepthMaterial, m.material, 'compile() and the shadow pass use the same program');
+        assert.ok(m.material.shadowSide === m.material.side && [BackSide, DoubleSide].includes(m.material.side));
+        assert.equal(m.instanceColor, null);
+        assert.ok(!m.geometry.attributes.normal && !m.geometry.attributes.color);
+        assert.equal(!!m.geometry.attributes.wind, 'OM_CASTER_WIND' in m.material.defines);
+        assert.equal(!!m.geometry.attributes.uv, 'OM_CASTER_CUTOUT' in m.material.defines);
+      }
+    }
+    assert.ok(materials.size <= 6, `${materials.size} materials`);
+  });
+}
+
+test('merged casters keep every triangle, the wind sway and the cut-out of the parts', () => {
+  const verts = (list) => list.reduce((n, p) => n + p.geometry.attributes.position.count, 0);
+  const log = assetParts('log.fallen', { seed: 1 }, 1);
+  assert.ok(verts(casterParts(log)) < verts(log) * 0.7, `hard edges share vertices: ${verts(log)} -> ${verts(casterParts(log))}`);
+  const parts = assetParts('tree.oak', { seed: 1 }, 1).filter((p) => p.desc.casts ?? p.desc.castShadow !== false);
+  assert.ok(parts.length > 1);
+  const merged = casterParts(parts);
+  assert.equal(merged, casterParts(parts), 'cached');
+  const corners = (list) => list.reduce((n, p) => n + p.geometry.index.count, 0);
+  assert.equal(corners(merged), corners(parts));
+  // Corner by corner: position and wind x multiplier of the part it came from.
+  for (const cut of [false, true]) {
+    const from = parts.filter((p) => !!p.desc.alpha === cut), to = merged.filter((p) => ('OM_CASTER_CUTOUT' in p.material.defines) === cut);
+    if (!from.length) continue;
+    assert.equal(to.length, new Set(from.map((p) => `${p.desc.side}`)).size);
+    if (to.length > 1) continue;
+    const g = to[0].geometry;
+    let k = 0;
+    for (const p of from) for (let i = 0; i < p.geometry.index.count; i++, k++) {
+      const a = p.geometry.index.getX(i), b = g.index.getX(k), A = p.geometry.attributes, B = g.attributes;
+      assert.deepEqual([B.position.getX(b), B.position.getY(b), B.position.getZ(b)], [A.position.getX(a) + 0, A.position.getY(a) + 0, A.position.getZ(a) + 0]);
+      if (B.wind) assert.ok(Math.abs(B.wind.getX(b) - (A.wind ? A.wind.getX(a) * p.material.userData.windScale : 0)) < 1e-6);
+      if (cut) assert.equal(B.uv.getX(b), A.uv.getX(a));
+    }
+  }
+  assert.equal(casterMaterial({ alpha: 'leaf', wind: true }), casterMaterial({ alpha: 'leaf', wind: true }));
+});
+
+test('phones: near casters of trees and rocks are the models the eye sees; far ones are light', () => {
+  const s = new ScatterBatches(field(), { mobile: true }), cam = camera(0, 12, 0), fr = overhead();
+  s.cullCasters(0, fr, cam, 0.06);
+  s.cullCasters(1, fr, cam, 0.47);
+  for (const list of s.casters.slice(0, 2)) for (const b of list) assert.ok(b.n <= b.total && b.n * 16 <= b.matrix.array.length, 'fits its buffer');
+  const big = /^(tree|rock.boulder)/;
+  const cast = s.casters[0].filter((b) => big.test(b.meshes[0].name)).reduce((n, b) => n + b.n, 0);
+  assert.equal(cast, s.cells.reduce((n, c) => n + c.entries.reduce((k, e) => k + (big.test(e.g.name) ? e.end - e.start : 0), 0), 0), 'each casts once');
+  for (const g of s.groups) {
+    if (!big.test(g.name)) continue;
+    for (const o of s.groups) if (o.kind === g.kind) assert.equal(o.casters[0][0].batch === g.casters[0][0].batch, o.seed(0) === g.seed(0), `${g.name} ${g.variant} / ${o.variant}`);
+  }
+  // Trees far from the eye: a few dozen triangles each.
+  const tris = (b) => b.meshes.reduce((n, m) => n + m.geometry.index.count / 3, 0);
+  const oaks = s.casters[1].filter((b) => b.meshes[0].name.startsWith('tree.oak'));
+  const n = oaks.reduce((k, b) => k + b.n, 0), total = oaks.reduce((k, b) => k + b.n * tris(b), 0);
+  assert.ok(n > 100 && total / n < 60, `${(total / n).toFixed(0)} triangles per oak`);
+  // A coarse box (high camera) takes light trees everywhere and drops what is smaller than three texels.
+  s.cullCasters(0, fr, cam, 0.4);
+  assert.ok(s.casters[0].filter((b) => b.n && b.meshes[0].name.startsWith('tree')).every((b) => tris(b) < 60));
+  const rocks = () => s.casters[1].filter((b) => b.meshes[0].name.startsWith('rock')).reduce((k, b) => k + b.n, 0);
+  assert.ok(rocks() > 0);
+  s.cullCasters(1, fr, cam, 1.2);
+  assert.equal(rocks(), 0);
+});
+
 function sunAt(mobile) {
   const sun = createSun({ far: 600 });
   const shadow = new CascadedSunShadow({ mobile });
@@ -124,9 +217,9 @@ test('phone shadows: the far cascade is only redrawn after a real move, and cove
   assert.equal(pass(cam), 2);
   assert.equal(pass(cam), 2, 'the atlas was created after the first fit');
   assert.equal(pass(cam), 1);
-  cam.position.x += 2; cam.updateMatrixWorld();
+  cam.position.x += 5; cam.updateMatrixWorld();
   assert.equal(pass(cam), 1);
-  // Points 60..180 m ahead stay inside the far box although it was fitted 2 m away.
+  // Points 60..180 m ahead stay inside the far box although it was fitted 5 m away.
   for (const d of [60, 120, 180]) {
     const p = new Vector3(0, 0, -d).applyMatrix4(cam.matrixWorld).applyMatrix4(shadow.getMatrix(1));
     assert.ok(p.x > 0.5 && p.x < 1 && p.y > 0 && p.y < 1 && p.z > 0 && p.z < 1, `${d} m: ${p.toArray()}`);

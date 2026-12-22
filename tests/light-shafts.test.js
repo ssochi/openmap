@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorldMap } from '../src/world/WorldMap.js';
-import { createLightShafts, shaftFeet } from '../src/world/LightShafts.js';
+import { createLightShafts, shaftDisplayLift, shaftFeet } from '../src/world/LightShafts.js';
+import { resetShaderTier, setShaderFlag, setShaderTier } from '../src/render/tier.js';
 
 const flat = () => { const m = new WorldMap({ size: 64, seed: 1 }); m.terrain.fill(3); return m; };
 
@@ -33,4 +34,28 @@ test('map.lightShafts can be called several times and gives each group its own s
   const m = flat();
   m.lightShafts({ count: 3 }).lightShafts({ count: 4 }).lightShafts({ seed: 9 });
   assert.deepEqual(m.shaftOptions.map((o) => o.seed), [1, 2, 9]);
+});
+
+test('beams are as strong on a phone canvas as after the desktop post pass', () => {
+  const enc = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+  const dec = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  const screen = (s, d) => s + d * (1 - s);
+  for (const bg of [48, 89, 137, 180]) for (const s of [0.01, 0.03, 0.07, 0.14, 0.3]) {
+    const desktop = enc(screen(s, dec(bg / 255))) * 255, phone = screen(shaftDisplayLift(s), bg / 255) * 255;
+    assert.ok(Math.abs(phone - desktop) < 12, `background ${bg}, beam ${s}: ${phone.toFixed(0)} vs ${desktop.toFixed(0)}`);
+  }
+  assert.ok(shaftDisplayLift(1) <= 1);
+});
+
+test('the beam shader follows the grade fold and fades near the camera per fragment', () => {
+  const { terrain } = flat();
+  const full = createLightShafts(terrain).material;
+  setShaderTier('mobile');
+  setShaderFlag('GRADE_FOLD', true);
+  const phone = createLightShafts(terrain).material;
+  resetShaderTier();
+  assert.ok(phone.fragmentShader.includes('#define OM_GRADE_FOLD') && !full.fragmentShader.includes('#define OM_GRADE_FOLD'));
+  assert.ok(!/colorspace_fragment/.test(phone.fragmentShader), 'the beam colour itself is never encoded');
+  assert.match(full.fragmentShader, /length\(vToCam\)/);
+  assert.ok(!/smoothstep\(2\.5/.test(full.vertexShader));
 });
