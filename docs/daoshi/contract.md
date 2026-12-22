@@ -7,9 +7,10 @@
 
 ## game 对象（main.js）
 
-`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, rig, companion, wild, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
+`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, figure, audio, input, player, rig, companion, wild, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
 每帧顺序：input → player → wild → companion → stage → story → rig（写相机）→ ui → audio。
 mode：`field` 时玩家能走、野怪会来；`talk | battle | menu | cut` 时玩家停住、野怪不接触。谁改了 mode 谁负责改回。
+`menu` 时世界完全停住：不推进也不画，`game.time`、`game.wait()` 都不走，只更新 input、ui、audio（`engine.onStill`）；菜单里要等一会儿，用界面自己的 `update(dt)`。
 
 ## 角色 Actors（actors.js，已完成，只有整合者能改）
 
@@ -72,6 +73,15 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 `createUI({ root, isTouch, game })`：
 `loading(文字, 0..1) hideLoading() fatal(e)`；`title({ hasSave }) -> { hero, fresh }`；`fade(0..1, 秒) -> Promise`；`toast(文字, { kind, seconds })`；`banner(标题, 副题)`；`hud({ visible, objective, paper, party })`；`say({ name, text, side }) -> Promise`（点一下继续）；`choose({ prompt, options: [{ label, note, disabled }] }) -> Promise<序号>`；`phone({ from, text }) -> Promise`（来电或消息）；`anchor(key, { x, y, z }, { icon: '!'|'?'|'…'|'zzz'|'♪', text, tone })` / `unanchor(key)`（世界里的头顶标记，每帧可更新；`tone: 'quest'` 的目标在画面外时贴着边，带箭头和距离）；`pick({ party, count, foe, title }) -> Promise<序号[]>`；`menu.open(tab)`（`party|book|talismans|settings`，图鉴叫“照一照”）；`update(dt, camera)`。
 `battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，结算可带 `tip`（输了以后的一句建议），`reset()`（回标题时收掉所有层），`battle.speed`（1 或 2）。
+
+菜单后面的活画面 `game.figure`（`ui/figure.js`，和游戏共用一个渲染器，没有渲染器时什么也不做）：
+- `open({ backdrop: true })`：把当前画面拍一张，模糊、压暗，世界停住；mode 变成 `menu` 时自动打开，离开时自动关上。`open({ backdrop: false })`：叠在活的世界上（结契、盖印这类大场面），完了要自己 `close()`。
+- `show({ species | hero, level, mood, unseen, from, floor }, { x, y, w, h })`：在这个矩形里（CSS 像素，相对游戏元素）站一个真的模型。mood：`calm happy angry hurt sleepy out`（`out` 是没气血了）；`unseen` 是剪影；`from: -1|1` 从哪边进来；`floor: false` 不要圆台和光晕。同一个再 `show` 一次只换心情、位置和剪影。不给矩形就自己找地方：竖屏在上半部，横屏和电脑在右边。换尺寸后给过矩形的要重新 `place(rect)`。
+- `place(rect)` 滑过去，`hop()` 蹦一下，`turn(弧度)`，`hide()`，`close()`，`active`，`shown`。
+- 手指在矩形里拖是转身，点一下是蹦；盖在上面的按钮、`[data-solid]`、`.scroll` 不让手指穿过去。
+- 背景压到最亮处的天空也够米白字 4.5:1（`#fbf4e2`），菜单不必再铺整屏的暗色；要让它露出来，菜单底色必须是透明的。菜单里 7 次绘制。
+- 引擎那头叫 `engine.guest`：`still`（世界停住）`stale`（要重拍）`lively update needs draw restored`。
+
 手机竖屏优先，按钮 ≥ 44 px，单手可打完一场；电脑可全键盘。
 
 ### 画出来的东西 `ui/art.js` 与 `ui/art/`

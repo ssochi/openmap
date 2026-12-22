@@ -85,6 +85,13 @@ function frame(dt) {
   guard(() => game.audio.update(dt, game.camera));
 }
 
+/** What lives on while a menu lies over the frozen world. */
+function still(dt) {
+  guard(() => game.input.update(dt));
+  guard(() => game.ui.update(dt, game.camera));
+  guard(() => game.audio.update(dt, game.camera));
+}
+
 async function boot() {
   game.store = createStore();
   game.audio = createAudio();
@@ -124,11 +131,16 @@ async function boot() {
   game.stage = new BattleStage(game);
   game.story = new Story(game);
   engine.onFrame = frame;
+  engine.onStill = still;
+  // Every full-screen menu lies over the last picture of the world; who stands in front of it is up to the menu.
+  game.on('mode', ({ mode }) => { if (mode === 'menu') game.figure.open(); else if (game.figure.still) game.figure.close(); });
   await step('磨墨…', 0.65);
   game.story.prepare?.(); // models and places that must be there on the first picture
   frame(0);
   game.world.settle(engine.camera);
+  game.figure.prepare();
   await engine.compile();
+  game.figure.warm();
   await nextPaint();
   engine.frame(0);
   game.ready = true;
