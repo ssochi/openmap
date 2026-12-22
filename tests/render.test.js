@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PRESETS } from '../src/render/presets.js';
 import {
-  applyWeather, fogDensityScale, hexToLinear, keyframes, lerpHex, lerpLook, linearToHex, lookAtTime, moonAngles, sunAngles,
+  applyWeather, fogDensityScale, hexToLinear, keyframes, lerpHex, lerpLook, lerpSun, linearToHex, lookAtTime, moonAngles, sunAngles,
 } from '../src/render/timeofday.js';
 import { litSettings } from '../src/render/materials.js';
 import { cascadeSplits } from '../src/render/shadows.js';
+import { directionFromAngles, sceneUniforms } from '../src/render/scene.js';
 
 const close = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
 
@@ -182,4 +183,49 @@ test('look override colours fade with setLookColorWeight, numbers keep applying'
   assert.equal(env.look.fog.density, 0.0042 * env.fogScale);
   env.setLookColorWeight(1);
   assert.equal(env.look.fog.color.toLowerCase(), '#ff0000');
+});
+
+const angleTo = (u, elevation, azimuth) => Math.acos(Math.min(1, u.uSunDir.value.dot(directionFromAngles(elevation, azimuth)))) * (180 / Math.PI);
+
+test('an authored key-light direction holds around its hour and gives way to the clock', async () => {
+  const { Scene } = await import('three');
+  const { Environment } = await import('../src/render/environment.js');
+  // As maps/bench-night.js: a low moon in front of the camera at 22:30.
+  const env = new Environment(new Scene(), { time: 22.5, look: { sun: { elevation: 9, azimuth: 318 } } });
+  assert.ok(angleTo(sceneUniforms, 9, 318) < 0.01);
+  env.setLookColorWeight(0); // weather switched on at the authored hour: the moon stays
+  assert.ok(angleTo(sceneUniforms, 9, 318) < 0.01);
+  for (const h of [8, 12, 15]) {
+    env.setTime(h);
+    const { elevation, azimuth } = sunAngles(h);
+    assert.ok(angleTo(sceneUniforms, elevation, azimuth) < 0.01, `${h} h follows the sun`);
+  }
+  // The light never jumps while it shines: small steps on the clock turn it by small angles.
+  let last = null;
+  for (let h = 0; h < 24; h += 0.05) {
+    env.setTime(h);
+    const now = { dir: sceneUniforms.uSunDir.value.clone(), lit: env.look.sun.intensity };
+    if (last && Math.min(last.lit, now.lit) > 0.02) assert.ok(now.dir.angleTo(last.dir) * (180 / Math.PI) < 8, `${h.toFixed(2)} h`);
+    last = now;
+  }
+});
+
+test('environment({ sun }) sets the key light at the authored hour; look.sun wins', async () => {
+  const { Scene } = await import('three');
+  const { Environment } = await import('../src/render/environment.js');
+  const sun = { elevation: 36, azimuth: 82 };
+  const env = new Environment(new Scene(), { time: 9.2, sun, look: { fog: { density: 0.001 } } });
+  assert.ok(angleTo(sceneUniforms, 36, 82) < 0.01);
+  assert.equal(env.look.fog.density, 0.001 * env.fogScale);
+  env.setTime(16);
+  assert.ok(angleTo(sceneUniforms, sunAngles(16).elevation, sunAngles(16).azimuth) < 0.01);
+  new Environment(new Scene(), { time: 9.2, sun, look: { sun: { azimuth: 200 } } });
+  assert.ok(angleTo(sceneUniforms, 36, 200) < 0.01);
+  // Opened at another hour than the one it was made for (?tod= over a map script).
+  new Environment(new Scene(), { time: 17, lookTime: 9.2, sun });
+  assert.ok(angleTo(sceneUniforms, sunAngles(17).elevation, sunAngles(17).azimuth) < 0.01);
+  // Without a clock the direction is fixed.
+  new Environment(new Scene(), { preset: 'day', sun });
+  assert.ok(angleTo(sceneUniforms, 36, 82) < 0.01);
+  assert.deepEqual(lerpSun({ elevation: 0, azimuth: 350 }, { elevation: 10, azimuth: 10 }, 0.5), { elevation: 5, azimuth: 0 });
 });
