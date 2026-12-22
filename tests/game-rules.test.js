@@ -46,10 +46,10 @@ test('texts: short, simplified, none of the forbidden words; quotations are word
   }
   for (const m of Object.values(MOVES)) assert.ok(m.name.length <= 5 && m.text.length <= 30, m.name);
   // The old texts in classics.md are in traditional characters.
-  const pairs = '竈灶馬马狀状長长腳脚於于側侧兩两鼠鼠飛飞獆獆無无殼壳螺螺載载觸触縮缩閉闭戶户類类蝦虾圓圆見见覆覆雞鸡潤润愛爱鳥鸟婦妇頭头則则豚豚當当鳴鸣穰穰視视獺獺衣衣傘伞葉叶猶犹軀躯髙高頓顿劃划説说';
+  const pairs = '竈灶馬马狀状織织長长腳脚於于側侧兩两飛飞無无殼壳載载觸触縮缩閉闭戶户類类蝦虾圓圆見见雞鸡潤润愛爱鳥鸟婦妇頭头則则當当鳴鸣視视獺獭傘伞葉叶髙高劃划蒼苍';
   const map = new Map(Array.from({ length: pairs.length / 2 }, (_, i) => [pairs[2 * i], pairs[2 * i + 1]]));
   const plain = (s) => [...s].map((c) => map.get(c) ?? c).join('').replace(/[^\p{Script=Han}]/gu, '');
-  const classics = plain(readFileSync(new URL('../docs/daoshi/research/classics.md', import.meta.url), 'utf8').replaceAll('大蒼獺', '大苍獭').replaceAll('獺', '獭'));
+  const classics = plain(readFileSync(new URL('../docs/daoshi/research/classics.md', import.meta.url), 'utf8'));
   for (const y of Object.values(YAO)) { const quote = plain(y.source.match(/“(.*)”$/)[1]); assert.ok(classics.includes(quote), `${y.id}: ${quote}`); }
 });
 
