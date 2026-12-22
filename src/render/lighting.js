@@ -190,11 +190,11 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
     // Cracks: jagged contour lines, only here and there and fading out along their run.
     float line = abs(olNoise3(p * vec3(0.8, 1.5, 0.8) + 31.0) + (chip - 0.5) * 0.22 + (grain - 0.5) * 0.05 - 0.5);
     float crack = (1.0 - smoothstep(0.0, 0.016, line)) * smoothstep(0.55, 0.72, olNoise3(p * 0.7 + 3.0));
-    float worn = smoothstep(0.48, 0.62, chip);
+    float worn = smoothstep(0.3, 0.75, chip);
     float lichen = smoothstep(0.66, 0.74, olNoise3(p * 2.1 + 17.0)) * smoothstep(0.35, 0.6, grain);
     v = (b - 0.5) * 0.22 + (worn - 0.5) * 0.07 + (grain - 0.5) * 0.07 - crack * 0.14;
     hue = mix(vec3(1.03, 1.0, 0.96), vec3(0.96, 1.0, 1.04), b) * mix(vec3(1.0), vec3(1.06, 1.08, 0.92), lichen);
-    olRelief = worn * 0.02 + grain * 0.008 - crack * 0.015;
+    olRelief = chip * 0.02 + grain * 0.006 - crack * 0.015;
   } else if (mode < 3.5) {
     // bark: long plates between deep, broken furrows
     float warp = olNoise3(p * vec3(2.2, 0.9, 2.2)) * 1.5;
