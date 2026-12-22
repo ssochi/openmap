@@ -209,3 +209,26 @@ test('the names of the shops can be read from the street: nothing of the house s
     assert.ok(hidden / all < 0.06, `${h.shop}: ${hidden} of ${all} hidden`);
   }
 });
+
+test('houses keep their budget whatever the seed', () => {
+  for (const { id } of BUILDINGS) {
+    const h = HOUSES[id]; if (id === 'temple') continue;
+    const most = h.shop === 'inn' || h.shop === 'tea' ? 12000 : 8000;
+    for (const seed of [1, 3, 5, 9]) { const n = level('town.house', { ...h, seed }, 0).reduce((q, { geometry: g }) => q + (g.index ? g.index.count : g.attributes.position.count) / 3, 0); assert.ok(n <= most * 1.01, `${id} ${seed}: ${n}`); }
+  }
+});
+
+test('no side of a house is a bare field: no empty square of three metres on any wall', () => {
+  for (const { id } of BUILDINGS) {
+    const h = { ...assetInfo('town.house').params, ...HOUSES[id] }, spots = []; if (id === 'temple') continue;
+    for (const { geometry: { index, attributes: { position: p } } } of level('town.house', HOUSES[id], 0)) for (let k = 0; k < index.count; k++) { // along the edges of all triangles
+      const [A, B] = [index.getX(k), index.getX(k % 3 === 2 ? k - 2 : k + 1)].map((i) => [p.getX(i), p.getY(i), p.getZ(i)]), n = Math.ceil(Math.hypot(...A.map((q, i) => q - B[i])) / 0.5);
+      for (let i = 0; i < n; i++) spots.push(A.map((q, j) => q + ((B[j] - q) * i) / n));
+    }
+    for (const [side, half, off] of [['left', h.d / 2, (q) => [q[2], -q[0] - h.w / 2]], ['right', h.d / 2, (q) => [q[2], q[0] - h.w / 2]], ['back', h.w / 2, (q) => [q[0], -q[2] - h.d / 2]]]) {
+      if (side !== 'back' && h.mural) continue; // painted from edge to edge
+      const near = spots.map((q) => [...off(q), q[1]]).filter(([, o]) => (o > 0.035 && o < 1.2) || (o < -0.05 && o > -0.3)); // stands out of the wall or is let into it
+      for (let u = -half + 1.5; u <= half - 1.5; u += 0.5) for (let v = 1.5; v < (h.floors === 1 ? 2.5 : 5.5); v += 0.5) assert.ok(near.some(([a, , b]) => Math.abs(a - u) < 1.5 && Math.abs(b - v) < 1.5), `${id} ${side} at ${u}, ${v}`);
+    }
+  }
+});

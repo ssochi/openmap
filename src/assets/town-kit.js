@@ -14,7 +14,7 @@
 //   signs(p)  -> [{ id, at: [x, y, z], ry, w, h, glow, bend }]   painted panels of the sign layer, in the model's frame
 //   steam(p)  -> [{ at: [x, y, z], height, width, strength }]    small plumes of steam
 //   anchors(p).glow -> [[x, y, z, radius, strength]]             lamps: halos, and pools of light on the roads
-import { Vector3 } from 'three';
+import { SRGBColorSpace, Vector3 } from 'three';
 import { TAU, clamp, lerp, rng as makeRng, smoothstep } from '../modeler/math.js';
 import { occlusion } from '../render/surfaces.js';
 import { defineAsset } from './registry.js';
@@ -286,12 +286,23 @@ export function panel(k, desc, at, u0, u1, v0, v1, o0, o1, color, faces = 'fudlr
 const wave = (x, y, s) => Math.sin(x * 0.71 + s) * Math.sin(y * 0.53 + s * 1.7 + 0.4 * Math.sin(x * 0.31)) * 0.6 + Math.sin(x * 0.27 - y * 0.41 + s * 2.3) * 0.4;
 
 /**
+ * The same colour with more life in it: `k` times as far from grey, yellows a little towards apricot. The light of the blue
+ * sky takes the warmth out of everything in the shade: pale walls turn grey there and yellow ones olive.
+ */
+export function rich(color, k = 1.15) {
+  const c = col(color), { h, s, l } = c.getHSL({}, SRGBColorSpace), chroma = s * (1 - Math.abs(2 * l - 1)); // chroma: 0 grey .. 1 pure
+  const sand = h > 0.03 && h < 0.19; // the blue light of the shade eats warm paints, not green and blue ones
+  const want = clamp(chroma + (k - 1) * (sand ? 0.86 : 0.4) * Math.max(0, 0.44 - chroma) * Math.min(1, chroma / 0.05)), low = Math.min(l, 1 - want / 2 - 0.005), sat = want / Math.max(0.02, 1 - Math.abs(2 * low - 1));
+  return c.setHSL(sand ? lerp(h, k > 1.75 ? 0.075 : 0.09, 0.75 * clamp((k - 0.95) / 0.35)) : h, clamp(sat), low, SRGBColorSpace);
+}
+
+/**
  * Paint of a wall that has stood for a while: bleached and warm above, cooler and deeper below, broad changes of hue.
  * top: height where it is bleached most; stains: [{ u, w, v }] sills above it; hang: [{ u0, u1, v, reach, dark }] things
  * that stick out at height v and keep the light off the wall below them (skin() cuts the wall there: see shadeRows).
  */
-export function weathered(color, { top = 6, seed = 0, stains = [], hang = [], moss = '#8d9468', foot = 0.9 } = {}) {
-  const base = col(color), cool = mix(mul(base, 0.8), '#877f9c', 0.12), warm = mul(mix(base, '#fff1cf', 0.25), 1.05), rosy = mix(base, '#f2ae84', 0.2), blue = mix(mul(base, 0.93), '#8fb3b4', 0.18);
+export function weathered(color, { top = 6, seed = 0, stains = [], hang = [], moss = '#8d9468', foot = 0.9, life = 1.35 } = {}) {
+  const base = rich(color, life), cool = mul(rich(color, life * 1.15), 0.86), warm = mul(mix(base, '#fff1cf', 0.22), 1.06), rosy = mix(base, '#f5a878', 0.2), blue = mix(mul(base, 0.95), '#9cc0b4', 0.16);
   return (u, v) => {
     const c = mix(cool, warm, smoothstep(-0.1, 1.05, v / top)), q = wave(u * 1.7 + 3, v * 1.9 + 1, seed + 3);
     c.lerp(q > 0 ? rosy : blue, Math.min(1, Math.abs(q) * 0.95)).multiplyScalar(1 + wave(u * 1.5, v * 1.6, seed) * 0.085);
@@ -406,8 +417,6 @@ export function belt(k, desc, path, v, profile, color, { closed = false, caps = 
   }
 }
 
-/** Ragged round outline of size w x h about (u, v): n points, the same for the same seed. */
-const blot = (u, v, w, h, n, seed) => Array.from({ length: n }, (_, i) => { const a = (i / n) * TAU, q = 0.9 + 0.07 * Math.sin(a * 2 + seed * 1.3) + 0.06 * Math.sin(a * 3 + seed * 2.7) + 0.035 * Math.sin(a * 5 + seed), e = 0.72; return [u + Math.sign(Math.cos(a)) * Math.abs(Math.cos(a)) ** e * w * 0.5 * q, v + Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** e * h * 0.5 * q]; });
 /** Quad on a wall whose corners lean outwards like a cushion: glazed tile, brick. */
 export function cushion(k, desc, at, u0, u1, v0, v1, o, color, { lean = 0.28, cut = 0 } = {}) {
   const O = at(0, 0, 0), dir = (a, b) => { const q = at(a, b, 1); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; }, m = [(u0 + u1) / 2, (v0 + v1) / 2];
@@ -415,30 +424,26 @@ export function cushion(k, desc, at, u0, u1, v0, v1, o, color, { lean = 0.28, cu
   k.out(desc, pts.map(([a, b]) => k.vn(at(a, b, o), mul(color, b > m[1] ? 1.06 : 0.93), dir(Math.sign(a - m[0]) * lean, Math.sign(b - m[1]) * lean))));
 }
 
-/** A patch where the plaster has come off: a thick broken edge, a few real bricks behind it. */
+const RAGGED = [[-1, 0], [-0.96, 0.2], [-0.78, 0.24], [-0.7, 0.42], [-0.44, 0.4], [-0.3, 0.52], [-0.02, 0.5], [0.12, 0.74], [0.36, 0.78], [0.46, 1], [0.78, 0.96], [0.9, 0.72], [0.86, 0.4], [1, 0.26], [1.02, 0]]; // low and long, climbing towards one end
+/**
+ * A place where the plaster has come off, from a moulding or plinth at height v upwards: w wide, h high in the middle, a
+ * broken edge as thick as the plaster, real bricks behind it. seed: which way it leans.
+ */
 export function bricks(k, at, u, v, w, h, wallColor, seed = 1) {
-  if (k.level) { if (k.level < 2) k.face(WALL, blot(u, v, w * 0.96, h * 0.96, 8, seed).map(([a, b]) => at(a, b, 0.012)), mix('#b77a5e', wallColor, 0.16)); return; }
-  const { rng } = k, n = 12, P = blot(u, v, w, h, n, seed), O = at(0, 0, 0), dir = (a, b, c) => { const q = at(a, b, c); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; }, c = col(wallColor);
-  const ring = (s, o, tone, slope) => P.map(([a, b]) => { const x = a - u, y = b - v, l = Math.hypot(x, y); return k.vn(at(u + x * s, v + y * s, o), mul(c, tone), dir((x / l) * slope, (y / l) * slope, 1)); });
-  const R = [ring(1.12, 0.001, 0.98, 0.25), ring(1.02, 0.034, 1.05, 0.05), ring(0.96, 0.03, 0.94, -0.8), ring(0.94, 0.004, 0.55, -2)];
-  for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) k.out(WALL, [R[j][i], R[j][(i + 1) % n], R[j + 1][(i + 1) % n], R[j + 1][i]]);
-  k.face(WALL, P.map(([a, b]) => at(u + (a - u) * 0.95, v + (b - v) * 0.95, 0.004)), '#a08d7a');
-  const chord = (y) => { let a = 1e9, b = -1e9; for (let i = 0; i < n; i++) { const p = P[i], q = P[(i + 1) % n]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = lerp(p[0], q[0], (y - p[1]) / (q[1] - p[1])); a = Math.min(a, x); b = Math.max(b, x); } return [a, b]; };
-  const bh = 0.12, bw = 0.27;
-  for (let j = 0, y = v - h / 2 + 0.05; y + bh < v + h / 2; j++, y += bh + 0.018) {
-    const [a, b] = chord(y + 0.01), [e, f] = chord(y + bh - 0.01), lo = Math.max(a, e) + 0.045, hi = Math.min(b, f) - 0.045;
-    for (let x = u - w / 2 - (j % 2) * bw * 0.5; x < hi; x += bw + 0.02) { const p = Math.max(x, lo), q = Math.min(x + bw, hi); if (q - p > 0.07) cushion(k, WALL, at, p, q, y, y + bh, 0.018, mul(mix(rng.pick(['#c17050', '#b96a4f', '#cb8060', '#b36650']), c, 0.16), rng.range(0.96, 1.05)), { lean: 0.35 }); }
+  const s = Math.round(seed) % 2 ? 1 : -1, P = RAGGED.map(([a, b]) => [u + s * a * w * 0.5, v + b * h]), red = ['#cb7a58', '#c06d50', '#d68a66', '#b9654b'], c = col(wallColor);
+  if (k.level) { if (k.level < 2) k.face(WALL, s > 0 ? [...P].reverse().map(([a, b]) => at(a, b, 0.012)) : P.map(([a, b]) => at(a, b, 0.012)), mix(red[0], wallColor, 0.18)); return; }
+  const { rng } = k, n = P.length, O = at(0, 0, 0), dir = (a, b, e) => { const q = at(a, b, e); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; };
+  const away = P.map((_, i) => { const p = P[Math.max(0, i - 1)], q = P[Math.min(n - 1, i + 1)], x = -(q[1] - p[1]) * s, y = (q[0] - p[0]) * s, l = Math.hypot(x, y); return [x / l, y / l]; }); // out of the hole
+  const row = (d, o, tone, slope) => P.map(([a, b], i) => k.vn(at(a + away[i][0] * d, Math.max(v, b + away[i][1] * d), o), mul(c, tone), dir(away[i][0] * slope, away[i][1] * slope, 1)));
+  const R = [row(0.07, 0.002, 0.97, 0.3), row(0.012, 0.03, 1.06, 0.1), row(-0.012, 0.022, 0.8, -1.2), row(-0.022, 0.004, 0.5, -2)];
+  for (let i = 0; i + 1 < n; i++) for (let j = 0; j < 3; j++) k.out(WALL, [R[j][i], R[j][i + 1], R[j + 1][i + 1], R[j + 1][i]]);
+  k.out(WALL, P.map(([a, b]) => k.vn(at(a, b, 0.004), mul('#a98a72', b > v + h * 0.6 ? 0.8 : 1), dir(0, 0, 1))), false);
+  const chord = (y) => { let a = 1e9, b = -1e9; for (let i = 0; i + 1 < n; i++) { const p = P[i], q = P[i + 1]; if ((p[1] - y) * (q[1] - y) > 0 || p[1] === q[1]) continue; const x = lerp(p[0], q[0], (y - p[1]) / (q[1] - p[1])); a = Math.min(a, x); b = Math.max(b, x); } return [a, b]; };
+  const bh = 0.135, bw = 0.31;
+  for (let j = 0, y = v + 0.015; y + bh < v + h - 0.02; j++, y += bh + 0.022) {
+    const [a, b] = chord(y + 0.01), [e, f] = chord(y + bh - 0.01), lo = Math.max(a, e) + 0.035, hi = Math.min(b, f) - 0.035;
+    for (let x = u - w / 2 - (j % 2) * bw * 0.5; x < hi; x += bw + 0.022) { const p = Math.max(x, lo), q = Math.min(x + bw, hi); if (q - p > 0.08) cushion(k, WALL, at, p, q, y, y + bh, 0.014 + rng.range(0, 0.012), mul(mix(rng.pick(red), c, 0.12), rng.range(0.94, 1.07)), { lean: 0.4 }); }
   }
-}
-
-/** A place that was plastered again later: a soft low cushion in a slightly different tone. */
-export function mended(k, at, u, v, w, h, color, seed = 1) {
-  if (k.level) return;
-  const n = 14, P = blot(u, v, w, h, n, seed), O = at(0, 0, 0), dir = (a, b, c) => { const q = at(a, b, c); return [q[0] - O[0], q[1] - O[1], q[2] - O[2]]; };
-  const ring = (s, o, tone, slope) => P.map(([a, b]) => { const x = a - u, y = b - v, l = Math.hypot(x, y); return k.vn(at(u + x * s, v + y * s, o), mul(color, tone * (1 + (y / h) * 0.1)), dir((x / l) * slope, (y / l) * slope, 1)); });
-  const A = ring(1, 0.002, 0.985, 0.35), B = ring(0.86, 0.014, 1.0, 0.12);
-  for (let i = 0; i < n; i++) k.out(WALL, [A[i], A[(i + 1) % n], B[(i + 1) % n], B[i]]);
-  k.out(WALL, B.map((e) => { const q = e.clone(); q.n = new Vector3(...dir(0, 0, 1)); if (k.m) q.n.transformDirection(k.m); return q; }), false);
 }
 
 /**
