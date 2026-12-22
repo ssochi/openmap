@@ -244,7 +244,7 @@ test('triangle budget of a phone view over a 1025 x 1025 mountain map', () => {
       sun.position.set(40, 77, 50);
       sun.updateMatrixWorld();
       sun.shadow.updateMatrices(sun, cam);
-      for (let c = 0; c < 3; c++) {
+      for (let c = 0; c < sun.shadow.count; c++) {
         const sc = sun.shadow.getCamera(c), step = lod.shadowStep(sc);
         worstShadow = Math.max(worstShadow, (lod.cull(sc, out, lod.lightDirection(sc)) * PATCH * PATCH * 2) / step ** 2);
       }
