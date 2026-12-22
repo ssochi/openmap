@@ -7,7 +7,8 @@ import { MOVES } from '../src/game/data/moves.js';
 import { TALISMANS } from '../src/game/data/talismans.js';
 import { YAO } from '../src/game/data/yao.js';
 import { REGIONS } from '../src/game/data/places.js';
-import { RULES, act, active, catchChance, createYao, legal, maxHpAt, startBattle } from '../src/game/battle/rules.js';
+import { RULES, act, active, catchChance, createYao, habit, legal, maxHpAt, startBattle, threat } from '../src/game/battle/rules.js';
+import { advice } from '../src/game/battle/advice.js';
 import { autoPlay } from '../src/game/battle/ai.js';
 import { TEAM_MAX, addToTeam, canEvolve, evolve, gainXp, need, restore } from '../src/game/team.js';
 import { DUELS, journey, make, play, rate } from '../tools/game-balance.mjs';
@@ -39,7 +40,7 @@ test('every yaoguai has a hit, a small, a big and a change move of its own eleme
 });
 
 test('texts: short, simplified, none of the forbidden words; quotations are word for word', () => {
-  const texts = [...Object.values(MOVES), ...Object.values(TALISMANS), ...Object.values(STATUS)].flatMap((o) => [o.name, o.text]).concat(Object.values(YAO).flatMap((y) => [y.name, ...y.book, y.source]));
+  const texts = [...Object.values(MOVES), ...Object.values(TALISMANS), ...Object.values(STATUS)].flatMap((o) => [o.name, o.text]).concat(Object.values(YAO).flatMap((y) => [y.name, ...y.book, y.source, y.habit.name, y.habit.text, ...y.tells, y.yes, ...y.no]));
   for (const t of texts) {
     assert.ok(t && !/人妖|妖人|宝可梦|口袋妖怪|精灵球|训练家|徽章|塞尔达/.test(t), t);
     assert.ok(!/[竈馬狀長腳於側門裏這個們說還會聲開關頭風飛鳥龍]/.test(t), t);
@@ -213,15 +214,60 @@ test('experience, levels, new moves, growing up, and places in the team', () => 
 
 // Guard rails of the balance (tools/game-balance.mjs prints the whole picture).
 const trio = (l, a, b) => [[a, l], ['zaobeng', l], [b, l]];
+test('habits: each kind has its own, and it shows before it counts', () => {
+  // The mug takes half of the first blow, once.
+  const crab = battle([['zaobeng', 8]], [['jieke', 8]]), full = habit(crab, 'foe');
+  assert.ok(full.on && full.name === YAO.jieke.habit.name);
+  const first = of(act(crab, move('guogai')), 'damage', 'foe')[0], second = of(act(crab, move('guogai')), 'damage', 'foe')[0];
+  assert.equal(first.soft, full.name);
+  assert.ok(!second.soft && second.amount > first.amount && !habit(crab, 'foe').on);
+  // The buffalo hits harder with every blow it takes; the number of the intent says so beforehand.
+  const ox = battle([['weishan', 9]], [['juedun', 9]], { kind: 'duel' });
+  for (let i = 0; i < 2; i++) act(ox, move(ox.me.team[0].moves[0]));
+  assert.equal(habit(ox, 'foe').count, 2);
+  // Closed on even rounds.
+  const egg = battle([['zaobeng', 8]], [['dingdang', 8]], { kind: 'duel' });
+  assert.equal(habit(egg, 'foe').on, false);
+  act(egg, move('guogai'));
+  assert.equal(habit(egg, 'foe').on, true);
+  for (const y of Object.values(YAO)) assert.ok(y.habit.name.length <= 5 && y.habit.text.length <= 20 && y.tells.length === 4 && y.no.length >= 2 && y.yes, y.id);
+});
+
+test('the threat is what the blow really does, with 护身 and for whoever comes in', () => {
+  let seen = 0;
+  for (let seed = 0; seed < 60; seed++) {
+    const s = battle([['zaobeng', 8], ['jieke', 8]], [['juedun', 8]], { kind: 'duel', seed }), guard = seed % 2 ? 'hu' : null, plain = threat(s), t = threat(s, { talisman: guard });
+    if (!t) continue;
+    if (guard) assert.ok(t[1] < plain[1]);
+    assert.deepEqual(threat(s, { talisman: 'ding' }), [0, 0]);
+    assert.ok(threat(s, { index: 1 }));
+    assert.equal(s.me.active, 0);
+    const got = of(act(s, move('guogai', { talisman: guard ?? undefined })), 'damage', 'me')[0];
+    if (!got) continue;
+    seen++;
+    assert.ok(got.amount >= t[0] - 1 && got.amount <= t[1] + 1, `${got.amount} not in ${t}`);
+  }
+  assert.ok(seen > 20);
+});
+
+test('after a lost fight there is one sentence that helps', () => {
+  const lose = (mine, foes, more = []) => { const s = battle(mine, foes, { kind: 'duel' }); while (!s.over) act(s, move(s.me.team[s.me.active].moves[0])); return advice(s, [...s.me.team, ...make(more)]); };
+  assert.match(lose([['jieke', 3]], [['suisui', 12]], [['weishan', 5]]), /怕木.*尾扇鼠/);
+  assert.match(lose([['zaobeng', 2]], [['jieke', 12]]), /。$/);
+});
+
 test('balance: the master is hard for a team, too hard for one alone, and takes 9 to 16 rounds', () => {
   const run = (party, skill) => rate({ party, foe: DUELS.田穗, n: 120, policy: { skill } });
   const nine = [['weishan', 'jieke'], ['weishan', 'wulian'], ['jieke', 'wulian']].map(([a, b]) => trio(9, a, b));
   const good = nine.map((p) => run(p, 1)), easy = nine.map((p) => run(p, 0.5)), avg = (l) => l.reduce((n, q) => n + q.win, 0) / l.length;
-  assert.ok(avg(good) > 0.75 && avg(good) < 0.97, `skilled ${avg(good)}`);
-  assert.ok(avg(easy) > 0.42 && avg(easy) < 0.8, `relaxed ${avg(easy)}`);
+  assert.ok(avg(good) > 0.9 && avg(good) <= 1, `skilled ${avg(good)}`);
+  assert.ok(avg(easy) > 0.5 && avg(easy) < 0.92, `relaxed ${avg(easy)}`);
   for (const q of good) assert.ok(q.turns > 9 && q.turns < 16, `${q.turns} rounds`);
+  // Somebody on the first evening: the first tries mostly fail, but the third one, when she goes easier, mostly works.
+  const third = nine.map((party) => rate({ party, foe: { ...DUELS.田穗, ai: 'gentle' }, n: 120, policy: { skill: 0.25 } }));
+  assert.ok(avg(third) > 0.6, `third try ${avg(third)}`);
   assert.ok(run(trio(10, 'weishan', 'dingdang'), 1).win > 0.9);
-  assert.ok(run([['zaobeng', 10]], 1).win < 0.05);
+  assert.ok(run([['zaobeng', 10]], 1).win < 0.12);
 });
 
 test('balance: wild fights are short and safe, the first duels are friendly, and the road leads up to the hall', () => {

@@ -452,6 +452,23 @@ test('battle: every kind of event can be shown, also in odd places', async () =>
   assert.doesNotMatch(s.text(), /undefined|NaN|\[object/);
 });
 
+test('battle: the screen says what the other one is up to, how much it hurts, and what is special about it', async () => {
+  const s = setup(), foe = createYao('juedun', 8), state = startBattle({ kind: 'duel', me: { team: s.game.state.party, talismans: ['hu', 'ding'], paper: 0 }, foe: { name: '马尚道', team: [foe] }, seed: 3 });
+  s.ui.battle.open(state, { foeName: '马尚道' });
+  s.watch(s.ui.battle.choose(state, legal(state)));
+  assert.ok(s.text().includes('越打越犟') && s.text().includes('马尚道'));
+  const before = Number(/约疼 (\d+)/.exec(s.text())[1]);
+  await s.press('KeyZ');
+  const after = Number(/约疼 (\d+)/.exec(s.text())[1]);
+  assert.ok(after < before && after > 0, `${before} -> ${after}`);
+  for (let i = 0; i < 3; i++) await s.press('KeyZ'); // on and off again: explained once, never an error
+  assert.equal(Number(/约疼 (\d+)/.exec(s.text())[1]), before);
+  state.foe.team.push(createYao('dingdang', 8));
+  s.ui.battle.sync(state);
+  s.ui.battle.show({ type: 'switch', side: 'foe', index: 1 });
+  assert.ok(s.one('.habit').hidden, 'the habit of the one who left');
+});
+
 test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {
   const s = setup(), state = wild(s), can = legal(state);
   s.ui.battle.open(state);
