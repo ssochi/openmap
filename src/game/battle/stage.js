@@ -154,7 +154,7 @@ export class BattleStage {
     const floor = (b) => this.game.ground.heightAt(b.home.x, b.home.z); // where they will stand: they may still be on the way
     const add = (b, low = 0, high = 1, pad = 0) => { if (b) { const y = floor(b); pts.push([b.home.x, y + b.h * low, b.home.z], [b.home.x, y + b.h * high + pad, b.home.z]); if (pad) for (const s of [-1, 1]) pts.push([b.home.x + axis[1] * b.r * s, y + b.h * 0.5, b.home.z - axis[0] * b.r * s]); } };
     // Turn away from the axis (the hero stands on the other side), pitch, rectangle: [left, right, bottom, top].
-    let turns = tall ? [10, -10, 18, 4, -24] : [26, 34, 16, -20, 42, -34], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.2, 0.66] : [-0.62, 0.62, -0.2, 0.7], face = 0; // above the panels
+    let turns = tall ? [10, -10, 18, 4, -24] : [26, 34, 16, -20, 42, -34], pitches = tall ? [17, 25, 36] : [10, 17, 28], rect = tall ? [-0.7, 0.7, -0.04, 0.62] : this.game.mobile ? [-0.3, 0.6, -0.08, 0.72] : [-0.62, 0.62, -0.2, 0.7], face = 0; // above the panels
     const see = [];
     if (kind === 'fight') { add(me, 0, 1, 0.12); add(foe, 0, 1, 0.12); } else if (kind === 'wide') { add(me, 0, 1, 0.1); add(foe, 0, 1, 0.1); add(hero, 0.45, 1, 0.05); rect = tall ? [-0.86, 0.86, -0.05, 0.66] : [-0.72, 0.5, -0.24, 0.62]; } else if (kind === 'win') {
       add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, 0.16, 0.74] : [-0.74, -0.02, -0.4, 0.6]; // the card lies beside them, on phones below

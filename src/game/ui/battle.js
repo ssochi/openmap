@@ -336,6 +336,7 @@ export class BattleUI {
           at: (k) => { const p = steps.from.level + steps.from.k + span * k, level = k >= 1 ? steps.to.level : Math.floor(p + 1e-6); put(level, k >= 1 ? steps.to.k : p - level); if (up && level > steps.from.level && up.style.visibility) { up.style.visibility = ''; ctx.sfx('levelup'); } } };
       });
       const title = outcome === 'lost' ? '累了，歇一歇' : yao ? '立约成了' : '赢了';
+      this.el?.classList.add('done'); // the plates make room for whoever cheers
       await this.window((close) => {
         if (lines.length) this.stopXp = ctx.clock.run(0.9, (k) => { const e = 1 - (1 - k) ** 2; for (const l of lines) l.at(e); });
         return h('div.result.card', {}, h('h2', { text: title }), h('div', { html: brush() }),

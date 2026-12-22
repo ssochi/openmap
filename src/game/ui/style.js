@@ -200,6 +200,7 @@ const css = `
 .intent b { color: #ffcf9f; } .intent em { font-style: normal; font-weight: 800; color: #ffd98a; margin-left: 2u; }
 .habit { font-size: 13t; font-weight: 600; line-height: 1.4; padding: 2u 10u 3u; border-radius: 9u 7u 10u 6u; background: rgba(251,243,223,.88); color: var(--soft); pointer-events: none; } .habit b { font-weight: 800; color: var(--ink); margin-right: 6u; } .habit.on { background: #ffe0b4; color: #55290c; }
 .fighting .banner { display: none; } .fighting .toasts { top: calc(var(--st) + 20u); } .hintline { font-weight: 700; color: var(--rust); }
+.bt .foeside, .bt .mine, .bt .fast { transition: opacity .2s; } .bt.done .foeside, .bt.done .mine, .bt.done .fast, .bt.done .cap { opacity: 0; }
 .shade.after { background: linear-gradient(90deg, rgba(33,29,31,0) 40%, rgba(33,29,31,.3)); justify-content: flex-end; padding-right: calc(var(--sr) + 6vw); }
 .fast { position: absolute; right: calc(var(--sr) + 10u); top: calc(var(--st) + 10u); min-width: 58u; padding: 0 10u; gap: 3u; font-size: 16t; } .fast .ico { width: 20u; height: 20u; } .fast.on { background: #ffd9a0; }
 .base { position: absolute; left: calc(var(--sl) + 12u); right: calc(var(--sr) + 12u); bottom: calc(var(--sb) + 12u); display: grid; grid-template-columns: 300u minmax(0, 560u); justify-content: space-between; align-items: end; gap: 8u 16u; }
@@ -257,6 +258,7 @@ const css = `
   .info .head .face { width: 66u; height: 66u; } .toasts { top: calc(var(--st) + 12u); left: calc(var(--sl) + 292u); right: calc(var(--sr) + 130u); } .toasts .sms { width: 100%; }
   .say { min-height: 96u; padding: 20u 20u 16u; } .talk { padding-bottom: calc(var(--sb) + 10u); } .talk.ask { flex-direction: row; align-items: flex-end; justify-content: center; } .talk.ask .say { flex: 1; } .talk.ask .opts { flex: 1; order: 2; max-width: 380u; }
   .trace { flex-direction: row; justify-content: center; align-items: center; padding: 8u; } .trace .paper { width: 262u; height: 367u; max-height: 100%; } .trace .tip1 { width: 180u; }
+  .shade.after .result { width: min(620u, 50vw); }
   .cap { left: 300u; bottom: calc(var(--sb) + 20u); max-width: calc(100% - 320u); } .result .gains { gap: 6u 16u; } .newpal { padding: 4u 12u; } .newpal .face { width: 56u; height: 56u; } .gain .face { width: 38u; height: 38u; } .result { gap: 7u; padding: 10u 18u 12u; width: min(620u, 100%); } .result .gains { grid-template-columns: 1fr 1fr; } .passport { flex-direction: row; flex-wrap: wrap; justify-content: center; width: min(520u, 100%); padding: 14u; gap: 10u; } .passport .page { height: 190u; max-height: 56vh; }
 }
 .gains { display: grid; gap: 11u; flex-shrink: 1; min-height: 0; } .result > :not(.gains) { flex-shrink: 0; }
