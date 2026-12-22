@@ -11,7 +11,7 @@
 // the cascades). They live on the SHADOW_LAYERS, so the camera never draws them, a cascade only draws its own list,
 // and casters outside the view still cast into it. They draw depth-only copies of the models (render/casters.js).
 // Farther cascades use lighter levels and skip small things; phones also use lighter levels farther from the eye.
-import { DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3 } from 'three';
+import { Box3, DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3 } from 'three';
 import { assetInfo, assetParts } from '../assets/index.js';
 import { casterParts } from '../render/casters.js';
 import { fadedMaterial } from '../render/materials.js';
@@ -62,7 +62,7 @@ const CASTER_RULES = {
   full: [{ size: 0, level: 0 }, { size: 0.6, level: 1 }, { size: 1.4, level: 2 }],
   mobile: [
     { size: 0.7, level: 1, follow: true, steps: [[2, Infinity, 0.12], [3, Infinity, 0.24]] },
-    { size: 2.2, texels: 3, level: 2, steps: [[3, 80]] },
+    { size: 2.2, texels: 3, level: 2, steps: [[3, 65]] },
   ],
 };
 
@@ -149,6 +149,14 @@ class Batch {
     }
     return true;
   }
+}
+
+/** Largest distance of the vertices from (0, y, 0). */
+function reachFrom(y, geometry) {
+  const p = geometry.attributes.position;
+  let d = 0;
+  for (let i = 0; i < p.count; i++) d = Math.max(d, p.getX(i) ** 2 + (p.getY(i) - y) ** 2 + p.getZ(i) ** 2);
+  return Math.sqrt(d);
 }
 
 const _frustum = new Frustum(), _m = new Matrix4(), _p = new Vector3(), _s = new Vector3();
@@ -239,6 +247,11 @@ export class ScatterBatches {
         });
         return list;
       });
+      // Sphere of the shadow casters around the middle of the model: much tighter than one around its foot.
+      const box = new Box3();
+      for (const { geometry } of assetParts(g.name, g.opts(0))) box.union(geometry.boundingBox);
+      g.middle = (box.min.y + box.max.y) / 2;
+      g.reach = Math.max(0, ...g.casters.flatMap((list) => (list || []).flatMap((c) => c.batch.meshes.map((m) => reachFrom(g.middle, m.geometry)))));
     }
 
     // ---- instances sorted by cell, then group
@@ -248,6 +261,7 @@ export class ScatterBatches {
     this.src = new Float32Array(n * 16);
     this.tint = new Float32Array(n);
     this.pos = new Float32Array(n * 4); // centre x, y, z and bounding radius
+    this.casts = new Float32Array(n * 4); // the same for its shadow casters
     this.cells = [];
     let cell = null, entry = null;
     order.forEach((o, k) => {
@@ -256,6 +270,8 @@ export class ScatterBatches {
       this.tint[k] = inst.tint ?? 1;
       const r = g.bound * inst.scale;
       this.pos.set([inst.x, inst.y, inst.z, r], k * 4);
+      const up = _p.set(0, g.middle * inst.scale, 0).applyQuaternion(inst.quaternion);
+      this.casts.set([inst.x + up.x, inst.y + up.y, inst.z + up.z, g.reach * inst.scale], k * 4);
       if (!cell || cell.cx !== o.cx || cell.cz !== o.cz) {
         this.cells.push((cell = { cx: o.cx, cz: o.cz, x: (o.cx + 0.5) * CELL, z: (o.cz + 0.5) * CELL, y0: Infinity, y1: -Infinity, r: 0, far: 0, entries: [] }));
         entry = null;
@@ -362,7 +378,7 @@ export class ScatterBatches {
     const list = this.casters[cascade];
     if (!list) return;
     for (const b of list) b.begin();
-    const planes = frustum.planes, { pos, src, tint } = this;
+    const planes = frustum.planes, { pos, casts: at, src, tint } = this;
     const small = (this.rules[cascade].texels || 0) * texel;
     // Distances are measured from where the view was last culled: a caster changes together with its object.
     const e = this._pose ?? viewCamera.matrixWorld.elements, vx = e[12], vy = e[13], vz = e[14];
@@ -379,7 +395,7 @@ export class ScatterBatches {
         const measure = levels.length > first + 1 || far < Infinity;
         for (let i = start; i < end; i++) {
           const k = i * 4;
-          if (!inside && sphereSide(planes, pos[k], pos[k + 1], pos[k + 2], pos[k + 3]) < 0) continue;
+          if (!inside && sphereSide(planes, at[k], at[k + 1], at[k + 2], at[k + 3]) < 0) continue;
           let l = first;
           if (measure) {
             const d = Math.hypot(pos[k] - vx, pos[k + 1] - vy, pos[k + 2] - vz);

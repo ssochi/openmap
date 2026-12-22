@@ -17,9 +17,9 @@ const ground = (x, z) => {
 };
 
 /** A phone world: step(pose) runs one frame and returns true when the far cascade was drawn. */
-function phone({ time = 10, aspect = 390 / 844, fov = 70, shadowFar = 602 } = {}) {
+function phone({ time = 10, aspect = 390 / 844, fov = 70, shadowFar = 602, ...options } = {}) {
   setShaderTier('mobile');
-  const env = new Environment(new Scene(), { time, shadowFar });
+  const env = new Environment(new Scene(), { time, shadowFar, ...options });
   resetShaderTier();
   const { sun } = env, { shadow } = sun, camera = new PerspectiveCamera(fov, aspect, 0.12, 8000);
   const s = { env, shadow, camera, eye: { x: 0, z: 0, yaw: 0, pitch: 0, up: 1.7 }, far: 0, frames: 0 };

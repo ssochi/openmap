@@ -258,6 +258,19 @@ test('light casters keep the leaf cards of a sapling', () => {
   }
 });
 
+test('the sphere a caster is culled by holds all its vertices', () => {
+  for (const mobile of [true, false]) {
+    const s = new ScatterBatches(field(80, 60, ['tree.pine', 'tree.sapling', 'rock.boulder', 'stump', 'log.fallen']), { mobile }), m = new Matrix4(), p = new Vector3(), c = new Vector3();
+    for (const { entries } of s.cells) for (const { g, start, end } of entries) for (let i = start; i < end; i++) {
+      c.fromArray(s.casts, i * 4);
+      m.fromArray(s.src, i * 16);
+      for (const { batch } of g.casters.flatMap((list) => list || [])) for (const { geometry: { attributes: { position } } } of batch.meshes) {
+        for (let v = 0; v < position.count; v += 3) assert.ok(p.fromBufferAttribute(position, v).applyMatrix4(m).distanceTo(c) <= s.casts[i * 4 + 3] + 1e-3, g.name);
+      }
+    }
+  }
+});
+
 test('phone shadow budget: both cascades of bench-forest', async () => {
   const { setShaderTier, resetShaderTier } = await import('../src/render/tier.js');
   const { WorldMap } = await import('../src/world/WorldMap.js');
@@ -268,9 +281,9 @@ test('phone shadow budget: both cascades of bench-forest', async () => {
     forest.default(map);
     const world = map.grass(false).environment({ shadowMapSize: 1024 }).build(new Scene()), { shadow } = world.env.sun;
     const { position: [px, , pz], target: [tx, , tz] } = map.viewOptions, view = Math.atan2(tz - pz, tx - px);
-    const cam = new PerspectiveCamera(70, 390 / 844, 0.12, 8000);
-    for (const hour of [8.6, 6.5, 17.5, 18.4]) for (const [dx, dz] of [[0, 0], [40, 0], [-30, 30], [0, -50]]) for (const turn of [0, 2, 4]) {
+    for (const [fov, aspect] of [[70, 390 / 844], [42.3, 844 / 390]]) for (const hour of [8.6, 6.5, 17.5, 18.4]) for (const [dx, dz] of [[0, 0], [40, 0], [-30, 30], [0, -50]]) for (const turn of [0, 2, 4]) {
       const x = px + dx, z = pz + dz, y = map.terrain.heightAt(x, z) + 1.7;
+      const cam = new PerspectiveCamera(fov, aspect, 0.12, 8000);
       cam.position.set(x, y, z);
       cam.lookAt(x + Math.cos(view + turn), y, z + Math.sin(view + turn));
       world.env.setTime(hour);
@@ -279,7 +292,7 @@ test('phone shadow budget: both cascades of bench-forest', async () => {
       shadow.updateMatrices(world.env.sun, cam);
       let draws = 2, tris = (2 * world.terrainMesh.geometry.index.count * (world.terrainMesh.count ?? 1)) / 3;
       for (const list of map.scatterer.batches.casters) for (const b of list) for (const m of b.meshes) if (m.visible) { draws++; tris += (m.count * m.geometry.index.count) / 3; }
-      assert.ok(tris <= 250e3 && draws <= 100, `${hour} h at ${dx}, ${dz}, turned ${turn}: ${Math.round(tris)} triangles, ${draws} draws`);
+      assert.ok(tris <= 250e3 && draws <= 100, `fov ${fov}, ${hour} h at ${dx}, ${dz}, turned ${turn}: ${Math.round(tris)} triangles, ${draws} draws`);
     }
   } finally {
     resetShaderTier();
