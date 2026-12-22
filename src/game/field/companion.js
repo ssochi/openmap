@@ -29,6 +29,7 @@ export class Companion {
     this.jump = { x0: 0, z0: 0, y0: 0, x1: 0, z1: 0, t: 0 };
     this.shown = true;
     this.size = 1;
+    this.rides = false; // sits in the basket or the sidecar: ride.js moves it
     this.refresh();
   }
 
@@ -46,11 +47,13 @@ export class Companion {
     if (id === (this.actor?.kind ?? null)) return;
     if (this.actor) { game.puffs?.pop(this.actor.x, this.actor.y, this.actor.z, 0.5); game.actors.remove(this.actor); }
     this.actor = id && actorDef(id) ? game.actors.add(id, { x: game.player.x, y: game.player.y, z: game.player.z }) : null;
+    if (this.rides) { this.rides = false; if (game.ride?.kind) game.ride.seat(); }
     this.snap();
   }
 
   /** Right next to the hero, at once. */
   snap() {
+    if (this.rides) return;
     const { actor: a, body: b, game } = this, { player: p } = game;
     this.trail.fill(NaN);
     if (!a) return;
@@ -62,6 +65,48 @@ export class Companion {
     this.size = 0.2;
     this.write(game.ground.heightAt(b.x, b.z));
     a.speed = 0;
+  }
+
+  /** Into the basket or the sidecar, with the animation `anim`; carry() puts it there. */
+  seat(anim) {
+    const { actor: a } = this;
+    if (!a) return;
+    this.rides = true;
+    this.hop = null;
+    this.idle = 0;
+    this.from = { x: a.x, y: a.y, z: a.z };
+    a.look.yaw = a.look.pitch = 0;
+    a.speed = 0;
+    a.mood = 'calm';
+    a.play(anim);
+  }
+  /** `sit(vehicle, actor)` puts it in its seat (models/vehicles.js); t: 0..1 of the hop into it. */
+  carry(vehicle, sit, t) {
+    const { actor: a, body: b, from: f } = this;
+    if (!a) return;
+    sit(vehicle, a);
+    if (t < 1) {
+      const e = t * t * (3 - 2 * t);
+      a.x = f.x + (a.x - f.x) * e; a.z = f.z + (a.z - f.z) * e; a.y = f.y + (a.y - f.y) * e + Math.sin(Math.PI * t) * 0.9;
+      a.scale = 1 + (a.scale - 1) * e;
+    }
+    b.x = this.wx = a.x; b.z = this.wz = a.z; b.yaw = a.yaw; b.speed = 0; b.stuck = 0;
+    a.speed = 0;
+  }
+  /** Out again: hops to its place beside him. */
+  unseat(quick = false) {
+    const { actor: a, jump: j, body: b, game } = this;
+    this.rides = false;
+    if (!a) return;
+    a.scale = 1;
+    a.ride = null;
+    a.mood = 'calm';
+    a.play('idle');
+    if (quick) { this.snap(); return; }
+    this.place(game.player.yaw, j);
+    j.x0 = b.x; j.z0 = b.z; j.y0 = a.y; j.t = 0;
+    this.hop = j;
+    this.wx = a.x; this.wz = a.z;
   }
 
   /** Its place beside the hero: on the side it is on, on open ground. */
@@ -88,7 +133,8 @@ export class Companion {
     const a = this.actor;
     if (!a) return;
     a.visible = this.shown;
-    if (!this.shown || game.mode === 'battle') { a.speed = 0; this.moving = false; return; } // the stage may borrow the actor
+    if (this.rides) { this.size = a.fade = 1; this.trail.fill(NaN); return; }
+    if (!this.shown || game.mode === 'battle') { a.speed = 0; this.moving = false; this.hop = null; return; } // the stage may borrow the actor
     if (a.x !== this.wx || a.z !== this.wz) { b.x = a.x; b.z = a.z; b.yaw = a.yaw; b.speed = 0; }
     this.size += (1 - this.size) * damp(dt, 0.12);
     a.fade = this.size > 0.995 ? 1 : this.size;
@@ -116,7 +162,7 @@ export class Companion {
     } else {
       if (off > GO || (walk > 0.5 && off > 1.5)) this.moving = true;
       else if (walk < 0.3 && (off < 0.35 || d < NEAR)) this.moving = false;
-      if (this.moving) want = clamp(walk * 0.96 + (off - 0.7) * 1.7, 1.2, 9.4);
+      if (this.moving) want = clamp(walk * 0.96 + (off - 0.7) * 1.7, 1.2, Math.max(9.4, game.ride?.kind ? 12 : 0)); // behind a rider it gallops
       if (off > 2.5 && ground.sight(b.x, a.y + 0.5, b.z, p.x, p.y + 0.8, p.z, false) < 0.98) { // a house in between: along the trail
         let best = Infinity;
         for (let i = 0; i < CRUMBS; i++) { // the newest crumb it can see
@@ -137,7 +183,7 @@ export class Companion {
       if (out > 0.6 || this.turning) { b.yaw = turnTo(b.yaw, to, 4 * dt); this.turning = out > 0.12; }
     }
     this.write(a.y + (y - a.y) * damp(dt, 0.045));
-    a.speed = b.speed;
+    a.speed = Math.min(b.speed, 9);
     this.pass(dt, walk < 0.3 && b.speed < 0.25);
     this.tread(dt);
     const look = wrap(Math.atan2(dx, dz) - b.yaw), awake = a.anim !== 'sleep' && Math.abs(look) < 1.9;

@@ -15,6 +15,7 @@ export const VIEW = Object.freeze({
   size: 0.24, // half width of the space it keeps free around itself (m)
   out: 0.55, wait: 0.15, // s time constant of going out again, and the pause before
   runFov: 3.5,
+  ride: { back: 1.06, far: 0.3, fov: 6.5, lead: 1.5, pitch: 0.05 }, // on wheels: how far it hangs back, share more at full speed, degrees wider, m ahead, rad flatter
 });
 const RAYS = [[0, 0], [1, 0.3], [-1, 0.3], [0, 1], [0, -0.8]]; // offsets of the feelers in units of VIEW.size
 const WHISKERS = [0.3, -0.3]; // rad: walls that are about to come in between are met softly
@@ -165,14 +166,17 @@ export class CameraRig {
     if (input.zoom) this.zoom = clamp(this.zoom * (1 + input.zoom), VIEW.near / VIEW.dist, VIEW.far / VIEW.dist);
 
     // By itself: swings behind a hero who walks across the picture, and looks a little down a slope or up one.
+    // On wheels it hangs further back, sees more and looks ahead, the faster the more; swept is how much by now.
+    const wheels = !!game.ride?.kind && game.mode === 'field', fast = wheels ? clamp((p.speed - 4) / 12, 0, 1) : 0, soft01 = game.ride?.calm ? 0 : 1;
+    this.swept = (this.swept ?? 0) + (fast - (this.swept ?? 0)) * (this.snapped ? 1 : damp(dt, 0.55));
     const speed = p.speed, hands = touch ? VIEW.handsTouch : VIEW.hands;
     if (this.hold > hands && speed > 0.8 && game.mode === 'field') {
       const off = wrap(p.yaw - this.yaw), side = Math.abs(off), in01 = clamp((this.hold - hands) / 0.8, 0, 1);
       const pull = side > 2.5 ? 0 : side > 1.9 ? (2.5 - side) / 0.6 : 1; // someone who walks towards the camera wants to
-      const rate = (touch ? VIEW.alignTouch : VIEW.align) * Math.sin(Math.min(side, 1.57)) * pull * in01 * clamp(speed / 4.5, 0.3, 1.3);
+      const rate = (touch ? VIEW.alignTouch : VIEW.align) * Math.sin(Math.min(side, 1.57)) * pull * in01 * clamp(speed / 4.5, 0.3, wheels ? 1.6 : 1.3);
       this.yaw += Math.sign(off) * Math.min(side, rate * dt);
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw), fall = (ground.heightAt(p.x + s * 5, p.z + c * 5) - p.y) / 5;
-      const pitch = VIEW.pitch + clamp(fall * 0.55, -0.24, 0.16);
+      const pitch = VIEW.pitch + VIEW.ride.pitch * this.swept + clamp(fall * 0.55, -0.24, 0.16);
       this.pitch += (pitch - this.pitch) * damp(dt, 1.3) * in01;
     }
 
@@ -187,16 +191,17 @@ export class CameraRig {
     const ty = p.y + VIEW.head, snapped = this.snapped;
     this.snapped = false;
     const k = snapped ? 1 : damp(dt, VIEW.follow), ky = snapped ? 1 : damp(dt, VIEW.followY);
-    this.px += (p.x - this.px) * k; this.pz += (p.z - this.pz) * k;
+    const lead = VIEW.ride.lead * this.swept * soft01, tx = p.x + Math.sin(p.yaw) * lead, tz = p.z + Math.cos(p.yaw) * lead;
+    this.px += (tx - this.px) * k; this.pz += (tz - this.pz) * k;
     this.py = clamp(this.py + (ty - this.py) * ky, ty - VIEW.lagMax, ty + VIEW.lagMax);
-    const dx = this.px - p.x, dz = this.pz - p.z, lag = Math.sqrt(dx * dx + dz * dz);
-    if (lag > VIEW.lagMax) { this.px = p.x + (dx * VIEW.lagMax) / lag; this.pz = p.z + (dz * VIEW.lagMax) / lag; }
-    if (lag > 0.05) { // never let the corner of a house come between them
+    const dx = this.px - tx, dz = this.pz - tz, lag = Math.sqrt(dx * dx + dz * dz);
+    if (lag > VIEW.lagMax) { this.px = tx + (dx * VIEW.lagMax) / lag; this.pz = tz + (dz * VIEW.lagMax) / lag; }
+    if (lag > 0.05 || lead > 0.05) { // never let the corner of a house come between them
       const f = ground.sight(p.x, ty, p.z, this.px, ty, this.pz, false);
       if (f < 1) { this.px = p.x + (this.px - p.x) * f * 0.8; this.pz = p.z + (this.pz - p.z) * f * 0.8; }
     }
 
-    const wish = this.want() * (1 + 0.08 * clamp((speed - 4.5) / 2.5, 0, 1)), want = this.reach += (wish - this.reach) * (snapped ? 1 : damp(dt, 0.4));
+    const wish = this.want() * (wheels ? VIEW.ride.back + VIEW.ride.far * this.swept : 1 + 0.08 * clamp((speed - 4.5) / 2.5, 0, 1)), want = this.reach += (wish - this.reach) * (snapped ? 1 : damp(dt, 0.4));
     const sy = Math.sin(this.yaw), cy = Math.cos(this.yaw);
     // Ground that rises behind the hero lifts the camera over it instead of pushing it into his neck.
     let up = 0;
@@ -235,7 +240,7 @@ export class CameraRig {
     const a = clamp(over + (Math.atan2(ay, l) + tilt - over) * free01, -1.45, 1.45), reach = Math.max(1, Math.sqrt(l * l + ay * ay));
     view.from[0] = x; view.from[1] = y; view.from[2] = z;
     view.at[0] = x + (ax / l) * Math.cos(a) * reach; view.at[1] = y + Math.sin(a) * reach; view.at[2] = z + (az / l) * Math.cos(a) * reach;
-    this.fov += (clamp((speed - 5) / 2, 0, 1) * VIEW.runFov - this.fov) * damp(dt, 0.35);
+    this.fov += ((clamp((speed - 5) / 2, 0, 1) * VIEW.runFov + VIEW.ride.fov * this.swept) * (wheels ? soft01 : 1) - this.fov) * damp(dt, 0.35);
     view.fov = this.fov0 + this.fov;
     const near = Math.sqrt((x - p.x) ** 2 + (y - ty) ** 2 + (z - p.z) ** 2);
     this.shown(this.t < 1 || near > 0.75);

@@ -6,7 +6,7 @@ import { SFX } from '../src/game/audio/sfx.js';
 import { createAudio } from '../src/game/audio/audio.js';
 
 const NAMES = ['title', 'mountain', 'town', 'battle', 'duel', 'master', 'night'];
-const EFFECTS = 'step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash'.split(' ');
+const EFFECTS = 'step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash ride-on ride-off bike-bell bike-tick bike-chain moto-horn brake'.split(' ');
 
 // ------------------------------------------------------------------ the score
 

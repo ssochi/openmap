@@ -61,7 +61,7 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
   let ctx = null, synth = null, started = false, errors = 0, hidden = !!doc?.hidden, wanted = null, radio = null, radioEnds = 0;
   let buses = null;
   const volume = { music: 1, sfx: 1 }, tracks = [], places = new Map(), last = new Map(), ear = { x: 0, y: 0, z: 0, rx: 1, rz: 0 };
-  const buzz = { k: 0, at: null, nodes: null };
+  const buzz = { k: 0, at: null, nodes: null }, ride = { k: 0, to: 0, rev: 0, load: 0, at: null, nodes: null };
 
   /** Runs fn; whatever goes wrong with the sound stays here. */
   const quiet = (fn) => { if (errors > 8) return undefined; try { return fn(); } catch (e) { if (++errors === 1) console.warn('audio:', e?.message ?? e); return undefined; } };
@@ -116,6 +116,30 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
     buzz.nodes.pan.pan?.setTargetAtTime(h.pan, t, 0.1);
   };
 
+  // The motorcycle: one pulse per stroke rings three hollow things - barrel, pipe, tin - and the second beat is a little
+  // softer than the first: putt-putt.
+  const motor = () => {
+    const out = synth.gain(0), pan = ctx.createStereoPanner?.() ?? synth.gain(1), soft = synth.filter('lowpass', 900, 0.5, out);
+    out.connect(pan); pan.connect(buses.sfx);
+    const body = [[92, 5, 1], [205, 6, 0.75], [520, 5, 0.4]].map(([f, q, v]) => synth.filter('bandpass', f, q, synth.gain(v, soft)));
+    const loop = (type, f, v) => { const o = ctx.createOscillator(), g = synth.gain(v); o.type = type; o.frequency.value = f; o.connect(g); for (const b of body) g.connect(b); o.start(); return o; };
+    const beat = loop('sawtooth', 12, 1), half = loop('sawtooth', 6, 0.7), breath = synth.gain(0, soft), air = ctx.createBufferSource();
+    air.buffer = synth.pink; air.loop = true; air.connect(breath); air.start();
+    return { out, pan, body, beat, half, breath, soft };
+  };
+  const stepMotor = () => {
+    const { k, rev, load } = ride, h = heard(ride.at, 9), t = ctx.currentTime;
+    if (!ride.nodes) { if (!(k > 0)) return; ride.nodes = motor(); }
+    const n = ride.nodes, f = 10.5 + 30 * rev + 3 * load;
+    ride.k += (ride.to - k) * 0.12;
+    n.out.gain.setTargetAtTime((0.5 + 0.22 * rev + 0.4 * load) * k * h.gain * 0.62, t, 0.05);
+    n.beat.frequency.setTargetAtTime(f, t, 0.09); n.half.frequency.setTargetAtTime(f / 2, t, 0.09);
+    n.body[1].frequency.setTargetAtTime(190 + 120 * rev, t, 0.1); n.body[2].frequency.setTargetAtTime(480 + 420 * rev, t, 0.1);
+    n.soft.frequency.setTargetAtTime(700 + 900 * load + 500 * rev, t, 0.1);
+    n.breath.gain.setTargetAtTime(0.05 + 0.16 * load + 0.1 * rev, t, 0.1);
+    n.pan.pan?.setTargetAtTime(h.pan, t, 0.1);
+  };
+
   const audio = {
     get context() { return ctx; },
     get playing() { return tracks.find((t) => t.ends === Infinity)?.name ?? wanted; },
@@ -153,6 +177,13 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
     },
     /** The hum in the hills: 0 = off, `at` where it comes from (it also grows softer with the distance by itself). */
     hum(k, at = null) { buzz.k = clamp(k); buzz.at = at && at.x !== undefined ? { x: at.x, y: at.y, z: at.z } : null; },
+    /** The motorcycle runs: on 0..1, rev and load 0..1, at a place. It dies away by itself when nobody says so any more. */
+    engine(on, { rev = 0, load = 0, x, y, z } = {}) {
+      ride.to = clamp(on); ride.rev = clamp(rev); ride.load = clamp(load);
+      if (x !== undefined) ride.at = { x, y, z };
+      if (on && ride.k < 0.02) ride.k = 0.02;
+      ride.left = 0.4;
+    },
     /** The radio plays the first n phrases of its tune (0.5: half a phrase; 0: stop). Returns how long it takes, s. */
     melody(n = 1) {
       const { seconds, notes } = radioTune(n);
@@ -181,6 +212,8 @@ export function createAudio({ createContext = defaultContext, doc = globalThis.d
         for (let i = tracks.length - 1; i >= 0; i--) if (!tracks[i].step(now)) tracks.splice(i, 1);
         if (buses.duck !== now < radioEnds) { buses.duck = !buses.duck; setBuses(0.25); } // the band is quiet while the radio plays
         stepHum();
+        if ((ride.left -= dt) < 0) ride.to = 0;
+        stepMotor();
       });
     },
     dispose() { quiet(() => ctx?.close?.()); for (const e of GESTURES) win?.removeEventListener?.(e, wake, true); doc?.removeEventListener?.('visibilitychange', onVisibility); },

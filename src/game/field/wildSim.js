@@ -4,7 +4,8 @@
 // Every habitat (REGIONS) has posts, each the home of one yaoguai. Those around the player are awake (up to `max`), the
 // others are only a place on paper. One who was caught leaves its post; somebody of the same kind moves in elsewhere later.
 //
-// The hero: { x, y, z, vx, vz, speed, run, level, active: may be met, battle: a fight goes on around him }.
+// The hero: { x, y, z, vx, vz, speed, run, ride: comes on wheels, level, active: may be met, battle: a fight goes on
+// around him }.
 import { rng } from '../../modeler/math.js';
 import { MARKERS, PAVILIONS, PEOPLE, REGIONS, ROAD, SPOTS, STEPS, TEA_ROAD, TRAILS, inTown, lineDistance, regionAt } from '../data/places.js';
 import { YAO } from '../data/yao.js';
@@ -124,17 +125,18 @@ export class WildSim {
   populate(p) {
     const { posts, list, max, radius } = this;
     let near = null, least = Infinity, awake = 0, far = null, most = 0;
+    const ax = p.x + (p.ride ? p.vx * 1.6 : 0), az = p.z + (p.ride ? p.vz * 1.6 : 0); // on wheels: around where he will be
     for (const w of list) {
       if (!w.post || w.leaving) continue;
       awake++;
-      const d = dist(w.x, w.z, p.x, p.z);
+      const d = dist(w.x, w.z, ax, az);
       if (d > radius + 14 && w.state !== 'fight') { this.drop(w); awake--; } else if (d > most && w.state !== 'fight' && w !== this.chaser) { most = d; far = w; }
     }
     if (!this.enabled) return false;
     for (const post of posts) {
       if (post.w || post.cool > 0) continue;
-      const d = dist(post.x, post.z, p.x, p.z);
-      if (d < radius && d < least && (this.fresh ? d > 7 : d > FAR || (d > 14 && !this.seen(post.x, post.z)))) { least = d; near = post; }
+      const d = dist(post.x, post.z, ax, az), from = p.ride ? dist(post.x, post.z, p.x, p.z) : d;
+      if (d < radius && d < least && (this.fresh ? from > 7 : from > FAR || (from > 14 && !this.seen(post.x, post.z)))) { least = d; near = post; }
     }
     if (!near) return false;
     if (awake >= max) {
@@ -240,7 +242,7 @@ export class WildSim {
     if (!this.chaser) this.gap = Math.max(0, this.gap - dt);
     for (const post of this.posts) if (post.cool > 0) post.cool -= dt;
     if ((this.tick -= dt) <= 0) {
-      this.tick = 0.4;
+      this.tick = p.ride ? 0.2 : 0.4;
       let n = this.fresh ? this.max : 1;
       while (n-- > 0 && this.populate(p));
       if (this.enabled) this.fresh = false;
@@ -255,6 +257,7 @@ export class WildSim {
       w.forgive = Math.max(0, w.forgive - dt);
       w.bored = Math.max(0, w.bored - dt);
       w.nerve = Math.max(0, w.nerve - dt * 0.12);
+      if (w.leap > 0) w.leap = Math.max(0, w.leap - dt / 0.42);
       if (!w.leaving) this.think(w, dt, p);
       this.move(w, dt, p);
     }
@@ -333,7 +336,7 @@ export class WildSim {
       case 'bounce': if (w.t > w.left || w.stuck > 0.6) this.enter(w, 'home'); return undefined;
       default:
     }
-    if (p.active && this.enabled && w.forgive <= 0 && d < 14 && dh < 6) {
+    if (p.active && this.enabled && w.forgive <= 0 && d < (p.ride ? 20 : 14) && dh < 6) {
       if (this.isFierce(w, p)) { if (this.notice(w, dt, d, p)) return undefined; } else if (this.react(w, d, p)) return undefined;
     }
     if (w.state === 'follow') this.enter(w, 'idle', 1.5);
@@ -353,9 +356,29 @@ export class WildSim {
     return false;
   }
 
+  /** Out of the way of somebody on wheels: a jump to the side, in good time. */
+  jumpAside(w, d, p) {
+    const v = Math.max(p.speed, 0.1), ux = p.vx / v, uz = p.vz / v, dx = w.x - p.x, dz = w.z - p.z, ahead = dx * ux + dz * uz, across = dx * uz - dz * ux;
+    if (ahead < -0.5 || ahead > 2.5 + p.speed * 0.8 || Math.abs(across) > 2.2) return false;
+    const side = across >= 0 ? 1 : -1;
+    for (const k of [side, -side]) {
+      w.gx = w.x + uz * k * 3.2; w.gz = w.z - ux * k * 3.2;
+      if (!inTown(w.gx, w.gz) && this.ground.isOpen(w.gx, w.gz, w.walk.depth)) break;
+    }
+    this.enter(w, 'aside', 0.9);
+    w.want = 6.5;
+    w.leap = 1;
+    w.bored = 2.5;
+    return true;
+  }
+  /** A bell or a horn: sleepers wake, everybody who is not cross looks up. */
+  heard(x, z) { for (const w of this.list) if (dist(w.x, w.z, x, z) < 16 && ['sleep', 'idle', 'eat'].includes(w.state)) this.enter(w, 'look', 2.5); }
+
   /** Shy and curious ones (and fierce ones that know better) take note of the hero. */
   react(w, d, p) {
     const shy = w.temper !== 'curious';
+    if (p.ride && w.state !== 'aside' && this.jumpAside(w, d, p)) return true;
+    if (p.ride && w.state !== 'aside') return false; // too quick to be shy of, or to follow
     if (w.state === 'sleep') { // running wakes it
       if (!(p.run && d < 5)) return false;
       this.enter(w, 'look', 1.5);
@@ -452,7 +475,7 @@ export class WildSim {
       if (up > 0.35) v *= clamp(1.25 - up * 0.7, 0.35, 1); // uphill costs it more than it costs the hero
       if (P.depth > 0.1) v *= 1 - 0.45 * clamp((ground.depthAt(w.x, w.z) - 0.08) / 0.45, 0, 1);
       P.turn = fast ? (w.t < CHASE.sprintTime ? 4 : 5.5) : 5;
-      P.accel = fast ? 60 : 9;
+      P.accel = fast || w.leap > 0 ? 60 : 9;
       P.arrive = fast ? 0 : 0.8;
       moveBody(w, ground, w.gx, w.gz, v, dt, P);
     } else {
