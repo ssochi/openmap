@@ -5,7 +5,7 @@ import { bodyState, clamp, damp, moveBody, turnTo, wrap } from './steer.js';
 import { WADE } from './ground.js';
 
 const NEAR = 1.9, GO = 2.9; // m from the hero: it stops within NEAR of its place, starts again beyond GO
-const SIDE = 1.25, BACK = 0.9; // its place beside him (m)
+const SIDE = 1.3, BACK = 0.1; // its place beside him (m)
 const LOST = 17; // m: comes hopping from outside the picture
 const _p = { x: 0, z: 0 };
 const HOP = 0.55; // s a hop takes

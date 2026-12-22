@@ -5,8 +5,10 @@
 //   props.resolve(x, z, out)             pushes a walker out of walls, trunks and deep water (physics.js: stepWalk)
 //   push(x, z, out, depth)               the same with another wading depth
 //   sight(ax, ay, az, bx, by, bz) -> 0..1  share of the way from a to b that is free of ground, houses and big rocks
+//   trunk(ax, az, bx, bz) -> 0..1       the same for tree trunks near the far end: they fill the picture there
 //   depthAt(x, z)  isOpen(x, z, depth, slope)  surfaceAt(x, z)
-import { WALKER_RADIUS } from '../../explore/collision.js';
+import { assetInfo } from '../../assets/registry.js';
+import { PropGrid, WALKER_RADIUS } from '../../explore/collision.js';
 import { groundOf } from '../../explore/ground.js';
 import { propCircles, solidTriangles } from '../../explore/props.js';
 import { BRIDGE, BUILDINGS, COLLIDERS, COURT, DECKS, HALL, OLD_LANE, PAVILIONS, PLAYABLE, ROAD, SQUARE, STEPS, TEA_ROAD, lineDistance } from '../data/places.js';
@@ -14,9 +16,11 @@ import { BRIDGE, BUILDINGS, COLLIDERS, COURT, DECKS, HALL, OLD_LANE, PAVILIONS, 
 /** Deepest water people wade through (m). */
 export const WADE = 0.55;
 /** Placed models that do not stop a walker: walked over or through, or solid already as a box of COLLIDERS. */
-const PASS = new Set(['house', 'temple', 'hallFront', 'stand', 'bridge', 'step', 'arena', 'tealeaf', 'drying']);
+const PASS = new Set(['house', 'temple', 'hallFront', 'stand', 'bridge', 'roadBridge', 'step', 'arena', 'tealeaf', 'drying']);
 const BIG = 0.75; // circles at least this wide block the view (m); thin trunks do not
 const RAMP = 1.2; // a deck meets the ground around its ends over this length (m)
+const LENS = 0.28; // room a tree must leave around the lens (m)
+const LIMBS = 1.3; // the lens is this far above a walker's body: limbs from 1.65 to 3.25 m (m)
 const RAIL = 0.12; // half thickness of the railings along a deck
 
 const solid = (i) => !(i.name.startsWith('town.') && PASS.has(i.name.slice(5)));
@@ -24,7 +28,7 @@ const _p = { x: 0, z: 0 };
 
 export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach = PLAYABLE } = {}) {
   const instances = (map.scatterer?.instances ?? []).filter(solid);
-  const seen = Object.create(map, { scatterer: { value: { instances, batches: map.scatterer?.batches } } });
+  const seen = only(map, instances);
   const base = groundOf(seen), { props } = base, land = base.heightAt;
 
   const spans = decks.map((d) => ({ ...d, cos: Math.cos(d.rotation), sin: Math.sin(d.rotation), half: d.length / 2 }));
@@ -151,6 +155,16 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
     return best;
   };
 
+  // Near the hero only trunks hide him; further out also limbs at the height of the lens.
+  const trees = instances.filter((i) => i.name.startsWith('tree.'));
+  const stems = new PropGrid(trees.flatMap((i) => { const r = (i.params?.trunk ?? assetInfo(i.name).params.trunk ?? 0) * (i.scale ?? 1); return r > 0.1 ? [i.x, i.z, r * 1.1] : []; }), base.size, { body: LENS });
+  const limbs = new PropGrid(wide(propCircles(only(map, trees.map((i) => ({ ...i, y: i.y - LIMBS })))), 0.11), base.size, { body: LENS });
+  const trunk = (ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az, len = Math.sqrt(dx * dx + dz * dz);
+    for (let d = 0.5; d < len + LENS; d += 0.25) if (within(d < 1.7 ? stems : limbs, ax + (dx / len) * d, az + (dz / len) * d)) return Math.min(1, d / len);
+    return 1;
+  };
+
   const normalAt = (x, z, out = { x: 0, y: 1, z: 0 }, e = 0.5) => {
     const nx = heightAt(x - e, z) - heightAt(x + e, z), nz = heightAt(x, z - e) - heightAt(x, z + e), ny = 2 * e, l = Math.sqrt(nx * nx + ny * ny + nz * nz);
     out.x = nx / l; out.y = ny / l; out.z = nz / l;
@@ -164,7 +178,7 @@ export function createGround(map, { colliders = COLLIDERS, decks = DECKS, reach 
   };
 
   return {
-    ...base, heightAt, waterAt, depthAt, normalAt, push, sight, isOpen, surfaceAt, land,
+    ...base, heightAt, waterAt, depthAt, normalAt, push, sight, trunk, isOpen, surfaceAt, land,
     margin: Math.max(2, base.size / 2 - reach),
     props: { count: props.count, resolve: (x, z, out) => push(x, z, out, WADE) },
   };
@@ -195,7 +209,7 @@ function viewBlockers(map, instances, land) {
     if (top * s > 1.2 && wide * s > BIG) big.push({ inst: i, top: (i.y ?? land(i.x, i.z)) + top * s, wide: wide * s * 1.5 });
   }
   if (!big.length) return new Float32Array(0);
-  const circles = propCircles(Object.create(map, { scatterer: { value: { instances: big.map((b) => b.inst), batches: map.scatterer.batches } } })), out = [];
+  const circles = propCircles(only(map, big.map((b) => b.inst))), out = [];
   for (let k = 0; k < circles.length; k += 3) {
     const x = circles[k], z = circles[k + 1], r = circles[k + 2];
     if (r < BIG) continue;
@@ -204,6 +218,21 @@ function viewBlockers(map, instances, land) {
     out.push(x, z, r + 0.1, top);
   }
   return Float32Array.from(out);
+}
+
+/** The map with these instances only, for src/explore/props.js. */
+const only = (map, instances) => Object.create(map, { scatterer: { value: { instances, batches: map.scatterer?.batches } } });
+
+const wide = (circles, least) => circles.filter((_, i) => circles[i - (i % 3) + 2] > least);
+
+function within({ circles, start, items, cell, half, n }, x, z) {
+  const i = Math.floor((x + half) / cell), j = Math.floor((z + half) / cell);
+  if (i < 0 || j < 0 || i >= n || j >= n) return false;
+  for (let a = start[j * n + i]; a < start[j * n + i + 1]; a++) {
+    const c = items[a], ex = x - circles[c], ez = z - circles[c + 1];
+    if (ex * ex + ez * ez < circles[c + 2] * circles[c + 2]) return true;
+  }
+  return false;
 }
 
 /** What feet sound like here: 'stone' | 'wood' | 'grass'. */

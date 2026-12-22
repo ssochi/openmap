@@ -33,7 +33,7 @@ const CSS = `
 .gi-act[data-off="1"]{opacity:0;transform:scale(.7);pointer-events:none}
 .gi-jump{right:calc(20px + env(safe-area-inset-right,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));width:60px;height:60px;color:#1f4f4a;background:rgba(255,250,236,.86);border:2px solid rgba(31,79,74,.5)}
 .gi-jump svg{width:28px;height:28px}
-.gi-key{position:absolute;left:50%;bottom:17%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 18px 7px 8px;border-radius:22px;background:rgba(255,250,236,.94);color:#2a2523;font-size:18px;font-weight:600;
+.gi-key{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:7px 18px 7px 8px;border-radius:22px;background:rgba(255,250,236,.94);color:#2a2523;font-size:18px;font-weight:600;
   box-shadow:0 3px 0 rgba(31,45,40,.2),0 8px 22px rgba(31,45,40,.2);transition:opacity .15s,transform .15s;white-space:nowrap}
 .gi-key[data-off="1"]{opacity:0;transform:translate(-50%,8px)}
 .gi-key b{display:grid;place-items:center;min-width:30px;height:30px;border-radius:9px;background:#1f4f4a;color:#fffaec;font-size:16px}

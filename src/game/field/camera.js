@@ -7,8 +7,8 @@ import { clamp, damp, wrap } from './steer.js';
 export const VIEW = Object.freeze({
   dist: 5, distPortrait: 5.8, near: 2.6, far: 8.5, // m behind the hero; the mouse wheel changes it
   head: 1.3, // height of the point it turns about (m above the feet)
-  raise: 0.1, raisePortrait: 0.12, // rad the view is tilted up, so that the hero stands below the middle
-  pitch: -0.2, pitchMin: -1.15, pitchMax: 0.62,
+  raise: 0.08, raisePortrait: 0.045, // rad the view is tilted up, so that the hero stands below the middle
+  pitch: -0.26, pitchMin: -1.15, pitchMax: 0.62,
   follow: 0.075, followY: 0.16, lagMax: 0.75, // time constants (s) and largest lag (m) of the turning point
   align: 1.15, alignTouch: 1.7, // rad/s at most when it swings behind the hero by itself
   hands: 1.1, handsTouch: 0.7, // s after the last look until it does so
@@ -18,6 +18,8 @@ export const VIEW = Object.freeze({
 });
 const RAYS = [[0, 0], [1, 0.3], [-1, 0.3], [0, 1], [0, -0.8]]; // offsets of the feelers in units of VIEW.size
 const WHISKERS = [0.3, -0.3]; // rad: walls that are about to come in between are met softly
+
+const ASIDE = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, 1.9, -1.9]; // rad: where to look for room when a wall is right behind
 
 const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 
@@ -31,6 +33,8 @@ export class CameraRig {
     this.reach = VIEW.dist; // ... and would be with nothing in the way
     this.lift = 0; // rad it rises over ground behind the hero
     this.tight = 0; // 0..1 how much walls press it
+    this.side = 1; // which way it slides along a wall
+    this.behind = false; // a trunk right behind the hero hides him
     this.hold = 0; // s since the last look by hand
     this.clear = 0; // s since something last pressed
     this.px = this.py = this.pz = 0; // the point it turns about
@@ -50,12 +54,18 @@ export class CameraRig {
   /** True while the camera belongs to a story or a battle. */
   get busy() { return this.source !== null; }
 
-  /** Straight behind the hero, without a blend: after a teleport or a cut. */
+  /** Straight behind the hero, or where there is room for it, without a blend: after a teleport or a cut. */
   snap(yaw = this.game.player.yaw) {
     const p = this.game.player;
-    this.yaw = yaw;
     this.pitch = VIEW.pitch;
     this.px = p.x; this.py = p.y + VIEW.head; this.pz = p.z;
+    this.yaw = yaw;
+    let best = 0;
+    for (const off of ASIDE) {
+      const free = this.open(yaw + off, -VIEW.pitch, this.want());
+      if (free > best + 0.6) { best = free; this.yaw = yaw + off; }
+      if (best > 3.4) break;
+    }
     this.hold = 9;
     this.lift = this.tight = this.fov = this.dipY = this.dipV = 0;
     this.snapped = true;
@@ -151,6 +161,13 @@ export class CameraRig {
       this.pitch += (pitch - this.pitch) * damp(dt, 1.3) * in01;
     }
 
+    const slide = Math.max(this.tight > 0.25 ? this.tight * 1.4 : 0, this.behind ? 1 : 0);
+    if (slide > 0 && this.hold > hands) { // a wall or a tree in its back: it moves round to where there is room
+      const e = -this.pitch, a = this.open(this.yaw + 0.5, e, 4), b = this.open(this.yaw - 0.5, e, 4);
+      if (Math.abs(a - b) > 0.25) this.side = a > b ? 1 : -1;
+      this.yaw += this.side * Math.min(1, slide) * 1.1 * dt;
+    }
+
     // The point it turns about follows softly, up and down more softly still: no jitter on stairs.
     const ty = p.y + VIEW.head, snapped = this.snapped;
     this.snapped = false;
@@ -171,7 +188,7 @@ export class CameraRig {
     const e0 = -this.pitch;
     for (let i = 1; i <= 5; i++) {
       const s = (want * i) / 5, rise = ground.heightAt(this.px - sy * s, this.pz - cy * s) - p.y;
-      if (rise > 0.2) up = Math.max(up, Math.atan2(rise + 0.75 - VIEW.head, s) - Math.max(e0, -0.12));
+      if (rise > 0.2) up = Math.max(up, Math.atan2(rise + 1.15 - VIEW.head, s) - Math.max(e0, -0.12));
     }
     up = clamp(up, 0, 0.75);
     this.lift += (up - this.lift) * (snapped ? 1 : damp(dt, up > this.lift ? 0.16 : 0.5));
@@ -181,9 +198,13 @@ export class CameraRig {
     const free = this.room(this.yaw, e, py, want, true);
     let soft = free;
     for (let i = 0; i < 2; i++) soft = Math.min(soft, Math.max(free * 0.6, this.room(this.yaw + WHISKERS[i], e, py, want, false) + 0.9));
+    // A trunk between them: close to the lens it comes in past it; close to the hero it moves round when he stands there.
+    const flat = want * Math.cos(e), tree = want * ground.trunk(this.px, this.pz, this.px - sy * flat, this.pz - cy * flat), past = want - tree < 2.6 && tree > 1.7;
+    this.behind = tree < want && !past && speed < 1;
+    if (tree < want && past) soft = Math.min(soft, tree - 0.35);
     const was = this.dist;
     if (free < this.dist) this.dist = free;
-    if (soft < this.dist) { this.dist += (soft - this.dist) * damp(dt, 0.25); this.clear = 0; }
+    if (soft < this.dist) { this.dist += Math.max((soft - this.dist) * damp(dt, 0.12), -13 * dt); this.clear = 0; }
     else if ((this.clear += dt) > VIEW.wait || snapped) this.dist += (soft - this.dist) * (snapped ? 1 : damp(dt, VIEW.out));
     if (free < was - 0.02) this.clear = 0;
     const press = clamp((2.6 - free) / 2, 0, 1);
@@ -195,7 +216,8 @@ export class CameraRig {
     if (y < least) y = least;
     // Aim: the turning point, tilted up a little so that the hero stands in the lower half and the way ahead shows.
     const tilt = (portrait ? VIEW.raisePortrait : VIEW.raise) * clamp(d / 3, 0, 1), ax = this.px - x, ay = py - y, az = this.pz - z, l = Math.sqrt(ax * ax + az * az) || 1e-3;
-    const a = clamp(Math.atan2(ay, l) + tilt, -1.45, 1.45), reach = Math.sqrt(l * l + ay * ay);
+    const free01 = 1 - clamp(this.tight * 1.5 - 0.5, 0, 1), over = Math.max(this.pitch, -0.7) - 0.06; // pressed: over his head, not at his feet
+    const a = clamp(over + (Math.atan2(ay, l) + tilt - over) * free01, -1.45, 1.45), reach = Math.max(1, Math.sqrt(l * l + ay * ay));
     view.from[0] = x; view.from[1] = y; view.from[2] = z;
     view.at[0] = x + (ax / l) * Math.cos(a) * reach; view.at[1] = y + Math.sin(a) * reach; view.at[2] = z + (az / l) * Math.cos(a) * reach;
     this.fov += (clamp((speed - 5) / 2, 0, 1) * VIEW.runFov - this.fov) * damp(dt, 0.35);
@@ -209,6 +231,9 @@ export class CameraRig {
     const a = this.game.player.actor;
     if (!on && a.visible) { a.visible = false; this.hid = a; } else if (on && this.hid) { this.hid.visible = true; this.hid = null; }
   }
+
+  /** room() with trees. */
+  open(yaw, e, want) { return Math.min(this.room(yaw, e, this.py, want, false), want * this.game.ground.trunk(this.px, this.pz, this.px - Math.sin(yaw) * want, this.pz - Math.cos(yaw) * want)); }
 
   /** Free distance behind the turning point in a direction (m), at most `want`. */
   room(yaw, e, py, want, wide) {

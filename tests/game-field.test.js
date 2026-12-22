@@ -230,15 +230,23 @@ test('camera: a wall behind the hero pulls it in at once and lets it out slowly'
   game.run(1);
   assert.ok(Math.abs(rig.dist - VIEW.dist) < 0.1);
   game.player.teleport(0, -2.5, 0);
+  assert.ok(rig.dist > 3, 'a cut looks for a side with room');
+  rig.yaw = 0; input.looking = true; // held there by hand
   game.run(0.5);
   assert.ok(rig.dist < 2.6 && rig.dist > 0.5, `${rig.dist}`);
   assert.ok(game.camera.position.y > 1.6, 'looks over the shoulder');
+  input.looking = false;
   const near = rig.dist;
   input.move.y = 1;
   game.run(0.2);
   assert.ok(rig.dist < near + 1.2);
-  game.run(5);
+  game.run(6);
   assert.ok(rig.dist > VIEW.dist * 0.95);
+  // Left alone with the wall in its back it slides along it.
+  game.player.teleport(0, -2.5, 0);
+  rig.yaw = 0; input.move.y = 0; input.looking = false;
+  game.run(4);
+  assert.ok(rig.dist > 2.4 && Math.abs(rig.yaw) > 0.5, `${rig.dist} m at ${deg(rig.yaw)} degrees`);
 });
 
 test('camera: shots, tracks and the way back', async () => {
