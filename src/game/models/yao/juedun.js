@@ -2,7 +2,7 @@
 // Paws the ground, puts its horns down and runs; when nothing happens it turns up its nose.
 import { makeRig } from '../../../assets/animals-kit.js';
 import { defineYao } from './define.js';
-import { PAIR, blob, cheek, clamp, disc, face, faceBones, limb, lod, mix, skin, smoothstep, spot, turned, twice } from './kit.js';
+import { PAIR, blob, cheek, clamp, disc, face, faceBones, limb, lod, made, mix, skin, smoothstep, spot, turned, twice } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
 const HIDE = '#c98a55', LOW = '#8f5a3e', MUD = '#6b4636', MUDDY = '#94644a', NOSE = '#f6d3a8', HORN = '#fff0d0', HOOF = '#4a3034', MOSS = '#7fa64a';
@@ -49,6 +49,7 @@ function build(level) {
     }
   }
   parts.push([limb([[0, 0.6, -0.42, 0.03], [0, 0.55, -0.53, 0.026], [0, 0.42, -0.57, 0.024], [0, 0.34, -0.575, 0.058], [0, 0.27, -0.56, 0.02]], { sides: lod(level, 7, 3), rings: lod(level, 7, 3), caps: 1, paint: (t) => mix(HIDE, MUD, smoothstep(0.5, 0.65, t)) }), 'tail']);
+  for (const p of parts) made('fur', p[0]);
   parts.push(...face(level, { eyes, mouth, rx: 0.066, ry: 0.079, iris: '#9a5a28', home: 'muzzle', smile: [0.05, -0.017], open: [0.055, 0.04], tilt: 10, brow: 1.1 }));
   return { rig, parts };
 }

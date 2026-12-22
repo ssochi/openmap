@@ -1,6 +1,8 @@
 // Viewer entry point. URL parameters:
 //   ?map=<name>            view maps/<name>.js
 //   ?gallery=<prefix>      asset gallery (all assets whose name starts with prefix)
+//   ?actors=<id,id,...>    creatures and people of the game on a lawn (&yaw=<degrees,...> one row each, &anim=walk, &t=<s>,
+//                          &level=0|1|2 of detail, &mood=happy, &plain=1 without surfaces)
 //   ?example=<name>        view examples/<name>.js (modeler showcases)
 //   &cam=x,y,z &look=x,y,z &fov=50      camera
 //   &preset=day|morning|sunset|night|overcast  &time=<seconds> (wind phase)  &tod=<hours> (time of day)
@@ -336,8 +338,36 @@ function collectStats(frameMs) {
 
 let autoProbe = AUTO_QUALITY ? { frames: 0, sum: 0 } : null;
 
+async function showActors(ids, rows) {
+  await import('../game/models/index.js');
+  const { ActorLayer, actorDef, actorIds } = await import('../game/actors.js');
+  const names = ids.flatMap((id) => (id.endsWith('*') ? actorIds().filter((a) => a.startsWith(id.slice(0, -1))) : [id]));
+  showGallery([], `actors: ${names.join(', ')}`);
+  const layer = new ActorLayer({ terrain: { heightAt: () => 0, normalAt: (x, z, v) => v.set(0, 1, 0) }, env: ctx.env, mobile: MOBILE });
+  scene.add(layer.object);
+  let x = 0, tall = 0, wide = 0;
+  const at = names.map((id) => { const d = actorDef(id), w = Math.max(d.radius * 2.6, d.height * 0.8); x += w; tall = Math.max(tall, d.height); wide = Math.max(wide, w); return x - w / 2; });
+  const list = rows.flatMap((yaw, r) => names.map((id, i) => layer.add(id, { x: at[i] - x / 2, z: -r * wide * 1.15, y: 0, yaw: (yaw * Math.PI) / 180 })));
+  const level = Number(params.get('level') ?? 0), anim = params.get('anim') || 'idle';
+  for (const s of layer.kinds.values()) { s.reach = s.reach.map((_, i) => (i >= level ? 1e9 : 0)); }
+  for (const a of list) { a.mood = params.get('mood') || 'calm'; a.speed = Number(params.get('speed') || 0); a.play(anim); a.seed = 0.3; a.time = 1; a.blend = 1; }
+  // Everybody holds the pose of the second &t=.
+  let left = Number(params.get('t') ?? 0.6);
+  while (SHOT && left > 0) { for (const a of list) a.step(1 / 30); left -= 1 / 30; }
+  const hold = SHOT ? 0 : 1, depth = (rows.length - 1) * wide * 1.15;
+  ctx.update = (dt) => layer.update(camera, dt * hold);
+  const size = Math.max(x / camera.aspect, tall * 1.25 + depth * 0.45), dist = (size / 2 / Math.tan((camera.fov * Math.PI) / 360)) * 1.12 + depth / 2;
+  controls.target.set(0, tall * 0.46, -depth / 2);
+  camera.position.set(dist * 0.1, tall * 0.5 + dist * 0.25, -depth / 2 + dist * 0.97);
+  camera.near = 0.05; camera.far = 200; camera.updateProjectionMatrix();
+  ctx.focus = controls.target.clone();
+  ctx.env.setShadowRange(Math.max(x, depth) + 4);
+}
+
 async function start() {
-  if (IS_MAP) {
+  if (params.has('actors')) {
+    await showActors(params.get('actors').split(','), (params.get('yaw') || '20').split(',').map(Number));
+  } else if (IS_MAP) {
     const { showMap } = await import('./mapView.js');
     await showMap(ctx, params.get('map'));
   } else if (params.has('example')) {

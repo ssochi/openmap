@@ -7,10 +7,12 @@
 //   spec, gloss    highlight strength and exponent (a crisp painted shape, not a blur)
 //   sky            how much of the sky the surface mirrors, more at grazing angles
 //   metal          0..1: highlight and mirror take the colour of the surface, its flat colour steps back
+//                  (below 0: how strongly it shines by itself)
 //   fuzz           light caught by hair and nap along the silhouette
 //   sub            light that bleeds through: a warm, wide terminator (skin, wax, leaves)
 //   pattern, size  procedural pattern and the size of its feature in metres
 //   paint, relief  how strongly the pattern colours the surface / bends its normal (metres of height)
+//   soft           half-width of the edge of the shade (0 = as the material says): wide on hair and nap
 //   hair           highlight that runs around like the ring on combed hair, instead of a spot
 import { Vector3, Vector4 } from 'three';
 
@@ -18,27 +20,28 @@ const PATTERNS = { none: 0, fur: 1, weave: 2, clay: 3, metal: 4, glaze: 5, feath
 
 export const SURFACES = {
   plain: {},
-  fur: { fuzz: 0.85, sub: 0.25, pattern: 'fur', size: 0.03, paint: 0.34, relief: 0.004 },
-  feather: { fuzz: 0.5, sub: 0.15, spec: 0.12, gloss: 14, pattern: 'feather', size: 0.055, paint: 0.24, relief: 0.004 },
-  skin: { sub: 0.6, spec: 0.1, gloss: 18, pattern: 'skin', size: 0.05, paint: 0.1 },
-  hair: { fuzz: 0.2, spec: 0.75, gloss: 26, hair: 1, pattern: 'hair', size: 0.012, paint: 0.26, relief: 0.0014 },
-  cloth: { fuzz: 0.4, pattern: 'weave', size: 0.011, paint: 0.16, relief: 0.0007 },
+  fur: { soft: 0.24, fuzz: 0.85, sub: 0.25, pattern: 'fur', size: 0.03, paint: 0.34, relief: 0.004 },
+  feather: { soft: 0.18, fuzz: 0.5, sub: 0.15, spec: 0.12, gloss: 14, pattern: 'feather', size: 0.055, paint: 0.24, relief: 0.004 },
+  skin: { soft: 0.14, sub: 0.6, spec: 0.1, gloss: 18, pattern: 'skin', size: 0.05, paint: 0.1 },
+  hair: { soft: 0.16, fuzz: 0.2, spec: 0.75, gloss: 26, hair: 1, pattern: 'hair', size: 0.012, paint: 0.26, relief: 0.0014 },
+  cloth: { soft: 0.16, fuzz: 0.4, pattern: 'weave', size: 0.011, paint: 0.16, relief: 0.0007 },
   silk: { fuzz: 0.25, spec: 0.35, gloss: 9, sky: 0.1, pattern: 'weave', size: 0.006, paint: 0.06 },
   leather: { spec: 0.4, gloss: 16, sky: 0.06, pattern: 'clay', size: 0.016, paint: 0.16, relief: 0.0008 },
   iron: { spec: 0.9, gloss: 22, sky: 0.45, metal: 0.55, pattern: 'metal', size: 0.05, paint: 0.24, relief: 0.0022 },
   brass: { spec: 1.6, gloss: 40, sky: 0.7, metal: 0.9, pattern: 'metal', size: 0.07, paint: 0.12, relief: 0.0008 },
   enamel: { spec: 1.7, gloss: 90, sky: 0.42, pattern: 'glaze', size: 0.09, paint: 0.05, relief: 0.0006 },
-  clay: { fuzz: 0.12, pattern: 'clay', size: 0.03, paint: 0.26, relief: 0.0022 },
+  clay: { soft: 0.14, fuzz: 0.12, pattern: 'clay', size: 0.03, paint: 0.26, relief: 0.0022 },
   horn: { spec: 0.6, gloss: 28, sky: 0.12, sub: 0.25, pattern: 'grain', size: 0.016, paint: 0.2, relief: 0.0008 },
   shell: { spec: 1.0, gloss: 46, sky: 0.22, sub: 0.15, pattern: 'clay', size: 0.04, paint: 0.16, relief: 0.0012 },
-  leaf: { spec: 0.35, gloss: 14, sub: 0.7, pattern: 'grain', size: 0.02, paint: 0.16, relief: 0.0008 },
-  wood: { spec: 0.12, gloss: 14, pattern: 'grain', size: 0.026, paint: 0.3, relief: 0.0016 },
-  straw: { fuzz: 0.35, spec: 0.2, gloss: 10, pattern: 'straw', size: 0.013, paint: 0.32, relief: 0.002 },
+  leaf: { soft: 0.2, spec: 0.35, gloss: 14, sub: 0.7, pattern: 'grain', size: 0.02, paint: 0.16, relief: 0.0008 },
+  wood: { soft: 0.12, spec: 0.12, gloss: 14, pattern: 'grain', size: 0.026, paint: 0.3, relief: 0.0016 },
+  straw: { soft: 0.2, fuzz: 0.35, spec: 0.2, gloss: 10, pattern: 'straw', size: 0.013, paint: 0.32, relief: 0.002 },
   rubber: { spec: 0.4, gloss: 12, sky: 0.08 },
   wet: { spec: 2.4, gloss: 160, sky: 0.3 }, // eyes, noses, tongues
-  stone: { pattern: 'clay', size: 0.06, paint: 0.34, relief: 0.005 },
+  stone: { soft: 0.12, pattern: 'clay', size: 0.06, paint: 0.34, relief: 0.005 },
   paint: { spec: 0.7, gloss: 50, sky: 0.2, pattern: 'glaze', size: 0.3, paint: 0.05 }, // lacquered sheet metal, cars, doors
-  plaster: { pattern: 'clay', size: 0.12, paint: 0.13, relief: 0.003 },
+  plaster: { soft: 0.12, pattern: 'clay', size: 0.12, paint: 0.13, relief: 0.003 },
+  glow: { metal: -1.1 }, // fire, lamps: shines by itself, day and night
   glass: { spec: 2.2, gloss: 140, sky: 0.85 },
 };
 export const SURFACE_NAMES = Object.keys(SURFACES);
@@ -58,7 +61,7 @@ for (let i = 0; i < 24; i++) {
   table.push(
     new Vector4(s.spec ?? 0, s.gloss ?? 24, s.sky ?? 0, s.metal ?? 0),
     new Vector4(s.fuzz ?? 0, s.sub ?? 0, PATTERNS[s.pattern ?? 'none'], 1 / (s.size ?? 0.05)),
-    new Vector4(s.paint ?? 0, s.relief ?? 0, s.hair ?? 0, 0),
+    new Vector4(s.paint ?? 0, s.relief ?? 0, s.hair ?? 0, s.soft ?? 0),
   );
 }
 /** Shared by every material with surfaces. */
@@ -163,7 +166,8 @@ export const SURFACE_LIGHT = /* glsl */ `
   vec3 aoTint = mix(albedo * 0.55 + vec3(0.1, 0.05, 0.05), vec3(1.0), ao);
   reflectedLight.indirectDiffuse *= ao * mix(vec3(1.0), aoTint, 0.5);
   reflectedLight.directDiffuse *= mix(1.0, ao, 0.45);
-  float metal = olSurfA.w;
+  float metal = max(olSurfA.w, 0.0);
+  if (olSurfA.w < 0.0) { totalEmissiveRadiance -= albedo * olSurfA.w; reflectedLight.directDiffuse *= 0.25; reflectedLight.indirectDiffuse *= 0.4; }
   reflectedLight.directDiffuse *= 1.0 - metal * 0.6;
   reflectedLight.indirectDiffuse *= 1.0 - metal * 0.55;
   // Light that bleeds through the edge of the shade.
@@ -177,6 +181,7 @@ export const SURFACE_LIGHT = /* glsl */ `
     float f = pow(1.0 - olFace, 2.2) * (0.35 + 0.65 * clamp(ndl * 0.7 + 0.4, 0.0, 1.0)) * mix(0.45, 1.0, olSunVis);
     reflectedLight.directDiffuse += (uSunColor * 0.07 + uAmbientSky * 0.12) * (albedo * 0.8 + 0.12) * (f * olSurfB.x * ao);
   }
+  vec3 olShine = vec3(0.0); // the toon shader has no specular sum: it goes on top of the diffuse one
   // Highlight: a crisp shape; combed hair wears it as a ring.
   if (olSurfA.x > 0.0) {
     vec3 H = normalize(L + olV);
@@ -191,15 +196,16 @@ export const SURFACE_LIGHT = /* glsl */ `
       s = pow(clamp(dot(olN, H), 0.0, 1.0), olSurfA.y);
       s = smoothstep(0.3, 0.62, s) * 0.75 + s * 0.25;
     }
-    reflectedLight.directSpecular += uSunColor * hue * (s * olSurfA.x * 0.2 * olSunVis * step(0.0, ndl) * ao);
+    olShine += uSunColor * hue * (s * olSurfA.x * 0.2 * olSunVis * step(0.0, ndl) * ao);
   }
   if (olSurfA.z > 0.0) {
     vec3 mirror = olMirror(reflect(-olV, olN)) * mix(vec3(1.0), albedo * 1.7, metal);
     float k = olSurfA.z * mix(mix(0.12, 0.6, metal), 1.0, olGraze) * mix(0.55, 1.0, olSunVis) * ao;
     reflectedLight.directDiffuse *= 1.0 - k * 0.5;
     reflectedLight.indirectDiffuse *= 1.0 - k * 0.5;
-    reflectedLight.indirectSpecular += mirror * k;
+    olShine += mirror * k;
   }
+  reflectedLight.directDiffuse += olShine;
 }
 `;
 

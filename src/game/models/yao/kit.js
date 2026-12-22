@@ -11,7 +11,7 @@ import { bead, onBone } from '../../../assets/animals-kit.js';
 export { TAU, clamp, color, lerp, smoothstep, bead, onBone };
 export const DEG = Math.PI / 180;
 export const mix = (a, b, t) => color(a).clone().lerp(color(b), clamp(t));
-const THIN = [1, 0.58, 0.3];
+const THIN = [1.6, 0.8, 0.3];
 /** Segment count of a level: n at level 0, never below `min`. */
 export const lod = (level, n, min = 3) => Math.max(min, Math.round(n * THIN[level]));
 
@@ -105,6 +105,9 @@ export function limb(rows, { sides = 8, rings = 6, flat = 1, face = [0, 0, 1], p
   });
   return outward(m);
 }
+
+/** Says what a part is made of (src/render/surfaces.js): made('enamel', cup). */
+export const made = (surface, mesh) => mesh.material({ surface });
 
 /** Multiplies the colours of what lies low (below y1, fully at y0) by a tint: a painted, warm contact shade. */
 export function ground(mesh, y0, y1, tint = '#c79aa0', k = 1) {

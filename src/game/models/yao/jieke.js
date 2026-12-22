@@ -3,7 +3,7 @@
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { DEG, PAIR, blob, cheek, clamp, disc, face, faceBones, limb, lod, mix, skin, smoothstep, spot, turn, turned, twice } from './kit.js';
+import { DEG, PAIR, blob, cheek, clamp, disc, face, faceBones, limb, lod, made, mix, skin, smoothstep, spot, turn, turned, twice } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
 const CRAB = '#35aebd', DARK = '#1f7a94', PALE = '#ffe8c6', CORAL = '#ff7d5e', ENAMEL = '#fbf7ec', BLUE = '#2d62ab', IRON = '#3a3f52';
@@ -33,7 +33,7 @@ function mug(level) {
       parts.push(disc(spot(hit, { yaw, y }), { rx: s, ry: s * 0.8, lift: 0.0025, rings: 1, sides: level ? 5 : 8, form: (a) => 0.85 + 0.2 * Math.sin(a * 3 + k), paint: (q) => (q > 0.9 ? '#8a7468' : IRON) }));
     }
   }
-  return parts.map(seat);
+  return parts.map((m) => made('enamel', seat(m)));
 }
 
 function build(level) {
@@ -72,6 +72,7 @@ function build(level) {
     parts.push([jaw(-1), `arm${n}`], [jaw(1), `claw${n}`]);
     if (level < 2) parts.push([cheek(spot(hit, { yaw: s * 36, y: 0.128, axis: [0, 0.1] }), 0.023, CORAL, coat, level, 0.9), 'body']);
   }
+  for (const p of parts) if (p[1] !== 'shell') made('shell', p[0]);
   parts.push(...face(level, { eyes, mouth, rx: 0.037, ry: 0.044, iris: '#2a7fb0', home: 'body', smile: [0.02, 0.009], open: [0.024, 0.022] }));
   return { rig, parts };
 }

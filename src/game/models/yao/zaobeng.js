@@ -2,7 +2,7 @@
 // and the fire inside shines out of the gap. When it grows up the lid stays open and the fire comes out.
 import { makeRig } from '../../../assets/animals-kit.js';
 import { defineYao } from './define.js';
-import { blob, cheek, disc, face, faceBones, limb, lod, mix, PAIR, skin, smoothstep, spot, turned, twice } from './kit.js';
+import { blob, cheek, disc, face, faceBones, limb, lod, made, mix, PAIR, skin, smoothstep, spot, turned, twice } from './kit.js';
 import { bump, clamp, habit, hold, key, lerp, max, sin, wave } from './motion.js';
 
 const SMALL = {
@@ -38,7 +38,7 @@ function build(S, level) {
     ...twice('knee', (s, n) => ({ parent: `hip${n}`, pivot: s3([s * 0.21, 0.29, -0.135]), axis: 'x', channel: 2 })),
     ...faceBones('pot', { eyes, mouth }),
   });
-  parts.push([body, 'pot']);
+  parts.push([made('clay', body), 'pot']);
 
   // Rim of the pot and the embers in it.
   const lip = [[rr - 0.012, ry - 0.014], [rr + 0.018, ry - 0.006], [rr + 0.014, ry + 0.016], [rr - 0.014, ry + 0.018]];
@@ -52,7 +52,7 @@ function build(S, level) {
     const y = p.y / k - y0;
     return t < 0.2 ? mix('#ffb03a', '#a8482e', t * 6) : y < 0.026 ? mix('#a9aec0', S.iron, smoothstep(0.014, 0.026, y)) : mix(S.iron, '#969db6', smoothstep(0.02, S.dome, y) * 0.8);
   } });
-  parts.push([cap, 'lid']);
+  parts.push([made('iron', cap), 'lid']);
   // Vents: the fire shows through the iron from above, too.
   if (level < 2) {
     const top = skin(cap);
@@ -84,6 +84,7 @@ function build(S, level) {
     parts.push([limb([[s * 0.207, 0.034, -0.13, 0.03], [s * 0.215, 0.037, -0.04, 0.037], [s * 0.225, 0.032, 0.05, 0.031]].map((v) => s3(v)), { sides: lod(level, 7, 4), rings: lod(level, 2, 1), caps: level ? 1 : 2, both: true, paint: (t, p) => mix('#4a2028', S.feet, smoothstep(0, 0.06 * k, p.y)) }), `knee${n}`]);
   }
 
+  for (const p of parts) if (/feeler|arm|hip|knee/.test(p[1])) made('shell', p[0]);
   parts.push(...face(level, { eyes, mouth, rx: S.eye[0] * k, ry: S.eye[1] * k, iris: '#e0702a', home: 'pot', smile: [0.02 * k, 0.012 * k], open: [0.027 * k, 0.026 * k], tilt: -4, brow: big ? 1.25 : 1 }));
   if (level < 2) for (const s of [1, -1]) parts.push([cheek(spot(hit, { yaw: s * 50, y: (S.mouthY + 0.004) * k }), 0.027 * k, S.blush, coat, level), 'pot']);
   return { rig, parts };

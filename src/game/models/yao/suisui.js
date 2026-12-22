@@ -2,7 +2,7 @@
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { PAIR, cheek, clamp, disc, face, faceBones, limb, lod, mix, skin, smoothstep, spot, turned, twice } from './kit.js';
+import { PAIR, cheek, clamp, disc, face, faceBones, limb, lod, made, mix, skin, smoothstep, spot, turned, twice } from './kit.js';
 import { bump, habit, hold, max, wave } from './motion.js';
 
 const PIG = '#ffc183', LOW = '#e08a55', SNOUT = '#ff9f86', SOIL = '#7d5138', SOIL2 = '#a87047', SPROUT = '#8fd04c', STEM = '#4e9e3e', GRAIN = '#ffd257', TROTTER = '#8a4f42';
@@ -57,6 +57,7 @@ function build(level) {
     if (level < 2) parts.push([cheek(spot(hit, { yaw: s * 46, y: 0.345 }), 0.056, '#ff7f6c', coat, level, 0.85), 'body']);
   }
   if (level < 2) parts.push([limb(Array.from({ length: 8 }, (_, i) => { const k = i / 7, q = k * 8.5; return [0.036 * Math.sin(q) * Math.min(1, k * 3), 0.4 + 0.036 * (1 - Math.cos(q)) + 0.015 * k, -0.35 - 0.13 * k, 0.025 - 0.011 * k]; }), { sides: level ? 3 : 4, rings: level ? 6 : 9, caps: 1, paint: (t) => mix(PIG, SNOUT, t) }), 'body']);
+  for (const p of parts) made('fur', p[0]);
   parts.push(...face(level, { eyes, mouth, rx: 0.047, ry: 0.062, iris: '#8a6a22', home: 'body', smile: [0.03, 0.012], open: [0.036, 0.034], tilt: -6 }));
   return { rig, parts };
 }

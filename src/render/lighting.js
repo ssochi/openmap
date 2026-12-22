@@ -344,7 +344,7 @@ const LIT_LIGHTS = /* glsl */ `
     #else
     float wobble = (olNoise3(vOmLocal * 2.3 + vOmOrigin * 0.37) - 0.5) * uOmShade.w * 2.0;
     #endif
-    float band = olDiffuse(ndl + wobble, uOmShade.x, uOmShade.y, uOmShade.z);
+    float band = olDiffuse(ndl + wobble, uOmShade.x, OL_SOFTNESS, uOmShade.z);
     float shadow = olSunShadow(vOmWorld, olN, vViewPosition.z);
     float cloud = vOmCloud;
     olSunVis = shadow * cloud;
@@ -487,7 +487,7 @@ export function applyLighting(material, { key = 'om-lit', lit = {}, uniforms = {
     vs = vs.replace('void main() {', `${LIT_VERTEX_PARS}${surface ? SURFACE_VERTEX_PARS : ''}\nvoid main() {\n  vOmLocal = position;${surface ? surfaceVertex(surface === 'vertex') : ''}`);
     vs = replaceOrThrow(vs, '#include <project_vertex>', LIT_VERTEX, 'vertex');
     fs = fs.replace('#include <shadowmap_pars_fragment>', shadowPars());
-    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\n#define OL_RELIEF_SCALE ${surface ? '1.0' : 'vOmScale'}\n#define OL_PATTERN_SCALE ${surface === 'vertex' ? '1.0' : 'vOmScale'}\n${surface ? SURFACE_PARS : ''}\nvoid main() {`);
+    fs = fs.replace('void main() {', `${LIT_FRAGMENT_PARS}\n#define OL_RELIEF_SCALE ${surface ? '1.0' : 'vOmScale'}\n#define OL_SOFTNESS ${surface ? 'max(uOmShade.y, olSurfC.w)' : 'uOmShade.y'}\n#define OL_PATTERN_SCALE ${surface === 'vertex' ? '1.0' : 'vOmScale'}\n${surface ? SURFACE_PARS : ''}\nvoid main() {`);
     if (isFaded(material)) fs = replaceOrThrow(fs, '#include <clipping_planes_fragment>', LIT_FADE, 'fragment');
     fs = replaceOrThrow(fs, '#include <emissivemap_fragment>', LIT_EMISSIVE, 'fragment');
     fs = replaceOrThrow(fs, '#include <lights_toon_fragment>', surface ? LIT_DETAIL.replace(LIT_PAINT, LIT_SURFACE_PAINT) : LIT_DETAIL, 'fragment');
