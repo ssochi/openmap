@@ -228,7 +228,7 @@ test('terrain program: baked fields, gated layers, tier variants and hooks', () 
     const m = mobile.fragmentShader;
     const mob = m.slice(m.indexOf('#ifdef OM_MOBILE\n    // One projection'), m.indexOf('#else', m.indexOf('#ifdef OM_MOBILE\n    // One projection')));
     assert.equal((mob.match(/omCells\(/g) || []).length, 1);
-    assert.match(m, /#ifdef OM_MOBILE\s*dirt \*= 0\.978;/);
+    assert.match(m, /#ifndef OM_MOBILE\s*vec2 peb = omCells/); // no stones in the dirt on phones
   } finally {
     resetShaderTier();
   }

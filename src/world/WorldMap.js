@@ -9,6 +9,7 @@
 import { Group, Vector3 } from 'three';
 import { Environment } from '../render/environment.js';
 import { RENDER_ORDER } from '../render/order.js';
+import { isMobileTier } from '../render/tier.js';
 import { smoothstep, lerp, Noise } from '../modeler/math.js';
 import { Terrain } from './Terrain.js';
 import { TerrainLod } from './TerrainChunks.js';
@@ -340,7 +341,7 @@ export class WorldMap {
    * horizon(false) removes it.
    */
   horizon(options = {}) {
-    this.horizonOptions = options === false ? null : { ...this.horizonOptions, ...options };
+    this.horizonOptions = options === false ? false : { ...this.horizonOptions, ...options };
     return this;
   }
 
@@ -350,6 +351,16 @@ export class WorldMap {
    */
   lightShafts(options = {}) {
     (this.shaftOptions ||= []).push({ seed: this.shaftOptions?.length + 1 || 1, ...options });
+    return this;
+  }
+
+  /**
+   * A warm local light without shadows (camp fire, lantern), flickering unless flicker is 0:
+   *   light({ x, z, height: 0.9, color: '#ff9a4c', intensity: 5, range: 13, flicker: 0.22 })
+   * Every light costs all lit pixels a little: a few per map (phones use the first two).
+   */
+  light(options = {}) {
+    (this.lightOptions ||= []).push({ x: 0, z: 0, height: 0.9, color: '#ff9a4c', intensity: 5, range: 13, flicker: 0.22, ...options });
     return this;
   }
 
@@ -432,8 +443,10 @@ export class WorldMap {
     ground.uCanopy.value = createCanopyTexture(terrain, this.scatterer.instances, footprint, Math.min(1024, Math.max(256, Math.round(terrain.size / 2))));
     ground.uCanopyParams.value.set(1 / terrain.size, this.forestShade ?? 1);
 
-    if (this.horizonOptions) {
-      const sea = this.waters.find((w) => w.kind === 'sea');
+    const sea = this.waters.find((w) => w.kind === 'sea');
+    // Without a horizon of its own a map still gets rolling ground beyond its border (horizon(false): nothing).
+    const horizon = this.horizonOptions ?? (sea || this.horizonOptions === false ? null : { ranges: false, layers: 1 });
+    if (horizon) {
       let level = sea ? sea.level - 0.5 : 0;
       if (!sea) {
         // Mean height of the map border.
@@ -445,7 +458,7 @@ export class WorldMap {
       group.add(createBackdrop({
         size: terrain.size, level, hasSea: !!sea, palette: { ...DEFAULT_PALETTE, ...this.palette },
         edgeHeight: (x, z) => terrain.heightAt(x, z),
-      }, this.horizonOptions));
+      }, horizon));
     }
 
     let grass = null;
@@ -462,11 +475,16 @@ export class WorldMap {
       if (beams) group.add(beams);
     }
 
+    if (env) {
+      for (const o of (this.lightOptions || []).slice(0, isMobileTier() ? 2 : 8)) {
+        env.addLight({ position: [o.x, o.y ?? terrain.heightAt(o.x, o.z) + o.height, o.z], color: o.color, intensity: o.intensity, distance: o.range, flicker: o.flicker });
+      }
+    }
+
     group.traverse(freeze);
     // Grass tiles stream in and out: freeze them as they arrive.
     if (grass) for (const g of [grass.object, grass.near?.object]) g?.addEventListener('childadded', freezeAdded);
     scene.add(group);
-    const sea = this.waters.find((w) => w.kind === 'sea');
     const seaLevel = sea ? sea.level : -Infinity;
     const focus = new Vector3();
     const dir = new Vector3();

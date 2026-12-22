@@ -189,8 +189,9 @@ test('backdrop builds layered ranges outside the map', () => {
     const p = m.geometry.attributes.position;
     for (let i = 0; i < p.count; i++) {
       assert.ok(Number.isFinite(p.getX(i)) && Number.isFinite(p.getY(i)) && Number.isFinite(p.getZ(i)));
-      // Nothing reaches into the square map.
-      assert.ok(Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))) >= 255.9);
+      // Nothing reaches into the square map, except the first row of the ground: it runs on well below the border.
+      const under = m.name === 'backdrop-ground' && p.getY(i) < 12 - 8;
+      assert.ok(under || Math.max(Math.abs(p.getX(i)), Math.abs(p.getZ(i))) >= 255.9);
       top = Math.max(top, p.getY(i));
     }
   }

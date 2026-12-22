@@ -801,9 +801,9 @@ defineAsset('camp.fire', {
     // Flames: nested twisting tongues, pale at the heart.
     const flames = [];
     const tongue = (x, z, r, h, c0, c1, sides) => {
-      const m = new PolyMesh(), lv = [[0.0, 0.55], [0.18, 1], [0.42, 0.78], [0.7, 0.36]], ph = rng() * TAU, lean = V(rng.range(-0.16, 0.16), 0, rng.range(-0.16, 0.16)).multiplyScalar(h), rr = [];
+      const m = new PolyMesh(), lv = [[0.0, 0.62], [0.16, 1], [0.38, 0.86], [0.68, 0.4]], ph = rng() * TAU, lean = V(rng.range(-0.16, 0.16), 0, rng.range(-0.16, 0.16)).multiplyScalar(h), rr = [];
       lv.forEach(([t, s], i) => rr.push(Array.from({ length: sides }, (_, j) => {
-        const a = ph + (j / sides) * TAU + t * 1.3, q = r * s * (j % 2 ? 0.72 : 1);
+        const a = ph + (j / sides) * TAU + t * 1.1, q = r * s * (j % 2 ? 0.86 : 1);
         const v = new Vert(V(x + Math.cos(a) * q + lean.x * t * t, 0.05 + h * t, z + Math.sin(a) * q + lean.z * t * t));
         v.col = c0.clone().lerp(c1, clamp(t * 1.25 - 0.05)); v.wind = 0.02 + t * t * 0.09;
         return v;
@@ -815,8 +815,8 @@ defineAsset('camp.fire', {
       return m.shadeSmooth(180);
     };
     const cf = col(p.flame), cc = col(p.core), red = col('#e8571c');
-    flames.push(tongue(0, 0, R * 0.27, R * 1.2, cc, cf, 6));
-    for (let i = 0; i < 3; i++) { const a = b0 + 0.6 + (i / 3) * TAU; flames.push(tongue(Math.cos(a) * R * 0.24, Math.sin(a) * R * 0.24, R * rng.range(0.13, 0.18), R * rng.range(0.7, 1.05), cf, red, 4)); }
+    flames.push(tongue(0, 0, R * 0.34, R * 1.25, cc, cf, 7));
+    for (let i = 0; i < 4; i++) { const a = b0 + 0.6 + (i / 4) * TAU; flames.push(tongue(Math.cos(a) * R * 0.26, Math.sin(a) * R * 0.26, R * rng.range(0.15, 0.21), R * rng.range(0.55, 0.95), cf, red, 5)); }
     const fire = merge(flames).material({ color: '#ffffff', emissive: p.flame, emissiveIntensity: 0.8, pulse: { amount: 0.35, speed: 5.5 }, soft: true, rim: 0, wind: 1, detail: 'none', castShadow: false });
     return merge([solid, mound, fire]);
   },

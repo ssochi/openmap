@@ -20,8 +20,8 @@ export const DEFAULT_PALETTE = {
   grassA: '#7fb53c', // sunny meadow green
   grassB: '#5d9a35', // deeper green patches
   grassDry: '#a9bd4e', // yellowish dry patches
-  dirt: '#9b7a50',
-  dirtDark: '#7d6040',
+  dirt: '#b09a6c',
+  dirtDark: '#8f7a52',
   sand: '#dccb96',
   rockA: '#8b867a', // rock light
   rockB: '#68635a', // rock dark / strata
@@ -149,6 +149,13 @@ varying vec3 vOmNormal;
 uniform sampler2D uTerrainNormalMap;  // RG16F normal.xz at map-local xz
 uniform vec4 uTerrainNormalParams;    // x: uv per metre, y: uv offset (as uGroundFieldsParams)
 varying float vOmCoarse;              // 0: drawn at full resolution, 1: coarser
+/** 1 - cos(slope) averaged over about three grid cells each way. */
+float omWideSlope(vec2 xz) {
+  vec2 uv = xz * uTerrainNormalParams.x + uTerrainNormalParams.y, d = 1.1 / vec2(textureSize(uTerrainNormalMap, 0));
+  vec2 a = textureLod(uTerrainNormalMap, uv + d, 0.0).rg, b = textureLod(uTerrainNormalMap, uv - d, 0.0).rg;
+  vec2 c = textureLod(uTerrainNormalMap, uv + vec2(d.x, -d.y), 0.0).rg, e = textureLod(uTerrainNormalMap, uv - vec2(d.x, -d.y), 0.0).rg;
+  return 1.0 - dot(sqrt(max(vec4(0.0), 1.0 - vec4(dot(a, a), dot(b, b), dot(c, c), dot(e, e)))), vec4(0.25));
+}
 vec3 omTerrainNormal(vec3 p) {
   vec2 xz = texture(uTerrainNormalMap, p.xz * uTerrainNormalParams.x + uTerrainNormalParams.y).rg;
   vec3 n = normalize(vec3(xz.x, sqrt(max(0.0, 1.0 - dot(xz, xz))), xz.y));
@@ -204,13 +211,12 @@ const TERRAIN_COLOR = /* glsl */ `
   vec3 col = omLawnColorFields(wp.xz, gf.xy);
 
   if (splat.r > 0.15) {
-    // Dirt: two tones plus scattered pebbly specks.
-    vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid));
-#ifdef OM_MOBILE
-    dirt *= 0.978; // phones: no pebbles (this is their mean darkening) and no fine speckle (mean 1)
-#else
-    vec2 peb = omCells(wp.xz * 2.3);
-    dirt *= 1.0 - 0.14 * step(0.82, peb.y) * smoothstep(0.0, 0.12, peb.x);
+    // Dirt: two tones, trodden paler towards the middle of a path, with a few small stones pressed into it.
+    vec3 dirt = mix(uDirtDark, uDirt, smoothstep(0.3, 0.7, mid)) * (0.94 + 0.12 * smoothstep(0.55, 1.0, splat.r));
+#ifndef OM_MOBILE
+    vec2 peb = omCells(wp.xz * 8.5 + (fine - 0.5) * 0.5);
+    float stone = step(0.88, peb.y) * smoothstep(0.12, 0.3, peb.x), rimS = step(0.88, peb.y) * smoothstep(0.0, 0.14, peb.x) - stone;
+    dirt = mix(dirt, vec3(dot(dirt, vec3(0.34))) * 1.18, stone * 0.55) * (1.0 - 0.16 * rimS);
     dirt *= 0.95 + 0.1 * omNoise(wp.xz * 3.1);
 #endif
     // Patchy boundary: blotches a few metres across, a little fine breakup on their rims.
@@ -221,6 +227,11 @@ const TERRAIN_COLOR = /* glsl */ `
 
   // Rock: painted, or wherever the ground is steep.
   float slope = 1.0 - wn.y;
+  #ifdef OM_TERRAIN_NORMALMAP
+  // Near the threshold average over the neighbouring grid cells: a narrow step running diagonally across the
+  // grid would otherwise show its cells as a zigzag of bare patches.
+  if (abs(slope - uRockSlope) < 0.16) slope = mix(slope, omWideSlope(wp.xz), 0.85);
+  #endif
   float rockW = smoothstep(uRockSlope - 0.035, uRockSlope + 0.035, slope + (mid - 0.5) * 0.1 + (fine - 0.5) * 0.04);
   rockW = max(rockW, omEdge(splat.b, fine, 0.1));
   if (rockW > 0.0) {

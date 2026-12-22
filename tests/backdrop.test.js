@@ -49,3 +49,19 @@ test('phones get lighter backdrop meshes', () => {
     assert.ok(tris() < 32000 && tris() < full * 0.6, `${tris()} of ${full}`);
   } finally { resetShaderTier(); }
 });
+
+test('ground beyond the map: starts beneath the border and stays under it, so no sky shows between the two', () => {
+  const size = 512, edgeHeight = (x, z) => 10 + 6 * Math.sin(x * 0.21) * Math.cos(z * 0.17);
+  const g = createBackdrop({ size, level: 0, edgeHeight }, { ranges: false, layers: 1 });
+  assert.deepEqual(g.children.map((c) => c.name), ['backdrop-ground']);
+  const p = g.children[0].geometry.attributes.position;
+  let inside = 0;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), m = Math.max(Math.abs(x), Math.abs(z));
+    if (m > size / 2 + 0.01) continue;
+    if (m < size / 2 - 1) inside++;
+    assert.ok(p.getY(i) <= edgeHeight(x * (size / 2) / m, z * (size / 2) / m) + 0.1, `above the border at ${x}, ${z}`);
+  }
+  assert.ok(inside > 90, 'one row lies under the map');
+  disposeBackdrop(g);
+});

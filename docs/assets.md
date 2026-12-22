@@ -198,7 +198,7 @@
 
 | 名称 | 说明 | 尺寸（宽×高，米） | 占地半径 | 三角形 | 参数（默认值） |
 | --- | --- | --- | --- | --- | --- |
-| `camp.fire` | Camp fire (~1.2 m): a ring of soot-stained stones, charred logs leaning together over glowing embers and pulsing flames (lit: 0 for a cold hearth). | 1.2 × 0.8 | 0.65 | 585 | `size: 0.6`<br/>`lit: 1`<br/>`flame: "#ff9a3c"`<br/>`core: "#ffe08a"`<br/>`wood: ["#3a322b","#7d6c58"]`<br/>`base: "#6a655c"`<br/>`top: "#aba595"` |
+| `camp.fire` | Camp fire (~1.2 m): a ring of soot-stained stones, charred logs leaning together over glowing embers and pulsing flames (lit: 0 for a cold hearth). | 1.2 × 0.8 | 0.65 | 648 | `size: 0.6`<br/>`lit: 1`<br/>`flame: "#ff9a3c"`<br/>`core: "#ffe08a"`<br/>`wood: ["#3a322b","#7d6c58"]`<br/>`base: "#6a655c"`<br/>`top: "#aba595"` |
 | `camp.leanto` | Lean-to shelter (~3 m wide, 1.9 m high) open towards +Z: forked posts, a ridge pole and rafters under a patched, sagging cloth held by ropes and pegs, with a bedroll on straw inside. | 3.4 × 2.3 | 1.9 | 638 | `width: 2.8`<br/>`height: 1.85`<br/>`depth: 2.2`<br/>`cloth: "#c9b68f"`<br/>`patch: "#8f9a78"`<br/>`blanket: "#8c5f4a"`<br/>`wood: ["#6b5f50","#b3a288"]` |
 | `camp.firewood` | Stack of split firewood (~1.4 m wide, 0.75 m high) held by two stakes, bark up on the top row, a few billets fallen in front. | 1.6 × 1.1 | 0.85 | 572 | `width: 1.4`<br/>`height: 0.75`<br/>`length: 0.5`<br/>`bark: ["#574c40","#9c8b74"]`<br/>`wood: ["#e6d5b0","#cdb68c","#a98c62"]` |
 
