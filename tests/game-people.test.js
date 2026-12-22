@@ -174,3 +174,7 @@ test('the heads of hair of the heroes are few closed shapes: a clean outline fro
     for (let i = 1; i < rows; i++) if (wide[i] && wide[i - 1]) assert.ok(Math.abs(wide[i] - wide[i - 1]) < 0.06, `${id}: outline ${wide.map((v) => v.toFixed(3))}`);
   }
 });
+
+test('the heroes keep the brush in the hand when they bring the drawn talisman down', () => {
+  for (const id of ['hero-mang', 'hero-dong']) for (const anim of ['draw', 'stamp']) assert.equal(Math.floor(pose(id, actor({ anim, animTime: 0.4, duration: DURATION[anim], time: 0.5 }))[CH.lid] / LID_TURN + 1e-6), 1, `${id} ${anim}`);
+});

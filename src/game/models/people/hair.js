@@ -8,11 +8,11 @@ import { CLOTH, HAIR, TAU, ball, clamp, flow, hoop, lerp, made, mix, outwards, s
  * Colour of hair: deep at the roots and between the locks (k = 1), warmer towards the tips, and a broad, faint band of
  * light around the crown that lies on the ridges of the locks only. It has no edge anywhere: it must read as light.
  */
-const dye = (color, light, glow = 0.42) => {
+const dye = (color, light, glow = 0.42, at = 0.8, wide = 0.17, tips = 0.2) => {
   const hi = light ?? mix(color, '#c08a5c', 0.42);
   return (t, along = 0.5, k = 0, tone = 0) => {
-    const ring = Math.exp(-(((t - 0.8) / 0.17) ** 2)) * (1 - k) ** 1.5;
-    return wash(mix(color, hi, 0.04 + glow * ring + 0.2 * along ** 2 * (1 - 0.6 * k)), 0.6 * tone - 0.42 * k - 0.25 * smoothstep(0.3, 0, along));
+    const ring = Math.exp(-(((t - at) / wide) ** 2)) * (1 - k) ** 1.5;
+    return wash(mix(color, hi, 0.04 + glow * ring + tips * along ** 2 * (1 - 0.6 * k)), 0.6 * tone - 0.42 * k - 0.25 * smoothstep(0.3, 0, along));
   };
 };
 /** Normals of a sheet of locks, leaned towards those of the round head: light falls over the mass first, over the locks second. */
@@ -178,7 +178,7 @@ function fringe(ctx, list, o) {
 
 // ---------------------------------------------------------------- the heroes: seen from behind all day, so few, big shapes
 
-const GLOW = 1.05; // strength of the ring of light
+const GLOW = [0.95, 0.71, 0.11, 0.07]; // the ring of light: strength, height, width, and how much lighter the tips are
 // One broad lock in columns [place, height of the relief, reach of its end]. Neighbours overlap like shingles: a raised
 // edge drops onto the tucked one of the lock beneath. BOTH: the lock on top of all; ONE: tucked on the side of place 0.
 const BOTH = [[0, 0.35, 0.3], [0.24, 0.92, 0.86], [0.5, 1.06, 1], [0.76, 0.92, 0.86], [1, 0.35, 0.3]];
@@ -193,7 +193,7 @@ const MASS = { top: [BOTH, [[0, 0.1, 0.3], [0.5, 1, 1], [1, 0.1, 0.3]], [[0.5, 0
  *   at(a, t, lift) -> point (lift in metres);  lift(f, a) and thick: head units;  closed: the last lock meets the first
  */
 function mass(ctx, o, { list, at, lift, depth = 0.013, narrow = 0.3, thick = 0.024, steps, closed = false, bend = 0, bone = 'head', soft = 0.45 }) {
-  const { B, level, m, face, s } = ctx, hu = m.hu, paint = dye(o.color, o.light, o.glow ?? GLOW), inside = new Set();
+  const { B, level, m, face, s } = ctx, hu = m.hu, paint = dye(o.color, o.light, ...(o.ring ?? GLOW)), inside = new Set();
   const cols = list.flatMap((L, i) => MASS[L.over ?? 'top'][level].map(([u, h, r]) => ({ L, u, h, r, i })));
   const rows = (steps ?? [[0, 0.14, 0.3, 0.46, 0.62, 0.8, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level]);
   const place = (c, f, inner = 0) => {
@@ -214,7 +214,7 @@ function mass(ctx, o, { list, at, lift, depth = 0.013, narrow = 0.3, thick = 0.0
 
 /** One plump lock with a round section, along [[angle, t, lift in head units], ...]; width and thickness in head units. */
 function plump(ctx, o, path, { width = 0.04, thick = 0.024, n = 7, sides = 6, tone = 0, main = true, bone = 'head', at, belly = 0.4, root = 0.55, tip = 0.12 }) {
-  const { B, level, m, face } = ctx, hu = m.hu, paint = dye(o.color, o.light, GLOW);
+  const { B, level, m, face } = ctx, hu = m.hu, paint = dye(o.color, o.light, ...GLOW);
   if (level === 2 && !main) return;
   const rows = flow(path, [n, 4, 3][level]), pts = rows.map(([a, t, l]) => at(a, t, l * hu));
   const w = (t) => (t < belly ? lerp(root, 1, smoothstep(0, belly, t)) : lerp(1, tip, ((t - belly) / (1 - belly)) ** 2.2));
@@ -291,7 +291,7 @@ export const heroBoy = (color, light, pin, ribbon) => ({ color, make(ctx) {
   const E = [0.75, 1.55, 2.2, 2.75, 3.6, 4.35, TAU - 0.75], tone = [0.03, -0.05, 0.05, 0, -0.05, 0.04];
   const list = tone.map((q, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 1, t1: 0, cut: 0.05, tone: q, over: i < 3 ? 'down' : i > 3 ? 'up' : 'top' }));
   list.push({ a: [TAU - 0.75, TAU + 0.75], e: [TAU - 0.75, TAU + 0.75], t0: 1, t1: 0, cut: 0, over: 'top', lift: -0.024 });
-  mass(ctx, o, { list, at: up, steps: level ? null : [0, 0.2, 0.42, 0.62, 0.82, 1], lift: (f) => lerp(0.03, 0.052, smoothstep(0, 0.45, f)) - 0.04 * smoothstep(0.55, 1, f), bend: 0.22, thick: 0.016, depth: 0.015, narrow: 0, closed: true });
+  mass(ctx, { ...o, ring: [0.95, 0.6, 0.15, 0.07] }, { list, at: up, steps: level ? null : [0, 0.2, 0.42, 0.62, 0.82, 1], lift: (f) => lerp(0.03, 0.052, smoothstep(0, 0.45, f)) - 0.04 * smoothstep(0.55, 1, f), bend: 0.22, thick: 0.016, depth: 0.015, narrow: 0, closed: true });
   topknot(ctx, o, { pin, ribbon, r: 0.09, bow: false, tails: [0.36, 0.46] });
   mass(ctx, o, { list: PARTED.map((q) => ({ t0: 0.95, ...q, t1: q.t1 + 0.02 })), at, steps: FRINGE[level], lift: brow(0.056), thick: 0.018, depth: 0.012, narrow: 0.55 });
   for (const [a, t, w, b] of [[3.3, 0.0, 0.034, 0.1], [2.78, 0.05, 0.028, -0.06]]) plump(ctx, o, [[a, t + 0.24, 0.002], [a, t + 0.13, 0.018], [a + b * 0.4, t + 0.04, 0.02], [a + b, t - 0.04, 0.034]], { at, width: w, thick: 0.016, n: 4, sides: 5, root: 0.8 });

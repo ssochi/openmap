@@ -6,7 +6,7 @@ import { age, apron, backpack, belt, buttons, cap, crossCollar, flowers, glasses
 import { basket, board, fan, millstone, satchel, scanner, screwdriver, shoppingBag, thermos } from './props.js';
 
 const HERO = {
-  hair: '#1c1312', shine: '#86543a', pin: '#c07f42', coat: '#eedfc3', teal: '#1f554e', bag: '#f0803c', paper: '#f8d977', trousers: '#434858', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#dc4f2e', jade: '#46a688',
+  hair: '#1c1312', shine: '#a8704a', pin: '#c07f42', coat: '#eedfc3', teal: '#1f554e', bag: '#f0803c', paper: '#f8d977', trousers: '#434858', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#dc4f2e', jade: '#46a688',
 };
 const hero = (over) => ({
   fine: true, height: 1.5, head: 1.06, skin: '#ffd2ac', blush: '#ee5f48', smile: 1, smirk: 1, mouth: 1.12,
@@ -25,7 +25,7 @@ const sneakers = (color, sole = '#f4f1ea', more = {}) => ({ color, sole, heel: n
 
 // busy: the left hand holds something; hat: no hair above the forehead; hang: a bone for what hangs from the hand.
 export const CAST = {
-  'hero-mang': hero({ earless: true, hair: heroGirl(HERO.hair, HERO.shine, HERO.pin, HERO.ribbon), tooth: true, eyes: { color: '#7d4a24', flick: 1.7, h: 1.02 }, brows: { h: 1.15, w: 0.92, raised: 1 }, habit: 'bounce' }),
+  'hero-mang': hero({ earless: true, hair: heroGirl(HERO.hair, HERO.shine, HERO.pin, HERO.ribbon), eyes: { color: '#7d4a24', flick: 1.7, h: 1.02 }, brows: { h: 1.15, w: 0.92, raised: 1 }, smirk: 1.8, habit: 'bounce' }),
   'hero-dong': hero({ hair: heroBoy(HERO.hair, HERO.shine, HERO.pin, HERO.jade), eyes: { color: '#5c4a2c', flick: 0.5, h: 0.96 }, brows: { h: 1.6, w: 1.0, raised: 1.2 }, jaw: 1.06, shoulder: 1.05, habit: 'scratch' }),
 
   // Master of the temple: robe, down vest, clogs, thermos.
@@ -37,7 +37,7 @@ export const CAST = {
   },
   // Fourth grader: bunches, school jacket, yellow satchel on the back.
   dingxiaohe: {
-    height: 1.285, head: 1.0, cheek: 1.05, jaw: 0.98, skin: '#ffe0c6', blush: '#f2705a', smile: 1.2, tooth: true, hair: twinTails('#33272a', { tie: '#f2c230' }), sway: null, eyes: { color: '#5a3c2c', h: 1.06, w: 1.04, flick: 0.9 }, brows: { w: 0.82, h: 0.9 }, girth: 1.04,
+    height: 1.285, head: 1.0, cheek: 1.05, jaw: 0.98, skin: '#ffe0c6', blush: '#f2705a', smile: 1.2, hair: twinTails('#33272a', { tie: '#f2c230' }), sway: null, eyes: { color: '#5a3c2c', h: 1.06, w: 1.04, flick: 0.9 }, brows: { w: 0.82, h: 0.9 }, girth: 1.04,
     top: { color: '#ebe8df', sleeveColor: '#3f7fc4', cuff: '#ebe8df', hem: 0.54, flare: 1.02, rib: '#3f7fc4', breaks: [0.8], paint: ({ y }) => (y > 0.8 ? '#3f7fc4' : '#ebe8df') }, legs: { color: '#2f4a72', stripe: '#ebe8df', end: 0.1 }, shoes: sneakers('#f6f6f4', '#e8604c', { len: 0.95 }),
     wear: [shirtCollar('#3f7fc4', { drop: 0.035 }), zip('#dfe6ec', { from: 0.93 }), backpack('#f5c52e', { size: [0.25, 0.29, 0.13], y: 0.79, trim: '#d99a1e', pocket: '#ffd95a', charm: '#e8604c' })],
     habit: 'bounce', habitEvery: 7, spry: 1.35, gait: { arms: 1.2 },

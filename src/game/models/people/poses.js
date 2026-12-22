@@ -187,7 +187,7 @@ const ANIMS = {
     legs(out, 0.14 * k + 0.02, -0.16 * k - 0.02, w);
     face.prop = PROP.brush; face.brow += 0.35; face.lid += 0.08; face.mouth = min(face.mouth, 0);
   },
-  /** Seal: wound up high, brought down with the whole weight, held, let go. */
+  /** The seal of the hall, or a brush: wound up high, brought down with the whole weight, held, let go. */
   stamp(out, a, t, r, w, face) {
     const u = once(a, 0.9), up = key(STAMP_UP, u), hit = key(STAMP_HIT, u);
     const shake = u > 0.5 ? sin((u - 0.5) * 60) * Math.exp(-(u - 0.5) * 16) : 0;
@@ -197,6 +197,7 @@ const ANIMS = {
     P.lift -= P.k * (0.01 * up + 0.085 * hit);
     legs(out, 0.05 + 0.17 * hit, -0.05 - 0.17 * max(up * 0.5, hit), w);
     face.mouth = key(STAMP_MOUTH, u); face.brow = 0.6; face.lid = 0.05;
+    if (s0.fine) face.prop = PROP.brush; // the heroes still hold the brush they drew with
   },
   /** Send the companion forward: the arm swings from the left hip up and out, open hand ahead. */
   call(out, a, t, r, w, face) {
@@ -301,7 +302,7 @@ export function solve(rig, m, target, low = 0, across = 0.6) {
 export function reaches(s, m, rig) {
   const { hu, eyeY, chin, shoulder, hip, k, face } = m, w = face.rows[4][1];
   return {
-    ear: solve(rig, m, [-w - 0.035, eyeY - 0.05 * hu, 0.03], 1), chin: solve(rig, m, [-0.035, chin - 0.07, face.z(0, chin + 0.02) + 0.03], 0, 1.05), crown: solve(rig, m, [-w * 0.8, chin + 0.28 * hu, -0.04], 1),
+    ear: solve(rig, m, [-w - 0.035, eyeY - 0.05 * hu, 0.03], 1), chin: solve(rig, m, [-0.035, chin - 0.07, face.z(0, chin + 0.02) + 0.03], 0, 1.05), crown: solve(rig, m, s.fine ? [-w * 1.42, chin + 0.2 * hu, -0.05] : [-w * 0.8, chin + 0.28 * hu, -0.04], 1),
     air: solve(rig, m, [-0.12, shoulder.y + 0.06, 0.36 * k]), press: solve(rig, m, [-0.06, shoulder.y - 0.13, 0.43 * k]), desk: solve(rig, m, [-0.09, hip.y + 0.12, 0.3]), strap: solve(rig, m, [-0.05, shoulder.y - 0.1, 0.16], 0, 1.05),
   };
 }

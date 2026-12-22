@@ -1,7 +1,6 @@
 // The head: skull, neck, ears, nose and a face that moves (eyes, lids, brows, mouth). Everything on the face lies on
 // one smooth surface, face.at / face.z, and wears its normals, so that light falls softly over it.
 import { Vector3 } from 'three';
-import { PolyMesh } from '../../../modeler/index.js';
 import { LID_ENDS, LID_GAIN } from './rig.js';
 import { TAU, ball, clamp, flow, lerp, made, mix, oval, patch, shade, skin, smoothTable, smoothstep, strand, tone, tube, vert } from './kit.js';
 
@@ -216,15 +215,6 @@ function mouth(s, m, B, level) {
     });
   });
   B(forward(skin(rows, { closed: false })), 'mouth', (p) => weights.get(p) ?? 0);
-  if (s.tooth && !level) { // a cheeky corner tooth that hangs on the upper lip
-    const tooth = [[0.4, -0.0022, -0.005], [0.72, 0, -0.0018], [0.56, -0.0082, -0.0145]].map(([x, y2, y3]) => {
-      const y0 = y2 + pull(x), y1 = y3 + pull(x), k = (y0 - h) / (y1 - h), v = vert([(x * half) / k, my + (y1 - h) * hu, lerp(place.mouth[2], face.z(x * half, my + (y0 - h) * hu) + 0.0044 * hu, 1 / k)], WHITE);
-      weights.set(v.p, (1 - k) / (1 - calm)); v.n = face.normal(v.p);
-      return v;
-    }), mesh = new PolyMesh();
-    mesh.addFace(tooth, { smooth: true });
-    B(forward(mesh), 'mouth', (p) => weights.get(p) ?? 0);
-  }
   if (level || (s.mouth ?? 1) > 1.4) return;
   // A little shade under the lower lip gives the mouth its place in the face.
   const y = my - 0.0195 * hu;

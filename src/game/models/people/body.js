@@ -128,7 +128,7 @@ function torso(s, m, B, level, T) {
     if (kind === 2) return vert(p, shade(t.lining ?? t.color, lift < -0.02 ? 1 : 0.6));
     const under = smoothstep(0.72, 1, Math.abs(Math.sin(a))) * smoothstep(m.waist, up - 0.05, y) * smoothstep(up + 0.01, up - 0.05, y);
     const c = kind === 1 ? rim : t.paint ? t.paint({ a, y: level === 2 && t.breaks?.length === 2 ? 1 : y / m.chin, p }) : t.color; // no belt in the distance
-    return vert(p, wash(c, 0.4 * smoothstep(up - 0.1 * k, up, y) - 0.42 * under - 0.3 * down - clamp(d * 46, -0.22, 0.6) - (t.cinch ? 0.55 * Math.exp(-(((y - belt) / 0.014) ** 2)) : 0)));
+    return vert(p, wash(c, 0.4 * smoothstep(up - 0.1 * k, up, y) - 0.42 * under - (t.cinch ? 0.12 : 0.3) * down - clamp(d * 46, -0.22, t.cinch ? 0.3 : 0.6) - (t.cinch ? 0.55 * Math.exp(-(((y - belt) / 0.014) ** 2)) : 0)));
   })).concat([[0.957, 0.0095, 0.35], [0.962, 0.004, 0.1], [0.945, -0.012, -0.9]].slice(0, level === 2 || m.fine ? 1 : 3).map(([y, l, w]) => Array.from({ length: sides }, (_, i) => { // a neckline with a rolled edge
     const a = (i / sides) * TAU, g = m.g ** 0.4;
     return vert([Math.sin(a) * (0.0625 + l) * g, m.chin * y, -0.008 + Math.cos(a) * (0.06 + l) * g], wash(t.neck ?? (t.paint ? t.paint({ a, y, p: new Vector3(0, m.chin * y, 0) }) : t.color), w));
