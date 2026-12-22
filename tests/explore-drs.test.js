@@ -22,16 +22,16 @@ function fakeGl(mode, clock) {
 /**
  * Runs `seconds` of the explorer's frame loop. load(scale, detail) -> { cpu, gpu } in ms, noise = relative
  * spread of both. Callbacks come at the refreshes the main thread is free for; at most two frames wait for the GPU.
- * fixed: a scale to hold instead of controlling. Returns { drs, changes, late (share of frames that missed
- * their slot), gpu (true p90, ms) }.
+ * fixed: a scale (and fixedDetail) to hold instead of controlling. Returns { drs, changes, late (share of frames
+ * that came more than half a refresh after their slot), gpu (true p90, ms) }.
  */
-function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, seed = 1, events = null }) {
+function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, fixedDetail = 1, seed = 1, events = null }) {
   const period = 1000 / hz, clock = { now: 0 }, r = rng(`drs:${hz}:${mode}:${seed}`);
   const gl = fakeGl(mode, clock);
   const timer = new GpuTimer(gl, { now: () => clock.now });
   const pacer = new FramePacer({ fps: MOBILE.fps });
   const drs = new DrsController();
-  if (fixed !== null) { drs.set(fixed); drs.enabled = false; }
+  if (fixed !== null) { drs.set(fixed, fixedDetail); drs.enabled = false; }
   const spread = () => 1 + noise * (r() + r() - 1);
   const changes = [], queue = [];
   const costs = [];
@@ -56,7 +56,7 @@ function simulate({ hz, mode, load, noise = 0, seconds = 300, fixed = null, seed
       if (interval > 0) drs.pushFrame(t, cpu, interval > pacer.deadline);
       const change = drs.update(t);
       if (change) changes.push({ t, ...change });
-      if (interval > 0 && interval > pacer.deadline) late++;
+      if (interval > 1000 / MOBILE.fps + period / 2) late++; // the pacer's own deadline is looser while its refresh estimate is off
       costs.push(gpu);
     }
     while (queue.length && queue[0] <= busy) queue.shift();
@@ -129,5 +129,103 @@ test('DRS closed loop: a heavy view lowers the scale and a light one brings it b
     const { drs, changes } = simulate({ hz: 60, mode, load, noise: 0.1, seconds: 180, events: (t, c) => { if (t > 100000 && t < 120000) deep = Math.min(deep, c.scale); } });
     assert.ok(deep <= 0.9, `${mode}: ${deep} in the forest`);
     assert.equal(drs.scale, 1.25, `${mode}: ${changes.map((c) => `${(c.t / 1000).toFixed(0)}:${c.scale}`).join(' ')}`);
+  }
+});
+
+/** 0 -> 1 while t (ms) goes from a to b (seconds). */
+const ramp = (t, a, b) => Math.min(1, Math.max(0, (t / 1000 - a) / (b - a)));
+const inForest = (t) => Math.floor(t / 20000) % 2 === 1; // in and out every 20 s
+const log = (changes) => changes.map((c) => `${(c.t / 1000).toFixed(0)}:${c.scale}/${c.detail}`).join(' ');
+
+/** Loads that change while the detail is being judged. end: what has to hold after four minutes. */
+const MOVING = {
+  'CPU rising over 15 s': {
+    load: (s, d, t) => ({ cpu: 12 + 9 * ramp(t, 0, 15) + 13 * d, gpu: 3 + 4 * s * s }),
+    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+  },
+  'CPU rising over 5 s, later': {
+    load: (s, d, t) => ({ cpu: 10 + 11 * ramp(t, 60, 65) + 13 * d, gpu: 3 + 4 * s * s }),
+    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+  },
+  'CPU falling': {
+    load: (s, d, t) => ({ cpu: 24 - 14 * ramp(t, 60, 100) + 13 * d, gpu: 3 + 4 * s * s }),
+    end: (c) => c.detail === 1 && c.scale === 1.25,
+  },
+  'nothing helps for 20 s, then an ordinary load': {
+    load: (s, d, t) => ({ cpu: t < 20000 ? 36 : 20 + 13 * d, gpu: 5 }),
+    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+  },
+  'nothing helps for 80 s, then an ordinary load': {
+    load: (s, d, t) => ({ cpu: t < 80000 ? 36 : 20 + 13 * d, gpu: 5 }),
+    end: (c) => c.detail <= 0.8 && c.scale >= 1,
+  },
+  'an ordinary load, then nothing helps': {
+    load: (s, d, t) => ({ cpu: t < 60000 ? 20 + 13 * d : 36, gpu: 5 }),
+    end: (c) => c.detail === 1 && c.scale >= 1,
+  },
+  'in and out of a forest, CPU': {
+    load: (s, d, t) => ({ cpu: inForest(t) ? 20 + 13 * d : 8 + 6 * d, gpu: 3 + 5 * s * s }),
+    end: (c) => c.scale >= 1.1,
+  },
+  'in and out of a forest, GPU': {
+    load: (s, d, t) => ({ cpu: 6 + 4 * d, gpu: inForest(t) ? 5 + 26 * s * s : 3 + 10 * s * s }),
+    end: (c) => c.detail === 1,
+  },
+  'in and out of a forest, CPU and GPU': {
+    load: (s, d, t) => (inForest(t) ? { cpu: 20 + 13 * d, gpu: 5 + 30 * s * s } : { cpu: 8 + 6 * d, gpu: 3 + 10 * s * s }),
+    end: (c) => c.scale <= 1.1,
+  },
+  'CPU and GPU over the budget': {
+    load: (s, d) => ({ cpu: 20 + 13 * d, gpu: 6 + 28 * s * s }),
+    end: (c) => c.detail <= 0.8 && c.scale <= 0.9,
+  },
+};
+
+for (const hz of [60, 90, 120]) {
+  test(`DRS closed loop, ${hz} Hz: moving loads stay close to the best fixed scale and detail`, () => {
+    for (const mode of ['fence', 'timer']) {
+      for (const [name, { load, end }] of Object.entries(MOVING)) {
+        for (const noise of [0.1, 0.25]) {
+          const run = { hz, mode, load, noise, seconds: 240 };
+          let best = 1;
+          for (const fixed of [0.7, 0.9, 1.25]) {
+            for (const fixedDetail of [0.6, 1]) best = Math.min(best, simulate({ ...run, fixed, fixedDetail }).late);
+          }
+          for (const seed of [1, 2]) {
+            const { drs, changes, late } = simulate({ ...run, seed });
+            const label = `${mode}, ${name}, noise ${noise}: ${(late * 100).toFixed(1)} % late (best fixed ${(best * 100).toFixed(1)} %), ${log(changes)}`;
+            assert.ok(late <= best + (noise > 0.1 ? 0.06 : 0.04) + best * 0.3, label);
+            // The forests need two changes each time; everything else settles.
+            assert.ok(changes.length <= (name.includes('forest') ? 64 : 26), `${changes.length} changes, ${label}`);
+            if (noise === 0.1) assert.ok(end(drs), `ends at ${drs.scale}/${drs.detail}, ${label}`);
+          }
+        }
+      }
+    }
+  });
+}
+
+test('DRS closed loop: a knob that does not help is tried again, less and less often', () => {
+  for (const hz of [60, 120]) {
+    const { drs, changes } = simulate({ hz, mode: 'fence', noise: 0.05, seconds: 1800, load: () => ({ cpu: 36, gpu: 5 }) });
+    const tries = changes.filter((c, i) => c.detail === DRS_DEFAULTS.detailMin && (i === 0 || changes[i - 1].detail > c.detail)).map((c) => c.t / 60000);
+    const waits = tries.slice(1).map((t, i) => t - tries[i]);
+    assert.ok(waits.length >= 3 && waits.every((w, i) => Math.abs(w - 2 ** i) < 0.25 || w > 7), `${hz} Hz: waits of ${waits.map((w) => w.toFixed(1))} min`);
+    // Each try is one short step down and back.
+    changes.forEach((c, i) => {
+      if (c.t > 30000 && c.detail < 1) assert.ok(changes[i + 1].t - c.t < 2500 && changes[i + 1].detail === 1, `${hz} Hz: ${log(changes)}`);
+    });
+    assert.ok(drs.scale === 1 && drs.detail === 1, `${hz} Hz: ends at ${drs.scale}/${drs.detail}`);
+  }
+});
+
+test('DRS closed loop: a teleport or a pause in the middle of a test step leaves no knob down', () => {
+  for (const act of [(t, c) => { c.hold(t, 1500); c.forget(); }, (t, c) => c.hold(t, 1500)]) {
+    for (let at = 1000; at < 16000; at += 500) {
+      let done = false;
+      const events = (t, c) => { if (!done && t >= at) { done = true; act(t, c); } };
+      const { drs, changes } = simulate({ hz: 60, mode: 'fence', noise: 0.05, seconds: 60, load: () => ({ cpu: 36, gpu: 5 }), events });
+      assert.ok(drs.scale === 1 && drs.detail === 1, `at ${at} ms: ends at ${drs.scale}/${drs.detail}: ${log(changes)}`);
+    }
   }
 });
