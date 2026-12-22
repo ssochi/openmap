@@ -7,6 +7,7 @@ import { Vector3 } from 'three';
 import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { TAU, clamp, color, lerp, smoothstep } from '../../../modeler/math.js';
 import { bead, onBone } from '../../../assets/animals-kit.js';
+import { SURFACE_NAMES } from '../../../render/surfaces.js';
 
 export { TAU, clamp, color, lerp, smoothstep, bead, onBone };
 export const DEG = Math.PI / 180;
@@ -366,3 +367,264 @@ export function blush(put, r, col, base, level, k = 0.8) {
   same.centre = put.centre;
   return disc(same, { rx: r, ry: r * 0.8, rings: [4, 2, 1][level], sides: lod(level, 11, 6), paint: (q, x, y, p) => mix(base(p), col, k * Math.exp(-((q / 0.5) ** 2)) * smoothstep(1, 0.7, q)) });
 }
+
+// --- yaoB: softness without patterns (juedun, weishan, dengdengta, dudeng, suisui)
+
+/**
+ * Grows a part out of a body: where it nears the body's skin its light and colour become those of the skin, so the
+ * joint reads as one soft surface instead of a tube stuck into a ball. Works on the finished part, in place.
+ */
+export function graft(part, body, reach = 0.05, { light = 1, tint = 1 } = {}) {
+  const n = body.vertexNormals(), all = body.verts(), own = part.vertexNormals(), N = new Vector3(), P = new Vector3(), C = color('#000').clone(), D = new Float64Array(4), K = new Int32Array(4);
+  part.verts().forEach((v, i) => {
+    // The four nearest points of the skin, the closest counts most.
+    D.fill(Infinity);
+    for (let k = 0; k < all.length; k++) {
+      const p = all[k].p, x = p.x - v.p.x, y = p.y - v.p.y, z = p.z - v.p.z, d = x * x + y * y + z * z;
+      if (d >= D[3]) continue;
+      let at = 3;
+      for (; at > 0 && D[at - 1] > d; at--) { D[at] = D[at - 1]; K[at] = K[at - 1]; }
+      D[at] = d; K[at] = k;
+    }
+    N.set(0, 0, 0); P.set(0, 0, 0); C.setRGB(0, 0, 0);
+    let sum = 0;
+    for (let q = 0; q < 4; q++) { const k = K[q], w = 1 / (D[q] + 1e-6); sum += w; N.addScaledVector(n[k], w); P.addScaledVector(all[k].p, w); C.r += all[k].col.r * w; C.g += all[k].col.g * w; C.b += all[k].col.b * w; }
+    N.normalize(); P.multiplyScalar(1 / sum); C.multiplyScalar(1 / sum);
+    const k = 1 - smoothstep(0, reach, S.subVectors(v.p, P).dot(N));
+    v.n = new Vector3().copy(v.n ?? own[i]).lerp(N, k * light).normalize();
+    v.col.lerp(C, k * tint);
+  });
+  return part;
+}
+
+const LOCK = [[0.7], [0.95], [1], [0.86], [0.6], [0.31], [0]];
+/** Outline of a feather for tufts({ shape }): narrow at the quill, widest near its round end. */
+export const FEATHER = [[0.45], [0.7], [0.88], [0.98], [1], [0.8], [0]];
+/**
+ * Tufts of soft fur: thick locks that grow out of the skin without an edge, follow it, and leave it at the tip.
+ * Their light is that of the skin below, less and less towards the tip: many of them are one soft mass with a
+ * tufted outline.
+ *   hit    ray caster of the skin they lie on (skin(mesh)), null: they fly free from the start
+ *   list   [{ p, n, dir, len, w, lift: how far the tip stands off (in lengths), side: bends sideways,
+ *            fall: 0..1 how much weight pulls it down, rise: how high it lies (in widths), tone }, ...]
+ *   paint  (t, tone, p, c) colour from the root to the tip, c = -1..1 across
+ */
+export function tufts(level, hit, list, paint, { soft = 0.6, flat = 0.5, rings = [9, 5, 3], steps = 7, shape = LOCK } = {}) {
+  const N = new Vector3(), D = new Vector3(), P = new Vector3(), X = new Vector3(), O = new Vector3(), B = new Vector3();
+  // Level 1 is also what casts the shadow of level 0: its tufts lie lower, or every lock would be striped by its own shade.
+  const low = level === 1 ? 0.45 : 1, count = rings[level], across = level ? [1, -1] : [1, 0, -1];
+  return list.map(({ p, n, dir, len, w, lift = 0.12, side = 0, fall = 0.3, rise = 0.4, tone = 0 }) => {
+    N.set(...n).normalize(); P.set(...p); D.set(...dir); D.addScaledVector(N, -D.dot(N)).normalize();
+    const rows = [], step = len / steps;
+    for (let i = 0; i <= steps; i++) {
+      const u = i / steps, h = lerp(-0.6, rise * low, smoothstep(0, 0.36, u)) * w * (1 - 0.3 * smoothstep(0.6, 1, u)) + lift * low * len * u * u;
+      rows.push([P.x + N.x * h, P.y + N.y * h, P.z + N.z * h, N.x, N.y, N.z]);
+      // One step on: sideways and downwards, then back onto the skin if there is any.
+      X.crossVectors(N, D);
+      D.addScaledVector(X, (side / steps) * 1.6 * (u + 0.3)); D.y -= (fall / steps) * 2; D.normalize();
+      P.addScaledVector(D, step);
+      B.copy(N).negate();
+      const at = hit?.(O.copy(P).addScaledVector(N, 0.15), B);
+      if (at && at.p.distanceTo(P) < step * 1.2 && at.n.dot(N) > 0.2) { P.copy(at.p); N.lerp(at.n, 0.7).normalize(); D.addScaledVector(N, -D.dot(N)).normalize(); }
+    }
+    // Hair has no corners.
+    for (let pass = 0; pass < 4; pass++) for (let i = 1; i < steps; i++) for (let k = 0; k < 6; k++) rows[i][k] = rows[i][k] * 0.4 + (rows[i - 1][k] + rows[i + 1][k]) * 0.3;
+    // The upper side only: an arched strip that ends in a point (flat on the lighter levels). What it lies on closes it.
+    const m = new PolyMesh();
+    let last = null;
+    for (let i = 0; i <= count; i++) {
+      const u = i / count, q = spline(rows, u), e = spline(rows, Math.min(1, u + 0.04)), f = spline(rows, Math.max(0, u - 0.04)), r = w * spline(shape, u)[0], k = lerp(1, soft, smoothstep(0.1, 0.6, u));
+      D.set(e[0] - f[0], e[1] - f[1], e[2] - f[2]).normalize(); N.set(q[3], q[4], q[5]).normalize(); X.crossVectors(N, D).normalize(); B.crossVectors(D, X).normalize();
+      let row = (i === count ? [0] : across).map((c) => {
+        const v = new Vert(new Vector3(q[0], q[1], q[2]).addScaledVector(X, c * r).addScaledVector(B, r * flat * (level === 1 ? 0.12 : level ? 0.4 : c ? -0.2 : 1)));
+        v.n = B.clone().addScaledVector(X, c * 1.1).normalize().lerp(N, k).normalize();
+        v.col = color(paint(u, tone, v.p, c)).clone();
+        return v;
+      });
+      if (row.length === 1) row = Array(across.length).fill(row[0]);
+      if (last) for (let j = 0; j + 1 < across.length; j++) m.addFace([last[j], last[j + 1], row[j + 1], row[j]].filter((v, l, all) => all.indexOf(v) === l), { smooth: true });
+      last = row;
+    }
+    return m.faces[0].areaNormal(O).dot(N.set(...n)) < 0 ? m.flip(true) : m;
+  });
+}
+
+/** A place for a tuft: the skin seen from outside at angle `yaw` (degrees, 0 = front) and height y. */
+export function onSkin(hit, yaw, y, axis = [0, 0]) {
+  const a = yaw * DEG, at = hit(new Vector3(axis[0] + Math.sin(a) * 3, y, axis[1] + Math.cos(a) * 3), new Vector3(-Math.sin(a), 0, -Math.cos(a)));
+  return at && { p: at.p.toArray(), n: at.n.toArray() };
+}
+
+/** Rings on the skin with a height profile: rows [[r 0..1, lift], ...] from the middle out. For nostrils, lids, pads. */
+export function relief(put, { x = 0, y = 0, rx, ry = rx, tilt = 0, rows, sides = 14, form = null, paint }) {
+  const m = new PolyMesh(), c = Math.cos(tilt * DEG), s = Math.sin(tilt * DEG);
+  let last = null;
+  rows.forEach(([r, lift]) => {
+    const ring = Array.from({ length: r < 1e-4 ? 1 : sides }, (_, k) => {
+      const a = (k / sides) * TAU, q = r * (form?.(a) ?? 1), u = Math.sin(a) * q, w = Math.cos(a) * q;
+      const v = put(x + u * rx * c - w * ry * s, y + u * rx * s + w * ry * c, lift);
+      v.col = color(typeof paint === 'function' ? paint(r, u, w, v.p) : paint).clone();
+      return v;
+    });
+    const full = ring.length === 1 ? Array(sides).fill(ring[0]) : ring;
+    if (last) quads(m, last, full);
+    last = full;
+  });
+  return facing(m, put);
+}
+
+/** A nostril: a dark hole behind a soft raised rim. */
+export const nostril = (put, { rx, ry, tilt = 0, skin: col, hole = '#5a2430', level = 0, x = 0, y = 0, lift = 0 }) => relief(put, {
+  x, y, rx, ry, tilt, sides: [16, 10, 5][level],
+  rows: (level ? [[0, 0.003], [0.6, 0.004], [1, 0.0015]] : [[0, 0.0015], [0.5, 0.0015], [0.68, rx * 0.08], [0.88, rx * 0.12], [1.25, -0.003]]).map(([r, h]) => [r, h + lift]),
+  paint: (r, u, w, p) => { const c = typeof col === 'function' ? col(p) : col; return r < 0.5 ? hole : mix(mix(hole, c, 0.25), c, smoothstep(0.52, 0.8, r)); },
+});
+
+/**
+ * The face() of the kit with deeper eyes: a round wet ball, pupil, an iris that glows at its foot, the shade of the
+ * lid, one crisp light and the line of the upper lid. More options: lash (thickness of that line), light (size of the lights).
+ */
+export function visage(level, o) {
+  const { eyes, rx, ry, iris, ink = '#2b1a1c', tilt = 0, lift = 0.004, lash = 1, light = 1 } = o;
+  const out = face(level, o).filter(([, bone]) => !(level ? ['eyeL', 'eyeR'] : ['eyeL', 'eyeR', 'shut', 'joy', 'ouch']).includes(bone));
+  const deep = mix(ink, iris, 0.3), bright = mix(iris, '#ffe9b0', 0.3);
+  eyes.forEach((put, i) => {
+    const s = i ? -1 : 1, bone = i ? 'eyeR' : 'eyeL', at = { tilt: tilt * s };
+    const ball = (r) => lift + rx * 0.4 * Math.sqrt(Math.max(0, 1 - r * r));
+    const rows = [[0, 0.38, 0.54, 0.72, 0.88, 0.97, 1.03], [0, 0.5, 0.85, 1], [0, 1]][level].map((r) => [Math.min(r, 1.03), r > 1 ? -0.004 : ball(r)]);
+    out.push([made(level === 2 ? 'plain' : surfaceOr('eye', 'wet'), relief(put, {
+      rx, ry, ...at, rows, sides: [32, 12, 7][level],
+      paint: (r, x, y) => {
+        if (level === 2) return r ? ink : deep;
+        const pupil = smoothstep(0.66, 0.4, Math.hypot(x * 1.05, y - 0.06)), foot = smoothstep(0.25, -0.72, y);
+        const c = mix(mix(deep, iris, smoothstep(0.35, -0.55, y)), bright, foot * smoothstep(0.35, 0.72, r) * 0.95);
+        return mix(mix(mix(c, ink, pupil), ink, 0.8 * smoothstep(0.05, 0.6, y)), ink, smoothstep(0.84, 0.97, r));
+      },
+    })), bone]);
+    const spark = (x, y, r, col, n) => out.push([made('glow', disc(put, { x: rx * x, y: ry * y, rx: rx * r, ry: rx * r * 1.12, lift: lift + rx * 0.41 * Math.sqrt(1 - x * x - y * y) + 0.0015, rings: 1, sides: n, paint: col })), bone]);
+    spark(0.29, 0.31, 0.28 * light, '#fffdf6', [16, 7, 4][level]);
+    if (level < 2) spark(-0.34, -0.42, 0.12 * light, '#ffe9c4', [10, 5, 3][level]);
+    if (level === 2) return;
+    if (level === 0) {
+      // Shut, happy, squeezed: the strokes of face(), drawn with a rounder hand.
+      const w = rx * 1.12, h = ry * 0.42, line = (points, name) => out.push([stroke(put, points, (t) => Math.max(rx * 0.3, 0.011) * (0.35 + 0.65 * Math.sin(Math.PI * clamp(0.06 + 0.88 * t)) ** 0.6), ink, { lift: lift + 0.003, steps: 11 }), name]);
+      line([[-w, h * 0.25], [-w * 0.5, -h * 0.55], [0, -h * 0.8], [w * 0.5, -h * 0.55], [w, h * 0.25]], 'shut');
+      line([[-w, -h * 0.6], [-w * 0.55, h * 0.5], [0, h * 0.95], [w * 0.55, h * 0.5], [w, -h * 0.6]], 'joy');
+      line([[s * w * 0.8, h * 1.1], [s * w * 0.1, h * 0.55], [-s * w * 0.75, 0], [s * w * 0.1, -h * 0.55], [s * w * 0.8, -h * 1.1]], 'ouch');
+    }
+    // Upper lid: a line that thins out to both sides.
+    const c = Math.cos(at.tilt * DEG), n = Math.sin(at.tilt * DEG), arc = (deg, k, up) => {
+      const a = deg * DEG, u = Math.sin(a) * rx * k, w = Math.cos(a) * ry * k, v = put(u * c - w * n, u * n + w * c, up);
+      return [v.p.x, v.p.y, v.p.z];
+    };
+    const row = (from, to, k, up, r) => [0, 0.2, 0.5, 0.8, 1].map((t, j) => [...arc((from + (to - from) * t) * s, k, up), r * [0.15, 0.75, 1, 0.9, 0.15][j]]);
+    const d = put.centre.n.toArray();
+    out.push([limb(row(-74, 98, 1.0, lift + rx * 0.06, rx * 0.115 * lash), { sides: level ? 3 : 5, rings: level ? 4 : 11, caps: 1, both: true, flat: 0.8, face: d, paint: ink }), bone]);
+  });
+  return out;
+}
+
+/** A cloven hoof on the ground at `at`, radius r and height h: bevelled sole, a cleft in front, darker towards the ground. */
+export function hoof(level, at, r, h, [dark, pale] = ['#3b262c', '#6e4a48']) {
+  return made('horn', turned((level === 2 ? [[0.8, 0], [0.92, 0.95]] : level ? [[0.86, 0], [1, 0.22], [0.86, 0.96]] : [[0, 0.03], [0.86, 0.015], [1, 0.22], [0.96, 0.6], [0.86, 0.96]]).map(([a, b]) => [a * r, b * h]), {
+    sides: [24, 10, 4][level], rings: 0, at, sz: 1.04,
+    shape: (p, { a }) => { if (!level) { p.z -= 0.29 * r * Math.exp(-((a / 0.13) ** 2)) * smoothstep(h, 0.38 * h, p.y) * smoothstep(0.4 * r, 0.85 * r, p.z); p.x *= 1 + 0.06 * smoothstep(0.2 * r, 0.8 * r, p.z); } },
+    paint: (p, { a }) => mix(mix(dark, pale, smoothstep(0, 0.85 * h, p.y)), dark, 0.9 * Math.exp(-((a / 0.12) ** 2))),
+  }));
+}
+
+/**
+ * Keeps the levels of a round body in step, before anything is painted on it. The lightest one gets back the volume
+ * that its corners cut off; the middle one, which also casts the shadow of the full model, stays a few millimetres
+ * under its skin: where it came through, it would leave dirty spots.
+ */
+export function plump(level, mesh, k = 0.045) {
+  if (!level) return mesh;
+  const n = mesh.vertexNormals(), size = mesh.bounds().size, d = ((size.x + size.z) / 4) * (level === 1 ? -0.022 : k);
+  mesh.verts().forEach((v, i) => { v.p.x += n[i].x * d; v.p.z += n[i].z * d; if (level === 1) v.p.y += n[i].y * d; });
+  return mesh;
+}
+
+/** Name of a surface, or what comes nearest to it where the table does not have it yet. */
+export const surfaceOr = (name, other) => (SURFACE_NAMES.includes(name) ? name : other);
+
+const CLUMP = [[0.3], [0.72], [0.96], [1], [0.88], [0.66], [0.38], [0]];
+/**
+ * Combed hair as a sculptor makes it: full, rounded locks with a soft blunt point that press against each other.
+ * Closed bodies, so creases between them are clean and their tips are round from every side.
+ *   hit    ray caster of the skin they lie on, null: they hang free
+ *   list   [{ p, n, dir, len (or to: the height at which it ends, len is then the longest), w: half width, thick: height / width,
+ *            sink: how deep it lies in the skin (0..1 of its height), lift: the tip leaves the skin (lengths), side: turns sideways (radians), curl: and
+ *            back again towards the tip, fall: pull of its weight, tone }, ...]
+ *   paint  (t, tone, p, c) colour from root to tip, c = 1 on the ridge, 0 at the edges, -1 below
+ */
+export function clumps(level, hit, list, paint, { soft = 0.45, sides = [7, 4, 3], rings = [7, 3, 1], shape = CLUMP } = {}) {
+  const N = new Vector3(), D = new Vector3(), P = new Vector3(), X = new Vector3(), O = new Vector3(), B = new Vector3(), n = sides[level], steps = 12;
+  // The middle level casts the shadow of the full one: a little leaner, it stays inside.
+  const slim = level === 1 ? 0.86 : 1;
+  const walk = (o, step, count, to) => {
+    const rows = [], { w, thick = 0.62, sink = 0.35, lift = 0.05, side = 0, curl = 0, fall = 0.3 } = o;
+    N.set(...o.n).normalize(); P.set(...o.p); D.set(...o.dir); D.addScaledVector(N, -D.dot(N)).normalize();
+    for (let i = 0; i <= count; i++) {
+      const u = i / count, len = step * count, h = lerp(-1, 1 - 2 * sink, smoothstep(0, 0.4, u)) * w * thick + lift * len * u * u;
+      rows.push([P.x + N.x * h, P.y + N.y * h, P.z + N.z * h, N.x, N.y, N.z]);
+      if (to !== undefined && P.y <= to) break;
+      X.crossVectors(N, D);
+      D.addScaledVector(X, (side * (1 - u) - curl * u) * 2 * (step / len)); D.y -= fall * 2 * (step / len); D.normalize();
+      P.addScaledVector(D, step);
+      B.copy(N).negate();
+      const at = hit?.(O.copy(P).addScaledVector(N, 0.12), B);
+      if (at && at.p.distanceTo(P) < step * 1.5 + 0.01 && at.n.dot(N) > 0.2) { P.copy(at.p); N.lerp(at.n, 0.6).normalize(); D.addScaledVector(N, -D.dot(N)).normalize(); }
+    }
+    return rows;
+  };
+  return list.map((o) => {
+    const { w, thick = 0.62, tone = 0 } = o, len = o.to === undefined ? o.len : Math.max(w * 1.5, (Math.min(o.len / 0.02, walk(o, 0.02, Math.ceil(o.len / 0.02), o.to).length)) * 0.02);
+    const rows = walk(o, len / steps, steps);
+    for (let pass = 0; pass < 5; pass++) for (let i = 1; i < steps; i++) for (let k = 0; k < 6; k++) rows[i][k] = rows[i][k] * 0.4 + (rows[i - 1][k] + rows[i + 1][k]) * 0.3;
+    const m = new PolyMesh();
+    let last = null;
+    for (let i = 0; i <= rings[level]; i++) {
+      // Rings crowd towards the tip, where the outline turns.
+      const u = 1 - (1 - i / rings[level]) ** 1.25, q = spline(rows, u), e = spline(rows, Math.min(1, u + 0.05)), f = spline(rows, Math.max(0, u - 0.05)), r = w * slim * Math.max(0, spline(shape, u)[0]);
+      D.set(e[0] - f[0], e[1] - f[1], e[2] - f[2]).normalize(); N.set(q[3], q[4], q[5]).normalize(); X.crossVectors(N, D).normalize(); B.crossVectors(D, X).normalize();
+      const tip = i === rings[level];
+      let ring = Array.from({ length: tip ? 1 : n }, (_, k) => {
+        const a = (k / n) * TAU, x = Math.sin(a), y = Math.cos(a), v = new Vert(new Vector3(q[0], q[1], q[2]).addScaledVector(X, x * r).addScaledVector(B, y * r * thick * (y < 0 ? 0.55 : 1)));
+        v.n = (tip ? D.clone().multiplyScalar(0.7).add(B) : X.clone().multiplyScalar(x * thick).addScaledVector(B, y).addScaledVector(D, 0.5 * smoothstep(0.6, 1, u))).normalize().lerp(N, soft * (1 - 0.45 * u)).normalize();
+        v.col = color(paint(u, tone, v.p, tip ? 0.6 : y)).clone();
+        return v;
+      });
+      if (tip) ring = Array(n).fill(ring[0]);
+      if (last) quads(m, last, ring);
+      last = ring;
+    }
+    return outward(m);
+  });
+}
+
+/**
+ * A cuff of fur round an upright limb (or a neck): one soft skin whose hem hangs in uneven tongues.
+ *   rows   [[radius, y, tongue: how much of the hang it takes, out], ...] from the top to the hem and back under it
+ *   lobes  number of tongues;  hang  their length;  puff  how far they swell;  paint(p, { t, ridge 0..1 })
+ */
+export function cuff(level, { at = [0, 0, 0], rows, lobes, hang, puff = 0.1, twist = 0.25, sx = 1, sz = 1, seed = 1, paint }) {
+  const per = [4, 3, 2][level], n = lobes * per, own = Array.from({ length: lobes }, (_, i) => 0.8 + 0.4 * (0.5 + 0.5 * Math.sin(i * 2.4 + seed * 1.7)));
+  const list = level ? rows.filter((_, i) => i === 0 || i >= rows.length - 2) : rows, info = {};
+  return turned(list.map((_, i) => [1, i]), {
+    sides: n, rings: 0, at,
+    shape: (p, { a, t }) => {
+      const [r, y, k] = list[Math.round(t * (list.length - 1))], u = ((a < 0 ? a + TAU : a) / TAU) * lobes, i = Math.floor(u + 1e-6) % lobes, f = u + 1e-6 - Math.floor(u + 1e-6), ridge = 1 - Math.abs(2 * f - 1) ** 1.9;
+      const b = a + (0.3 / lobes) * TAU * Math.sin(a * 2 + seed) * 0.5 + (k * twist * TAU) / lobes, w = r * (1 + puff * k * (ridge - 0.4)) * (level === 1 ? 0.96 : 1);
+      p.set(Math.sin(b) * w * sx, y - hang * k * ridge * own[i], Math.cos(b) * w * sz);
+      info.ridge = ridge * k; info.t = t;
+    },
+    paint: (p) => paint(p, info),
+  });
+}
+
+/** Blush that has no edge: a breath of colour on the cheek. base(p) is the paint of the body below. */
+export const flush = (level, put, r, col, base, k = 0.6) => relief(put, {
+  rx: r, ry: r * 0.74, sides: [18, 8, 5][level], rows: (level ? [0, 0.5, 1] : [0, 0.28, 0.55, 0.8, 1]).map((q) => [q, 0.0028 - 0.0016 * q]),
+  paint: (q, x, y, p) => mix(base(p), col, k * (1 - smoothstep(0, 1, q))),
+});
