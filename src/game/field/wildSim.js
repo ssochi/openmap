@@ -7,6 +7,7 @@
 // The hero: { x, y, z, vx, vz, speed, run, level, active: may be met, battle: a fight goes on around him }.
 import { rng } from '../../modeler/math.js';
 import { MARKERS, PAVILIONS, PEOPLE, REGIONS, ROAD, SPOTS, STEPS, TEA_ROAD, TRAILS, inTown, lineDistance, regionAt } from '../data/places.js';
+import { YAO } from '../data/yao.js';
 import { bodyState, clamp, damp, moveBody, turnTo, wrap } from './steer.js';
 
 /** The chase, corrected numbers of docs/daoshi/research/mechanics.md 6.10: walking gets you caught, running never does. */
@@ -18,8 +19,8 @@ export const CHASE = Object.freeze({
   forgive: 10, gap: 3, // s it ignores the hero afterwards; s until another one may start
   weaker: 5, // levels below the hero's: bounces off, never chases
 });
-/** What they are like, unless data/yao.js says so (temper). */
-export const TEMPER = { weishan: 'shy', wulian: 'shy', jieke: 'curious', dingdang: 'curious', dudeng: 'curious', juedun: 'fierce', dengdengta: 'fierce', suisui: 'curious', zaobeng: 'curious', zaobeng2: 'curious' };
+/** What they are like: shy, curious or fierce. */
+const TEMPER = (id) => YAO[id]?.temper ?? 'curious';
 /** Deepest water a kind walks through (m); the others keep dry. */
 const WET = { jieke: 0.4, dengdengta: 0.45 };
 const GAIT = { shy: 1.1, curious: 1.3, fierce: 1.2 }; // m/s of a stroll
@@ -46,7 +47,7 @@ export class WildSim {
    * ground: ground.js; max: how many are awake; radius: how far around the player (m); density: posts per `count` of
    * REGIONS; temper(id), bodyRadius(id): what is known about a kind; seen(x, z): is this place in the picture?
    */
-  constructor({ ground, seed = 'wild', regions = REGIONS, max = 14, radius = 76, density = 1.7, temper = (id) => TEMPER[id], bodyRadius = () => 0.35, seen = () => false }) {
+  constructor({ ground, seed = 'wild', regions = REGIONS, max = 14, radius = 76, density = 1.7, temper = TEMPER, bodyRadius = () => 0.35, seen = () => false }) {
     Object.assign(this, { ground, regions, max, radius, density, temper, bodyRadius, seen });
     this.r = rng(seed);
     this.list = []; // awake
@@ -404,7 +405,7 @@ export class WildSim {
     const off = Math.abs(wrap(Math.atan2(p.x - w.x, p.z - w.z) - w.yaw)), awake = w.state !== 'sleep';
     const heard = d < (p.run ? CHASE.hearRun : p.speed > 0.4 ? CHASE.hear : 1.6) * (awake ? 1 : 0.6);
     if (!heard && !(awake && off < CHASE.cone)) return false;
-    if (this.ground.sight(w.x, w.y + 0.7, w.z, p.x, p.y + 1, p.z) < 1) return false;
+    if (this.ground.sight(w.x, w.y + 0.7, w.z, p.x, p.y + 1, p.z, false) < 1) return false;
     this.enter(w, 'warn');
     w.behind = off > 1.9; // it has not turned round yet: whoever touches it now surprises it
     this.chaser = w;

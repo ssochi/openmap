@@ -177,7 +177,7 @@ export class CameraRig {
     const dx = this.px - p.x, dz = this.pz - p.z, lag = Math.sqrt(dx * dx + dz * dz);
     if (lag > VIEW.lagMax) { this.px = p.x + (dx * VIEW.lagMax) / lag; this.pz = p.z + (dz * VIEW.lagMax) / lag; }
     if (lag > 0.05) { // never let the corner of a house come between them
-      const f = ground.sight(p.x, ty, p.z, this.px, ty, this.pz);
+      const f = ground.sight(p.x, ty, p.z, this.px, ty, this.pz, false);
       if (f < 1) { this.px = p.x + (this.px - p.x) * f * 0.8; this.pz = p.z + (this.pz - p.z) * f * 0.8; }
     }
 
@@ -242,7 +242,7 @@ export class CameraRig {
     let best = 1;
     for (let i = 0; i < (wide ? RAYS.length : 1); i++) {
       const [u, v] = RAYS[i], ox = -c * u * r, oz = s * u * r, oy = v * r;
-      best = Math.min(best, ground.sight(px + ox * 0.4, py + oy * 0.4, pz + oz * 0.4, px - s * ce * reach + ox, py + se * reach + oy, pz - c * ce * reach + oz));
+      best = Math.min(best, ground.sight(px + ox * 0.4, py + oy * 0.4, pz + oz * 0.4, px - s * ce * reach + ox, py + se * reach + oy, pz - c * ce * reach + oz, false)); // a post passes by like a trunk
     }
     return Math.max(0.25, Math.min(want, best * reach - r));
   }

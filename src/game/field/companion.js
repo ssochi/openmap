@@ -11,6 +11,7 @@ const _p = { x: 0, z: 0 };
 const HOP = 0.55; // s a hop takes
 const SIT = 6, SLEEP = 26; // s of standing about
 const CRUMBS = 24, CRUMB = 0.8; // the hero's trail: number and spacing (m)
+const TREAD = 1.1, TREAD_DEEP = 0.62, LAWN_DEEP = 0.85; // m, share
 const LEGS = { turn: 8, accel: 16, depth: WADE + 0.05, slope: 1.3, arrive: 0.5 };
 
 export class Companion {
@@ -21,6 +22,7 @@ export class Companion {
     this.trail = new Float32Array(CRUMBS * 2);
     this.crumb = 0;
     this.side = 1;
+    this.patch = { x: 0, z: 0, r: 0, k: 0 }; // of grass that lies down
     this.moving = false;
     this.idle = 0;
     this.hop = null;
@@ -115,12 +117,12 @@ export class Companion {
       if (off > GO || (walk > 0.5 && off > 1.5)) this.moving = true;
       else if (walk < 0.3 && (off < 0.35 || d < NEAR)) this.moving = false;
       if (this.moving) want = clamp(walk * 0.96 + (off - 0.7) * 1.7, 1.2, 9.4);
-      if (off > 2.5 && ground.sight(b.x, a.y + 0.5, b.z, p.x, p.y + 0.8, p.z) < 0.98) { // a house in between: along the trail
+      if (off > 2.5 && ground.sight(b.x, a.y + 0.5, b.z, p.x, p.y + 0.8, p.z, false) < 0.98) { // a house in between: along the trail
         let best = Infinity;
         for (let i = 0; i < CRUMBS; i++) { // the newest crumb it can see
           const j = (this.crumb - i + CRUMBS) % CRUMBS, x = trail[j * 2], z = trail[j * 2 + 1];
           if (!(x === x)) break;
-          if (ground.sight(b.x, a.y + 0.5, b.z, x, ground.heightAt(x, z) + 0.6, z) < 1) continue;
+          if (ground.sight(b.x, a.y + 0.5, b.z, x, ground.heightAt(x, z) + 0.6, z, false) < 1) continue;
           best = i; gx = x; gz = z;
           break;
         }
@@ -137,10 +139,27 @@ export class Companion {
     this.write(a.y + (y - a.y) * damp(dt, 0.045));
     a.speed = b.speed;
     this.pass(dt, walk < 0.3 && b.speed < 0.25);
+    this.tread(dt);
     const look = wrap(Math.atan2(dx, dz) - b.yaw), awake = a.anim !== 'sleep' && Math.abs(look) < 1.9;
     a.look.yaw += ((awake ? clamp(look, -1, 1) * (b.speed > 1 ? 0.35 : 1) : 0) - a.look.yaw) * damp(dt, 0.16);
     a.look.pitch += ((awake && b.speed < 1 ? clamp((p.y + 1.35 - y - 0.4) / Math.max(d, 1), -0.2, 0.7) : 0) - a.look.pitch) * damp(dt, 0.16);
     return undefined;
+  }
+
+  /**
+   * The grass lies down around it and towards the lens, or nobody would see it; in a talk, on the lawn the story wants
+   * (story.lawn: { x, z, r }). One patch for all: it rises before it goes elsewhere. The stage has the same for its fights.
+   */
+  tread(dt) {
+    const { stage, camera, ground, story } = this.game, { actor: a, patch: t } = this, lawn = story?.lawn;
+    if (!stage?.press) return;
+    if (stage.active || stage.pressed.k > 0) { t.k = 0; return; }
+    const x = lawn ? lawn.x : a.x, z = lawn ? lawn.z : a.z, r = lawn ? lawn.r : TREAD, there = Math.hypot(x - t.x, z - t.z) < 0.6 + (lawn ? 0 : a.speed * 0.1) && Math.abs(r - t.r) < 0.6;
+    if (there || t.k < 0.03) { t.x = x; t.z = z; t.r = r; }
+    const to = there && ground.surfaceAt(x, z) === 'grass' ? (lawn ? LAWN_DEEP : TREAD_DEEP) : 0;
+    t.k += (to - t.k) * damp(dt, to ? 0.25 : 0.12);
+    const dx = camera.position.x - t.x, dz = camera.position.z - t.z, lane = (lawn ? 0.9 : Math.min(1, 1.6 / (Math.hypot(dx, dz) || 1)));
+    stage.press(t.x, t.z, t.r, t.k, dx * lane, dz * lane);
   }
 
   /** Standing about: looks up at him, hops once, sits, falls asleep. */
