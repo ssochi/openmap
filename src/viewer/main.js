@@ -240,7 +240,8 @@ function buildPanel() {
   const todLabel = document.createElement('em');
   const tod = slider(0, 24, 0.1, Number(params.get('tod') ?? LOOKS[ctx.look]?.hour ?? 12), (h) => {
     todLabel.textContent = `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
-    env()?.setTime?.(h);
+    const e = env();
+    if (e?.openAt) e.openAt(h); else e?.setTime?.(h); // the same picture as &tod=
   });
   const todRow = row('time', tod);
   todRow.append(todLabel);

@@ -51,6 +51,7 @@ export class WorldMap {
     this.palette = {};
     this.waterPalette = {};
     this.viewOptions = null;
+    this.layerBuilders = []; // see layer()
     this._waterDist = null;
   }
 
@@ -298,6 +299,18 @@ export class WorldMap {
   /** Boulder field: rocks({ area, density, big, kinds, seed }). */
   rocks(opts) { return features.rocks(this, opts); }
 
+  /**
+   * Add something that lives on top of the finished world (animals, smoke, sound ...). `build(ctx)` runs at the end of
+   * map.build() with { map, terrain, env, group, mobile, groundAt(x, z), waterAt(x, z) } and returns null or a layer:
+   *   { name, object, update(camera, dt, view), start(), setDetail(0.6..1), dispose() }     (all optional)
+   * `object` is added to the world; the layer owns its matrices. update() runs once per frame before the shadows,
+   * start() once after the first user gesture (sound), setDetail() when the dynamic quality changes.
+   */
+  layer(build) {
+    this.layerBuilders.push(build);
+    return this;
+  }
+
   // ---------------------------------------------------------------- settings
 
   /** Grass blade settings (see GRASS_DEFAULTS in Grass.js). grass(false) disables blades. */
@@ -485,13 +498,23 @@ export class WorldMap {
     group.traverse(freeze);
     // Grass tiles stream in and out: freeze them as they arrive.
     if (grass) for (const g of [grass.object, grass.near?.object]) g?.addEventListener('childadded', freezeAdded);
+    const layers = [];
+    for (const build of this.layerBuilders) {
+      const made = build({
+        map: this, terrain, env, group, mobile: isMobileTier(),
+        groundAt: (x, z) => terrain.heightAt(x, z), waterAt: (x, z) => this.waterLevelAt(x, z),
+      });
+      if (!made) continue;
+      if (made.object) group.add(made.object);
+      layers.push(made);
+    }
     scene.add(group);
     const seaLevel = sea ? sea.level : -Infinity;
     const focus = new Vector3();
     const dir = new Vector3();
     const view = { dir, altitude: 0 };
     const world = {
-      group, env, grass, terrainMesh, terrainLod, map: this,
+      group, env, grass, terrainMesh, terrainLod, layers, map: this,
       info: this.describe(),
       /** Per-frame upkeep: grass streaming, draw-distance culling, sky + shadows. */
       update: (camera, dt = 0, { grassBudget = 2 } = {}) => {
@@ -506,6 +529,7 @@ export class WorldMap {
         terrainLod.update(camera);
         if (grass) grass.update(camera, grassBudget);
         this.scatterer.updateVisibility(camera);
+        for (const l of layers) l.update?.(camera, dt, view);
         if (env) {
           // Centre the shadow area on the ground ahead of the camera (direction computed once per frame).
           camera.getWorldDirection(dir);
@@ -516,6 +540,10 @@ export class WorldMap {
           env.update(camera, focus, view);
         }
       },
+      /** After the first user gesture: layers may start their sound. */
+      start: () => { for (const l of layers) l.start?.(); },
+      /** Geometry knob of the dynamic quality (0.6..1) for the layers. */
+      setLayerDetail: (d) => { for (const l of layers) l.setDetail?.(d); },
       /** Build everything needed for a still frame right now. */
       settle: (camera) => {
         world.update(camera, 0, { grassBudget: Infinity });

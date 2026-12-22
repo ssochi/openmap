@@ -428,11 +428,7 @@ export class DrsController {
       return t - this._lastChange >= (trial ? o.downWindow : o.minGap) ? this._down(t, s, trial, since) : null;
     }
     if (t - since < Math.max(o.upWindow, o.minGap)) return null;
-    const long = this.stats(Math.max(since, t - o.upWindow));
-    for (const knob of ['detail', 'scale']) {
-      if (long.cpu < o.budget * 0.9 && this._verdict[knob]?.helps === false) this._verdict[knob] = null;
-    }
-    return this._up(t, long);
+    return this._up(t, this.stats(Math.max(since, t - o.upWindow)));
   }
 
   /** Overloaded? A fence that may have finished in time counts only when a frame was late as well. */
@@ -496,17 +492,18 @@ export class DrsController {
     const now = this._cpu(at + o.settle), lowered = this[knob] < value;
     this._probe = null;
     if (!Number.isFinite(now)) return null;
-    const helps = (lowered ? cpu - now : now - cpu) > o.gain * Math.max(cpu, now);
-    if (lowered && !helps) {
-      // A rising load can hide the effect on the way down, but not on the way back: judged after that step.
+    if (lowered) {
+      // Only the step back up is judged: on the way down a load that falls by itself would pass for the knob's effect,
+      // and a rising one would hide it.
       this._try(t, knob, value);
       return this._changed(t, 'probe');
     }
+    const helps = now - cpu > o.gain * now;
     const old = this._verdict[knob];
     const wait = old && old.helps === helps && t - old.t < old.wait * 2 ? Math.min(o.retryMax, old.wait * 2) : o.retry;
     this._verdict[knob] = { helps, cpu: now, t, until: t + wait, wait };
-    if (lowered) this._fail(t, knob, value, false);
-    if (lowered || !helps) return null;
+    if (!helps) return null;
+    this._fail(t, knob, this[knob], false);
     this[knob] = value;
     return this._changed(t, 'cpu');
   }

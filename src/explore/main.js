@@ -263,6 +263,7 @@ const handlers = {
     if (started) return;
     started = true;
     hook.started = true;
+    world?.start(); // sound may begin after a click
     try { renderer?.domElement.focus({ preventScroll: true }); } catch { /* ignore */ }
   },
   onModal(open) {
@@ -461,6 +462,7 @@ let shadowFar = null; // the distance asked for last (the environment may round 
 function applyDetail(detail) {
   map?.scatterer.setDetailScale?.(detail);
   world?.grass?.setDetailScale?.(detail);
+  world?.setLayerDetail(detail);
   const far = shadowFarFor(quality);
   if (!env || far === shadowFar) return; // setting it redraws every shadow map
   shadowFar = far;

@@ -204,3 +204,23 @@ test('backdrop builds layered ranges outside the map', () => {
   const s = createBackdrop({ size: 512, level: 0, hasSea: true }, { layers: 2 });
   assert.ok(!s.children.some((m) => m.name === 'backdrop-ground'));
 });
+
+test('map.layer(): built after the world, updated every frame, told about start and detail', async () => {
+  const { WorldMap } = await import('../src/world/WorldMap.js');
+  const { Object3D, PerspectiveCamera, Scene } = await import('three');
+  const map = new WorldMap({ size: 64, seed: 1 }), log = [];
+  map.terrain.fill(3);
+  map.grass(false);
+  map.layer(() => null);
+  map.layer((ctx) => {
+    assert.ok(Math.abs(ctx.groundAt(0, 0) - 3) < 1e-6 && ctx.waterAt(0, 0) === -Infinity && ctx.mobile === false);
+    return { object: new Object3D(), update: (c, dt) => log.push(['update', dt]), start: () => log.push('start'), setDetail: (d) => log.push(d) };
+  });
+  const world = map.build(new Scene(), { environment: false });
+  assert.equal(world.layers.length, 1);
+  assert.equal(world.layers[0].object.parent, world.group);
+  world.update(new PerspectiveCamera(), 0.016);
+  world.start();
+  world.setLayerDetail(0.6);
+  assert.deepEqual(log, [['update', 0.016], 'start', 0.6]);
+});
