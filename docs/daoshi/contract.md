@@ -74,6 +74,13 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 `battle.open(state, { foeName, canFlee, tutorial })`，`battle.choose(state, legal) -> Promise<choice>`（`needReplace` 时只给换妖），`battle.show(event) -> Promise`（更新血条、炁、数字，不排队等待），`battle.trace({ chance }) -> Promise<{ grade }>`（描一笔 + 落印，3 秒内，乱画也算 ok，可关手势），`battle.result({ outcome, xp, caught, seal }) -> Promise`，`battle.close()`，结算可带 `tip`（输了以后的一句建议），`reset()`（回标题时收掉所有层），`battle.speed`（1 或 2）。
 手机竖屏优先，按钮 ≥ 44 px，单手可打完一场；电脑可全键盘。
 
+### 画出来的东西 `ui/art.js` 与 `ui/art/`
+
+- `portrait(id, { mood, size, kind, round, state, label }) -> Element|null`，`portraitHtml(同上) -> 字符串`：从真模型拍下来的半身像，透明底。id 是妖怪、镇民的 id，主角写 `mang`、`dong`；`mood`：`calm hurt happy`（人只有 `calm`）；`size` 是像素数或任何 CSS 长度。56 px 及以下默认只拍脸、裁成圆片（`kind: 'face'`，`round: false` 不裁圆，自己给底色），再大是整个半身（`kind: 'bust'`，脚下淡出，可以直接放在画面或深色板上）；`state`：`'shadow'` 没见过的黑影，`'out'` 累了。`hasPortrait(id)`，`loadPortraits()` 提前解码。
+- `loadFonts()` 在下一帧之后才开始读字体，不挡第一帧，永不失败；字体到之前用系统字。样式里写 `font-family: ${FONT.title}`（标题、名字、数字、按钮：自带 7° 斜度、自带粗细，不要再写 italic 和 bold，浏览器会再加粗一次）和 `${FONT.text}`（正文）。两种字体数字等宽；行框以汉字为中心，不必微调上下。
+- 重拍：`node tools/portraits.mjs`（改过模型以后；`--sheet out/a.png` 只看样张）。重切字体：`node tools/ui-fonts.mjs`（`tests/game-art.test.js` 说缺字的时候；多带了七百多个备用字，一般不用）。
+- 字体源自未来荧黑（SIL OFL 1.1，`ui/art/OFL.txt`）。字体 ≤ 600 KB，图 ≤ 460 KB：写进打包页会再大三分之一。
+
 ## 声音 `audio/`
 
 `createAudio()`：`start()`（第一次手势）、`setVolume({ music, sfx })`、`music(名|null, { fade })`：`title mountain town battle duel master night`；`sfx(名, { x, y, z, gain, pitch })`：`step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash`；`hum(0..1, { x, y, z })`（山里的嗡嗡声）；`melody(n)`（收音机旋律的前 n 句）；`update(dt, camera)`。全部 WebAudio 合成，旋律原创，五声音阶打底。
