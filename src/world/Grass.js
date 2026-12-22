@@ -14,23 +14,29 @@
 // over two colours - the blade in shade and what the sun adds to it, both fogged - and the fragment stage only
 // adds shadow * sun. The ground colour comes from the baked fields the terrain uses (omGroundFields).
 //
+// The sward (ecology.js) gives the lawn its structure. Every blade reads it at its root: how tall it grows here,
+// straw or lush, and what it is - a blade, a seed head of a tall stand, a flower of a drift, a broad leaf in the
+// turf or a fallen leaf under the trees. All of them are the same instanced blade, bent into shape in the vertex
+// stage, so the variety costs no draws, triangles or programs. Without a sward every blade is plain grass.
+//
 // On the mobile shader tier MOBILE_GRASS replaces the defaults (fewer, wider blades, a shorter reach).
 import {
   BufferAttribute, Color, DoubleSide, Group, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshToonMaterial, Sphere,
-  Uint16BufferAttribute, Vector2, Vector3, Vector4,
+  Uint16BufferAttribute, Vector3, Vector4,
 } from 'three';
 import { windUniforms } from '../render/materials.js';
 import { applyLighting } from '../render/lighting.js';
 import { isMobileTier } from '../render/tier.js';
 import { Noise } from '../modeler/math.js';
 import { RENDER_ORDER } from '../render/order.js';
-import { GROUND_GLSL, groundDefines } from './terrainMaterial.js';
+import { GROUND_GLSL, GUST_GLSL, groundDefines } from './terrainMaterial.js';
 import { GrassFields, fieldBytes } from './grassFields.js';
 import { grassKernel, grassWorker } from './grassWorker.js';
 
 export const GRASS_DEFAULTS = {
   density: 20, // blades per square metre at full coverage
-  height: 0.52, // average blade height (m)
+  height: 0.52, // average blade height (m) of the knee-high meadow; the sward scales it (0.35 turf .. 2.2 stands)
+  patches: {}, // structure of the sward (PATCH_DEFAULTS in ecology.js); false = one even lawn
   width: 0.062, // blade base width (m)
   distance: 110, // draw distance (m)
   tile: 22, // tile size (m)
@@ -49,12 +55,14 @@ export const GRASS_DEFAULTS = {
   // A second layer of fine blades right around the camera (false = off). Its density adds to `density`.
   // It takes density / width / height (x the base height) / distance / tile / segments / segmentsFar /
   // segmentsFarFrom of its own.
-  detail: { density: 46, width: 0.034, height: 1.05, distance: 26, tile: 13 },
+  detail: { density: 46, width: 0.034, height: 1.05, distance: 26, tile: 13, segmentsFar: 3, segmentsFarFrom: 7 },
   colorFar: null, // distance over which blades take the terrain colour (default: distance)
   widen: 2.2, // how much blades widen towards the draw distance (hides the thinning)
   segments: 3, // quads along a blade (the detail layer uses 5 for a smooth arc)
-  segmentsFar: null, // quads along a blade in tiles farther than segmentsFarFrom (null = always `segments`)
-  segmentsFarFrom: 8, // distance (m) from the camera to a tile's nearest point beyond which segmentsFar applies
+  segmentsFar: 2, // quads along a blade in tiles farther than segmentsFarFrom (null = always `segments`)
+  segmentsFarFrom: 16, // distance (m) from the camera to a tile's nearest point beyond which segmentsFar applies
+  segmentsEnd: 1, // the same for the far tiles, where a blade is a few pixels tall: one triangle (null = off)
+  segmentsEndFrom: 42,
   // Streaming
   cache: 32, // built tiles kept (hidden) per layer after they leave the view radius; they return without a rebuild
   worker: true, // build tiles in a Web Worker when the page can start one, else on the main thread
@@ -75,6 +83,7 @@ export const MOBILE_GRASS = Object.freeze({
   segments: 3,
   segmentsFar: 2,
   segmentsFarFrom: 8,
+  segmentsEndFrom: 32,
   detail: Object.freeze({ density: 22, width: 0.05, height: 1.05, distance: 11, tile: 11, segments: 3 }),
   rootDarken: 0.6, // the lawn shows between the blades: a softer step
   cache: 24,
@@ -96,13 +105,15 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : 0);
 
 const GRASS_PARS_VERT = /* glsl */ `
 ${GROUND_GLSL}
+${GUST_GLSL}
 attribute vec3 iPos;
 attribute vec4 iData; // yaw, height, width, random
 attribute vec2 iNrm; // terrain normal xz at the root
 uniform float uGrassFar, uGrassBend, uGrassColorFar, uGrassWiden; // uTime / uWind* come from SCENE_GLSL
 uniform vec4 uGrassLook;  // brightness spread, hue families, tilt, tip power
 uniform vec4 uGrassRoot;  // rgb multiplier at the root, w: tallest blade at the camera
-uniform vec2 uGrassLight; // translucency, sheen
+uniform vec3 uGrassLight; // translucency, sheen, distance (m) from which flowers show
+uniform vec3 uLitter;
 varying vec3 vGrassShade; // the blade without the sun (fogged)
 varying vec3 vGrassSun;   // what the sun adds where no shadow falls (fogged)
 #if NUM_POINT_LIGHTS > 0
@@ -125,31 +136,81 @@ vec3 objectNormal = normalize(mix(gBladeN, gTerrainN, gFar));
 
 const GRASS_BEGIN_VERT = /* glsl */ `
 vec3 transformed;
-float gGust;
+float gGust, gT, gHead = 0.0; // gHead: 0 on stalks and blades .. 1 on the head
+int gKind = 0; // 0 blade, 1 seed head, 2 flower, 3 fallen leaf, 4 broad leaf
+vec4 gField = omGroundFields(iPos.xz);
+omReadSward(iPos.xz);
 {
-  float t = position.y;
   float rnd = iData.w;
   float dist = gDist;
   float fade = 1.0 - smoothstep(uGrassFar * 0.72, uGrassFar, dist);
-  float h = mix(min(iData.y, uGrassRoot.w), iData.y, smoothstep(2.0, 9.0, dist)) * fade;
-  // Blades widen with distance so thinning them out is not noticeable.
-  float w = iData.z * (1.0 + dist / uGrassFar * uGrassWiden);
+  float widen = 1.0 + dist / uGrassFar * uGrassWiden;
+  float stand = omStand();
 
-  // Rolling gusts: a slow travelling wave plus flutter.
-  float ph = dot(iPos.xz, uWindDir) * 0.19;
-  float cross_ = dot(iPos.xz, vec2(-uWindDir.y, uWindDir.x)) * 0.07;
-  float gust = sin(uTime * 1.5 - ph + sin(cross_ + uTime * 0.3) * 1.7) * 0.5 + 0.5;
-  gust = gust * gust;
-  float flutter = sin(uTime * 5.3 + rnd * 40.0 + iPos.x * 0.9) * 0.12;
-  vec2 lean = gFwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.1 + gust * 0.55 + flutter) * uWindStrength;
-  float bend = t * t;
-  vec2 off = lean * bend * h;
+  // What grows here: one draw of the blade's own random number per kind.
+  float pick = fract(rnd * 57.31);
+  if (fract(rnd * 91.7) < omSward.w * 0.42) gKind = 3;
+  else if (pick < stand * mix(0.12, 0.34, omStraw())) gKind = 1;
+  else if (pick > 1.0 - omBloom.a * 0.16) gKind = 2;
+  else if (omSward.x < 0.75 && fract(rnd * 33.3) < smoothstep(0.5, 0.62, gField.w) * 0.6) gKind = 4;
+
+  float t = position.y;
+  float h = iData.y * omSward.x;
+  // Right at the camera the grass stays low enough to look over.
+  h = min(mix(min(h, uGrassRoot.w * (1.0 + 0.7 * stand)), h, smoothstep(2.0, 9.0, dist)), 1.7) * fade;
+  // Blades widen with distance so thinning them out is not noticeable.
+  // Short turf is fine-bladed.
+  float x = position.x * iData.z * widen * (0.4 + 0.6 * min(omSward.x, 1.0) + 0.1 * stand) * mix(0.72, 1.0, smoothstep(1.0, 11.0, dist));
+  vec2 side = gSide;
+  vec3 eyeward = normalize(cameraPosition - iPos), right = normalize(vec3(eyeward.z, 0.0, -eyeward.x) + vec3(1e-4, 0.0, 0.0));
+  float lift = 0.0; // flowers: height over the head's centre, across the view
+  if (gKind == 4) { x *= 1.7; h = min(h * 0.6, 0.13); }
+  else if (gKind == 1 || gKind == 2) {
+    // A thin stalk with a spindle of a head: position.z carries the head profile of the template.
+    t = position.z;
+    float wide = 0.0;
+    if (t > 1.5) { // t = 0.8 .. 0.95 plus 8 x width
+      wide = t > 8.5 ? 1.0 : t > 7.95 ? 0.9 : t > 7.3 ? 0.85 : t > 6.3 ? 0.75 : 0.6;
+      t -= 8.0 * wide;
+    }
+    if (gKind == 1) {
+      t = t < 0.81 ? t * 0.75 : mix(0.6, 1.0, (t - 0.8) * 5.0);
+      h *= 1.18;
+      gHead = step(0.5, max(wide, step(0.99, t)));
+    } else {
+      h = max(h, 0.26 * fade) * 1.12;
+      gHead = step(0.5, max(wide, step(0.99, t)));
+      float size = (0.042 + 0.03 * fract(rnd * 17.9)) * widen * fade * smoothstep(uGrassLight.z, uGrassLight.z + 3.0, dist + 3.0);
+      lift = (max(t, 0.8) - 0.9) * 10.0 * size * 0.5;
+      x = sign(position.x) * (wide > 0.5 ? size * 0.5 * wide : 0.0045 * widen);
+      t = min(t, 0.9);
+    }
+    if (gKind == 1) x = sign(position.x) * widen * mix(0.004, 0.013, wide);
+    side = right.xz; // heads face the camera
+  }
+
+  // Gusts running over the field, plus flutter. Tall stands bow deeper and lag towards the tips.
+  float gust = omGust(iPos.xz - uWindDir * (t * h * 1.5));
+  float flutter = sin(uTime * 5.3 + rnd * 40.0 + iPos.x * 0.9) * (0.06 + 0.08 * gust);
+  vec2 lean = gFwd * (uGrassBend * (0.35 + rnd * 0.65)) + uWindDir * (0.1 + gust * mix(0.5, 0.72, stand) + flutter) * uWindStrength;
+  vec2 off = lean * (t * t) * h;
   float drop = dot(off, off) / max(h, 0.001) * 0.45;
   vec3 p = iPos;
-  p.xz += gSide * position.x * w + off;
+  p.xz += side * x + off;
   p.y += t * h - drop * t;
+  p += cross(eyeward, right) * lift;
+  if (gKind == 3) {
+    // Lying on the ground: the blade's length is the leaf's.
+    t = position.y;
+    vec2 q = gFwd * ((t - 0.5) * (0.1 + 0.07 * rnd)) + gSide * (sign(position.x) * 0.045 * sin(3.1416 * clamp(t * 0.86 + 0.07, 0.0, 1.0)));
+    q *= widen * fade;
+    p = iPos;
+    p.xz += q;
+    p.y += 0.045 + 0.05 * fract(rnd * 71.0) * t - dot(q, iNrm) / max(gTerrainN.y, 0.3);
+  }
   transformed = p;
   gGust = gust;
+  gT = t;
 }
 `;
 
@@ -158,18 +219,36 @@ float gGust;
 const GRASS_SHADE_VERT = /* glsl */ `
 #include <fog_vertex>
 {
-  float t = position.y, near = 1.0 - gFar;
-  vec4 gf = omGroundFields(iPos.xz);
+  float t = gT, near = 1.0 - gFar;
+  vec4 gf = gField;
 
   // Blade colour. Three hue families, mixed blade by blade in patches a few metres wide.
-  vec3 base = omGrassColorFields(iPos.xz, gf.xy);
+  vec3 base = omGrassColorFields(iPos.xz, gf.xy) * omClumps(gf);
   float pick = fract(iData.w * 7.31) + (gf.w - 0.5) * 0.9, k = uGrassLook.y;
   base *= mix(vec3(1.0), pick > 0.68 ? vec3(1.22, 1.03, 0.72) : pick < 0.3 ? vec3(0.74, 0.97, 1.18) : vec3(1.0), k);
   base *= 1.0 + (fract(iData.w * 23.17) * 2.0 - 1.0) * uGrassLook.x;
-  vec3 tip = mix(base, uGrassTip, uTipBlend);
-  vec3 albedo = mix(base * uGrassRoot.rgb, tip, pow(t, uGrassLook.w));
+  float straw = omStraw();
+  if (gKind == 4) base *= vec3(0.72, 0.98, 0.8);
+  vec3 tip = mix(base, omTipColor(), uTipBlend * (1.0 + 0.5 * straw));
+  // In a tall stand the shade at the foot reaches higher up.
+  vec3 albedo = mix(base * uGrassRoot.rgb * (1.0 - 0.25 * omStand()), tip, pow(t, uGrassLook.w * (1.0 + 0.5 * omStand())));
+  float own = 0.0; // how much of its own colour it keeps at distance
+  if (gKind == 1) {
+    vec3 seed = mix(uGrassStraw * 1.4 + 0.05, uGrassStraw * vec3(1.0, 0.76, 0.66), fract(iData.w * 13.7) * 0.6);
+    albedo = mix(albedo, seed, gHead);
+    own = gHead * 0.45;
+  } else if (gKind == 2) {
+    vec3 petal = omBloom.rgb * (0.95 + 0.4 * fract(iData.w * 13.7));
+    if (fract(iData.w * 211.0) > 0.93) petal = mix(petal.gbr, vec3(0.85, 0.82, 0.7), 0.5); // a stray of another kind
+    albedo = mix(albedo, petal, gHead);
+    own = gHead * 0.7;
+  } else if (gKind == 3) {
+    albedo = uLitter * (0.7 + 0.75 * fract(iData.w * 31.7)) * mix(vec3(1.0), vec3(1.3, 0.85, 0.5), fract(iData.w * 5.3));
+    own = 0.3;
+  }
   // At distance the blades take the terrain's own colour: no visible grass boundary.
-  if (gFar > 0.0) albedo = mix(albedo, omLawnColorFields(iPos.xz, gf.xy), gFar);
+  if (gFar > 0.0) albedo = mix(albedo, omLawnColorFields(iPos.xz, gf.xy) * omClumps(gf), gFar * (1.0 - own));
+  albedo *= omGustLight(gGust);
 
   // Light, split into the part without the sun and the part that needs it.
   vec3 V = cameraPosition - vOmWorld;
@@ -199,7 +278,7 @@ const GRASS_SHADE_VERT = /* glsl */ `
   shade += rimCol * 0.2;
   sun += rimCol * (0.8 * vOmCloud);
   float along = 1.0 - max(dot(V, L), 0.0) * 0.6;
-  sun += uSunColor * (gGust * t * t * along * near * vOmCloud * uGrassLight.y * 0.24) * (tip * 0.7 + 0.05);
+  sun += uSunColor * (gGust * t * t * along * near * vOmCloud * uGrassLight.y * 0.2) * (tip * 0.7 + 0.05);
 
   #if NUM_POINT_LIGHTS > 0
   {
@@ -249,16 +328,30 @@ function rootShade(o) {
   return new Vector4(c.r * o.rootDarken, c.g * o.rootDarken, c.b * o.rootDarken, o.nearHeight);
 }
 
+/**
+ * Template of a blade with `segments` steps: x = half-width factor, y = 0..1 along the blade, z = the profile of
+ * a head on a stalk (seed heads, flowers): the height along the stalk + 8 x the share of the head's width there.
+ */
+const HEADS = {
+  1: [[0.8, 1]], // only the head: a stalk is thinner than a pixel out there
+  2: [[0.8, 0], [0.9, 1]],
+  3: [[0, 0], [0.8, 0], [0.9, 1]],
+  4: [[0, 0], [0.8, 0], [0.86, 0.75], [0.94, 0.9]],
+  5: [[0, 0], [0.8, 0], [0.84, 0.6], [0.89, 1], [0.95, 0.85]],
+};
 function bladeGeometry(segments = 3) {
-  // Tapered strip with a pointed tip. x = half-width factor, y = 0..1 along the blade.
+  // Tapered strip with a pointed tip.
   const pos = [], index = [];
   for (let i = 0; i < segments; i++) {
     const y = i / segments;
-    const w = 1 - 0.55 * y ** 1.6; // slender taper, widest at the root
-    pos.push(-0.5 * w, y, 0, 0.5 * w, y, 0);
+    let w = 1 - 0.55 * y ** 1.6; // slender taper, widest at the root
+    if (segments === 1) w = 1.25; // one triangle: keep the area of the taper
+    const [t, wide] = (HEADS[segments] || HEADS[5])[Math.min(i, 4)];
+    const z = t + 8 * wide;
+    pos.push(-0.5 * w, y, z, 0.5 * w, y, z);
     if (i > 0) { const a = (i - 1) * 2; index.push(a, a + 1, a + 3, a, a + 3, a + 2); }
   }
-  pos.push(0, 1, 0);
+  pos.push(0, 1, 1);
   const a = (segments - 1) * 2;
   index.push(a, a + 1, a + 2);
   return { position: new Float32Array(pos), index };
@@ -311,7 +404,8 @@ export class Grass {
       uGrassWiden: { value: this.o.widen },
       uGrassLook: { value: new Vector4(this.o.variation, this.o.hues, this.o.tilt, this.o.tipPower) },
       uGrassRoot: { value: rootShade(this.o) },
-      uGrassLight: { value: new Vector2(this.o.translucency, this.o.sheen) },
+      // The fine layer draws the flowers around the camera, with rounder heads.
+      uGrassLight: { value: new Vector3(this.o.translucency, this.o.sheen, this.o.detail ? 8 : 0) },
     };
     this.material = this._material();
     this.pending = 0;
@@ -334,7 +428,11 @@ export class Grass {
     this._frame = 0;
     this._done = []; // finished worker builds waiting to be attached
     this._templates = new Map();
-    this._farSegs = this.o.segmentsFar && this.o.segmentsFar !== this.o.segments ? this.o.segmentsFar : 0;
+    // Geometry levels: [quads per blade, from this distance on], near to far.
+    this._levels = [[this.o.segments, 0]];
+    for (const [n, from] of [[this.o.segmentsFar, this.o.segmentsFarFrom], [this.o.segmentsEnd, this.o.segmentsEndFrom]]) {
+      if (n && n < this._levels[this._levels.length - 1][0]) this._levels.push([n, from]);
+    }
     this._scale = 1;
     this._reg = { i0: 0, j0: 0, w: 0, h: 0, wi0: 0, wj0: 0, wi1: 0, wj1: 0 };
     this._seed = `grass:${this.o.layer || 'base'}:${terrain.seed}:`;
@@ -344,7 +442,7 @@ export class Grass {
     this._disposed = false;
 
     if (!parent) {
-      this.fields = new GrassFields(terrain, this.hooks.isWet);
+      this.fields = new GrassFields(terrain, this.hooks.isWet, this.hooks.cover || null);
       this._noiseTables = { perm: this.noise.perm, ox: this.noise.ox, oy: this.noise.oy, oz: this.noise.oz };
       this._view = { init: false, t: 0, x: 0, y: 0, z: 0, alt: 0, hasDir: false, dirX: 0, dirZ: 0, vx: 0, vz: 0, moving: false, mx: 0, mz: 0, look: 0, px: 0, pz: 0 };
       this._client = null; // worker client (_connect)
@@ -367,7 +465,7 @@ export class Grass {
       this.near = new Grass(terrain, {
         ...this.o, detail: false, density: d.density, width: d.width, height: this.o.height * (d.height ?? 1),
         distance: Math.min(d.distance, this.o.distance), tile: d.tile, colorFar: this.o.distance, widen: 0.5, layer: 'detail', segments: d.segments ?? 5,
-        segmentsFar: d.segmentsFar ?? null, segmentsFarFrom: d.segmentsFarFrom ?? this.o.segmentsFarFrom, cache: d.cache ?? this.o.cache,
+        segmentsFar: d.segmentsFar ?? null, segmentsEnd: d.segmentsEnd ?? null, segmentsFarFrom: d.segmentsFarFrom ?? this.o.segmentsFarFrom, cache: d.cache ?? this.o.cache,
       }, this.hooks, this);
       this.object.add(this.near.object);
     }
@@ -377,7 +475,8 @@ export class Grass {
     const mat = new MeshToonMaterial({ color: 0xffffff, side: DoubleSide });
     const g = this.hooks.groundUniforms;
     const uniforms = { ...windUniforms, ...this.uniforms };
-    for (const k of ['uGrassA', 'uGrassB', 'uGrassDry', 'uGrassTip', 'uTipBlend', 'uCanopy', 'uForestFloor', 'uCanopyParams', 'uGroundFields', 'uGroundFieldsParams']) uniforms[k] = g[k];
+    for (const k of ['uGrassA', 'uGrassB', 'uGrassDry', 'uGrassTip', 'uTipBlend', 'uCanopy', 'uForestFloor', 'uCanopyParams', 'uGroundFields', 'uGroundFieldsParams',
+      'uGrassStraw', 'uGrassLush', 'uLitter', 'uSward', 'uBloom', 'uSwardParams']) uniforms[k] = g[k];
     applyLighting(mat, {
       key: 'om-grass',
       uniforms,
@@ -486,7 +585,7 @@ export class Grass {
       this.root.stats.emptyTiles++;
       return;
     }
-    if (this._farSegs) this._segments(tile, this.root._view);
+    if (this._levels.length > 1) this._segments(tile, this.root._view);
     if (tile.now === this._frame) this._show(tile);
     else this._lruPush(tile);
   }
@@ -665,7 +764,7 @@ export class Grass {
               // Thin out far tiles.
               const lod = d < D * 0.3 ? 1 : Math.max(0.28, 1 - ((d - D * 0.3) / (D * 0.7)) * 0.72);
               tile.mesh.geometry.instanceCount = Math.max(1, Math.floor(tile.count * lod));
-              if (this._farSegs) this._segments(tile, V);
+              if (this._levels.length > 1) this._segments(tile, V);
               if (tile.vis < 0) {
                 this.root.stats.cacheHits++;
                 this._show(tile);
@@ -783,15 +882,14 @@ export class Grass {
     }
   }
 
-  /** Geometry LOD: fewer quads per blade in tiles beyond segmentsFarFrom (1 m hysteresis). */
+  /** Geometry LOD: fewer quads per blade in farther tiles (_levels, 1 m hysteresis). */
   _segments(tile, V) {
     const half = this.o.tile / 2;
     const cx = (tile.tx + 0.5) * this.o.tile, cz = (tile.tz + 0.5) * this.o.tile;
     const ex = Math.max(0, Math.abs(cx - V.x) - half), ez = Math.max(0, Math.abs(cz - V.z) - half);
-    const dn = Math.sqrt(ex * ex + ez * ez), from = this.o.segmentsFarFrom;
-    let segs = tile.segs;
-    if (segs !== this._farSegs && dn > from + 1) segs = this._farSegs;
-    else if (segs === this._farSegs && dn < from - 1) segs = this.o.segments;
+    const dn = Math.sqrt(ex * ex + ez * ez), levels = this._levels;
+    let segs = this.o.segments;
+    for (let i = 1; i < levels.length; i++) if (dn > levels[i][1] + (tile.segs <= levels[i][0] ? -1 : 1)) segs = levels[i][0];
     if (segs === tile.segs) return;
     const tpl = this._template(segs);
     const geo = tile.mesh.geometry;
@@ -878,6 +976,13 @@ export class Grass {
     this._scale = v;
     this.uniforms.uGrassFar.value = this.o.distance * v;
     if (this.near) this.near.setDetailScale(v);
+  }
+
+  /** Triangles of the tiles in the scene (before frustum culling). */
+  triangleCount() {
+    let n = 0;
+    for (const t of this._vis) n += t.mesh.geometry.instanceCount * (2 * t.segs - 1);
+    return n + (this.near ? this.near.triangleCount() : 0);
   }
 
   bladeCount() {

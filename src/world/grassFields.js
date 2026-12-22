@@ -25,9 +25,11 @@ export class GrassFields {
   /**
    * @param terrain Terrain
    * @param isWet   (x, z) => boolean, or null (no water)
+   * @param cover   (x, z) => 0..1, share of the blades that stand there (ecology.js), or null
    */
-  constructor(terrain, isWet = null) {
+  constructor(terrain, isWet = null, cover = null) {
     this.terrain = terrain;
+    this.cover = cover;
     this.isWet = typeof isWet === 'function' ? isWet : null;
     this.version = terrain.version;
     this.classes = null; // Uint8Array(res * res), 0 = not classified yet
@@ -76,7 +78,8 @@ export class GrassFields {
       const src = (r.j0 + j) * res + r.i0, dst = j * w;
       for (let i = 0; i < w; i++) {
         H[dst + i] = heights[src + i];
-        const g = grass[src + i];
+        let g = grass[src + i];
+        if (g > 0 && this.cover) g *= this.cover((r.i0 + i) * t.cell - t.size / 2, (r.j0 + j) * t.cell - t.size / 2);
         G[dst + i] = g;
         if (g > 0) anyGrass = true;
       }
