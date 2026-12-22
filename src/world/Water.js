@@ -24,11 +24,12 @@ vec2 wTerrainUv(vec2 xz) { return (xz / uTerrainSize + 0.5) * (uTerrainRes - 1.0
 /** Water depth below a surface at height y (uOutsideDepth beyond the terrain). */
 float wDepth(vec2 xz, float y) {
   vec2 uv = wTerrainUv(xz);
-  // Blend towards uOutsideDepth over the outer 6% of the terrain so the sea has no seam there.
+  // Beyond the map the sea floor drops from the border's own depth to uOutsideDepth, so the sea shows no
+  // square; land that reaches the border sinks below the water over the outer 6% of the terrain.
   float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-  float inside = smoothstep(0.0, 0.06, edge);
-  float ground = texture(uHeightMap, clamp(uv, 0.0, 1.0)).r;
-  return mix(uOutsideDepth, y - ground, inside);
+  float depth = y - texture(uHeightMap, clamp(uv, 0.0, 1.0)).r;
+  depth = mix(max(depth, 2.0), depth, smoothstep(0.0, 0.06, edge));
+  return edge < 0.0 ? mix(uOutsideDepth, depth, exp(-length(max(abs(xz) - 0.5 * uTerrainSize, 0.0)) * 0.008)) : depth;
 }
 `;
 
@@ -193,7 +194,11 @@ void main() {
     vec2 q = vec2(vRiver.x * 0.05 - uTime * speed * 0.11, vRiver.y * 0.35);
     float streak = texture(uRipples, q).w * 0.6 + texture(uRipples, q * vec2(2.3, 1.7) + 0.4).w * 0.4;
     float bankside = smoothstep(0.35, 1.0, abs(vRiver.y));
-    foam = smoothstep(0.62, 0.68, streak + bankside * 0.1 + steep * 0.4) * (0.55 + 0.45 * steep);
+    // Falling water: pale blue sheets under long white strands.
+    float strand = texture(uRipples, vec2(vRiver.x * 0.03 - uTime * speed * 0.09, vRiver.y * 0.85 + 0.2)).w;
+    col = mix(col, uFoam * vec3(0.5, 0.74, 0.86) * (uAmbientSky * 0.5 + uSunColor * (max(uSunDir.y, 0.0) * 0.3 * cs)), steep * 0.75);
+    alpha = max(alpha, steep * 0.9);
+    foam = smoothstep(0.62, 0.68, mix(streak + bankside * 0.1, strand + bankside * 0.14 + 0.1, steep)) * (0.55 + 0.35 * steep);
     foam = max(foam, 1.0 - smoothstep(0.02, 0.05 + 0.08 * rp.w, depth));
   } else {
     float shore = texture(uShoreMap, wTerrainUv(p)).r * ${SHORE_RANGE.toFixed(1)};
