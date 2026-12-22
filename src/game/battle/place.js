@@ -45,7 +45,7 @@ export function findPlace(ground, { x, z, toward = [0, 1], boxes = [], soft = nu
     for (let a = 0; a < disc.length; a += 2) {
       const i = ci + disc[a], j = cj + disc[a + 1], k = (j + half) * n + i + half;
       const s = state[k] || (state[k] = look(k, x + i * S, z + j * S));
-      if (s === 3) { if (!loose) return Infinity; bad += 1; } else if (s === 2) bad += 0.12;
+      if (s === 3) { if (!loose) return Infinity; bad += 1; } else if (s === 2) bad += 0.6;
       const h = height[k];
       sh += h; sx += h * disc[a]; sz += h * disc[a + 1]; sq += disc[a] * disc[a];
     }

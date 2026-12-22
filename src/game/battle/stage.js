@@ -8,7 +8,6 @@
 //   Body   an actor on stage: x, y, z (feet), h and r (height, radius), at home on a station
 //   view   what the camera shows: compose(kind) frames bodies, look(kind, seconds) goes there, drift() breathes
 import { STATUS } from '../data/elements.js';
-import { MOVES } from '../data/moves.js';
 import { COLLIDERS } from '../data/places.js';
 import { PropGrid } from '../../explore/collision.js';
 import { addToTeam, gainXp } from '../team.js';
@@ -50,12 +49,12 @@ export class BattleStage {
     this.fx = new BattleFx({ scene: game.scene, ground: game.ground, mobile: game.mobile });
     this.fx.warm(); // both programs compile with the rest of the world
     this.press = pressGrass(game.world?.grass);
-    this.pressed = { x: 0, z: 0, radius: 1, k: 0, to: 0 };
+    this.pressed = { x: 0, z: 0, radius: 1, k: 0, to: 0, dx: 0, dz: 0 };
     this.r = rng('stage');
     this.reset();
     // Bushes are not solid for a walker, but they hide a fighter.
     const bushes = [];
-    for (const i of game.map?.scatterer?.instances ?? []) if (/^(bush|reed|bamboo|town\.tealeaf)/.test(i.name)) bushes.push(i.x, i.z, 0.7 * (i.scale ?? 1));
+    for (const i of game.map?.scatterer?.instances ?? []) if (/^(bush|reed|bamboo|crop|town\.tealeaf)/.test(i.name)) bushes.push(i.x, i.z, 0.7 * (i.scale ?? 1));
     const grid = bushes.length ? new PropGrid(bushes, game.map.size) : null, p = { x: 0, z: 0 };
     this.soft = grid && ((x, z) => grid.resolve(x, z, p));
     this.track = (dt) => this.camera(dt);
@@ -89,7 +88,7 @@ export class BattleStage {
 
   update(dt) {
     const { game, fx, pressed: g } = this;
-    if (g.k !== g.to) { g.k = g.k < g.to ? min(g.to, g.k + dt * 2.6) : max(g.to, g.k - dt * 1.4); this.press(g.x, g.z, g.radius, inOut(g.k)); }
+    if (g.k !== g.to) { g.k = g.k < g.to ? min(g.to, g.k + dt * 2.6) : max(g.to, g.k - dt * 1.4); this.press(g.x, g.z, g.radius, inOut(g.k), g.dx, g.dz); }
     if (!this.active) { fx.update(dt); return; }
     this.since += dt;
     let step = dt * this.rate;
@@ -101,14 +100,14 @@ export class BattleStage {
       t.fn(t.ease(min(1, t.t / t.seconds)));
       if (t.t >= t.seconds) { this.tweens.splice(this.tweens.indexOf(t), 1); t.done(); }
     }
-    for (const b of this.bodies) this.place(b, dt, step);
+    for (const b of this.bodies) this.place(b, step);
     for (const c of this.crowd) this.shoo(c, dt);
     this.lens(dt);
     fx.update(step);
   }
 
   /** Writes a body to its actor; the stage is the only one who moves actors during a fight. */
-  place(b, dt, step) {
+  place(b, step) {
     const a = b.actor, ground = this.game.ground.heightAt(b.x, b.z);
     b.y = ground;
     a.x = b.x; a.z = b.z; a.y = ground + b.lift;
@@ -117,7 +116,6 @@ export class BattleStage {
       b.tick -= step;
       if (b.tick <= 0) { b.tick = b.status === 'mu' ? 0.45 : 0.15; statusTick(this.fx, b, b.status); }
     }
-    void dt;
   }
 
   /** Onlookers keep their distance: they trot back to the edge and watch. */
@@ -138,7 +136,7 @@ export class BattleStage {
     const yaw = atan2(axis[0], axis[1]), pts = [], fov = tall ? 27 : 29, tanV = Math.tan(((tall ? fov + 12 : fov) / 2) * RAD);
     const add = (b, low = 0, high = 1, pad = 0) => { if (b) { pts.push([b.home.x, b.y + b.h * low, b.home.z], [b.home.x, b.y + b.h * high + pad, b.home.z]); if (pad) for (const s of [-1, 1]) pts.push([b.home.x + axis[1] * b.r * s, b.y + b.h * 0.5, b.home.z - axis[0] * b.r * s]); } };
     // Turn away from the axis (the hero stands on the other side), pitch, rectangle: [left, right, bottom, top].
-    let turns = tall ? [13, -13, 24, 5, -28] : [15, 24, 9, -15, 38, -30], pitches = tall ? [21, 29, 38] : [12, 19, 30], rect = tall ? [-0.66, 0.66, -0.02, 0.62] : [-0.5, 0.52, -0.3, 0.56], face = 0;
+    let turns = tall ? [13, -13, 24, 5, -28] : [22, 30, 13, -15, 40, -30], pitches = tall ? [21, 29, 38] : [12, 19, 30], rect = tall ? [-0.66, 0.66, -0.02, 0.62] : [-0.5, 0.52, -0.3, 0.56], face = 0;
     const see = [];
     if (kind === 'fight') { add(me, 0, 1, 0.12); add(foe, 0, 1, 0.12); } else if (kind === 'wide') { add(me, 0, 1, 0.1); add(foe, 0, 1, 0.1); add(hero, 0.45, 1, 0.05); rect = tall ? [-0.86, 0.86, -0.05, 0.66] : [-0.72, 0.5, -0.24, 0.62]; } else if (kind === 'win') {
       add(hero, 0, 1, 0.1); add(me?.actor.anim === 'down' ? null : me, 0, 1, 0.1); face = PI; turns = [-20, 20, -45, 45, 0]; pitches = [8, 16, 28]; rect = tall ? [-0.6, 0.6, -0.1, 0.62] : [-0.4, 0.4, -0.3, 0.62];
@@ -352,6 +350,7 @@ export class BattleStage {
     this.me.shown = this.foe.shown = false;
     this.fought.add(first.uid);
     this.look('fight', 0.85);
+    this.pressed.dx = this.goal.from[0] - place.x; this.pressed.dz = this.goal.from[2] - place.z;
     const moves = [this.go(hero, s.hero.x, s.hero.z, 0.5, { yaw: s.hero.yaw })];
     if (this.npc) moves.push(this.go(this.npc, s.npc.x, s.npc.z, 0.5, { yaw: s.npc.yaw }));
     if (wild) moves.push(this.go(this.foe, s.foe.x, s.foe.z, 0.5, { back: true, yaw: s.foe.yaw }).then(() => this.fx.dust(this.foe, 0.6)));
@@ -377,10 +376,11 @@ export class BattleStage {
     const spot = this.spots[side], y = this.game.ground.heightAt(from.x, from.z);
     const b = this.body(this.game.actors.add(yao.id, { x: from.x, y, z: from.z, yaw: spot.yaw }), spot, true);
     b.actor.fade = 0;
-    b.status = this.look2(yao);
+    b.status = this.lasting(yao);
     return b;
   }
-  look2(yao) { const s = yao.status && STATUS[yao.status.kind]; return s ? (s.good ? 'good' : s.element) : null; }
+  /** What statusTick() draws for the state a yaoguai is in. */
+  lasting(yao) { const s = yao.status && STATUS[yao.status.kind]; return s ? (s.good ? 'good' : s.element) : null; }
 
   /** Called by `owner`, it runs from behind to its station. */
   async runIn(b, owner, seconds) {
@@ -444,8 +444,8 @@ export class BattleStage {
   async event(e, parts, state) {
     const b = e.side === 'foe' ? this.foe : this.me;
     switch (e.type) {
-      case 'move': return this.move(e, parts, state);
-      case 'talisman': return this.talisman(e, parts, state);
+      case 'move': return this.move(e, parts);
+      case 'talisman': return this.talisman(e, parts);
       case 'switch': case 'next': return this.swap(e, state);
       case 'faint': return this.faint(e);
       case 'stunned': this.show(e); this.fx.stars(b, 5, ['#ffe27a', '#ffffff'], b.h); return this.wait(0.35);
@@ -466,7 +466,7 @@ export class BattleStage {
   }
 
   /** A blow arrives: flash, hit stop, knock back, the numbers of `parts`. k: weight of the move. */
-  land(from, to, element, parts, k) {
+  land(to, element, parts, k) {
     const hit = parts.find((p) => p.type === 'damage'), { fx, axis } = this, sign = to === this.foe ? 1 : -1;
     LAND[element ?? 'none'](fx, to, k * (hit?.effect > 1 ? 1.2 : hit?.effect < 1 ? 0.8 : 1) * (to === this.me ? 0.7 : 1)); // ours is close to the camera
     if (hit) {
@@ -480,10 +480,9 @@ export class BattleStage {
       this.sfx(element ? `hit-${element}` : 'hit', to);
     }
     for (const p of parts) if (p.type !== 'faint') this.apply(p);
-    void from;
   }
 
-  async move(e, parts, state) {
+  async move(e, parts) {
     const a = e.side === 'foe' ? this.foe : this.me, b = e.side === 'foe' ? this.me : this.foe, { fx, axis } = this;
     const el = e.element ?? null, fed = parts.some((p) => p.type === 'damage' && p.link), last = parts.some((p) => p.type === 'faint'), sign = a === this.me ? 1 : -1, home = a.home;
     this.show(e);
@@ -494,7 +493,7 @@ export class BattleStage {
       fx.dust(a, 0.5);
       const x0 = a.x, z0 = a.z, reach = a.r + b.r + 0.12, x1 = b.home.x - axis[0] * sign * reach, z1 = b.home.z - axis[1] * sign * reach;
       await this.tween(0.13, (k) => { a.x = x0 + (x1 - x0) * k; a.z = z0 + (z1 - z0) * k; a.lift = 0.25 * sin(k * PI); }, into);
-      this.land(a, b, el, parts, 0.8);
+      this.land(b, el, parts, 0.8);
       this.aside(this.wait(0.1).then(() => this.go(a, home.x, home.z, 0.3, { ease: out, back: true, hop: 0.2, yaw: home.yaw })));
       await this.wait(0.34);
     } else if (e.kind === 'change') {
@@ -509,19 +508,20 @@ export class BattleStage {
     } else {
       const big = e.kind === 'big', full = big && (last || !(this.seenBig ??= new Set()).has(e.id));
       if (big) this.seenBig?.add(e.id);
-      if (full) { this.look(a === this.me ? 'me' : 'foe', 0.2); aura(fx, a, el); }
+      // Ours is seen from the front: that is a cut, a swing around it would only show grass.
+      const glide = a === this.me ? 0 : 0.22;
+      if (full) { this.look(a === this.me ? 'me' : 'foe', glide); aura(fx, a, el); }
       this.anim(a, 'cast', big ? 0.85 : 0.6);
       await this.wait(full ? 0.42 : big ? 0.24 : 0.16);
-      if (full) this.look('fight', 0.26);
+      if (full) this.look('fight', glide);
       const T = CAST[el ?? 'none'](fx, a, b, big);
       this.sfx(el ? `hit-${el}` : 'hit', a, { gain: 0.35, pitch: 1.3 });
       await this.wait(T);
-      this.land(a, b, el, parts, big ? 1.4 : 0.9);
+      this.land(b, el, parts, big ? 1.4 : 0.9);
       await this.wait(big ? 0.4 : 0.32);
     }
     const faint = parts.find((p) => p.type === 'faint');
     if (faint) await this.faint(faint);
-    void state;
   }
 
   async faint(e) {
@@ -606,8 +606,9 @@ export class BattleStage {
 
   /** Draw, set the seal, the slip drifts over, the other one sniffs, thinks and decides. */
   async pact(state, choice) {
-    const { fx, hero, foe, me } = this, { ui } = this.game;
+    const { fx, hero, foe } = this, { ui } = this.game;
     this.look('pact', 0.5);
+    this.me.shown = foe.shown = false; // vines and flames would stay behind when they move
     this.anim(hero, 'draw');
     this.sfx('draw', hero);
     foe.actor.look.pitch = 0;
@@ -617,11 +618,11 @@ export class BattleStage {
     const drawn = await ui.battle.trace({ chance: legal(state).catch.chance });
     scribble = false;
     const events = act(state, { ...choice, action: { type: 'catch', grade: drawn?.grade ?? 'ok' } }), tried = events.find((e) => e.type === 'catchTry');
-    if (!tried) return this.play(events, state); // the rules turned it into something else
+    if (!tried) { this.me.shown = foe.shown = true; return this.play(events, state); } // the rules turned it into something else
     this.rush = this.pace = 1; this.since = 0; this.playing = true;
     this.anim(hero, 'stamp', 0.45);
     this.sfx('stamp', hero);
-    this.show(tried);
+    for (const e of events.slice(0, events.indexOf(tried) + 1)) this.show(e);
     await this.wait(0.22);
 
     // Drifts over like a leaf: no throw.
@@ -653,11 +654,10 @@ export class BattleStage {
     if (tried.ok) await this.agreed(foe, hero, slip, b, hold);
     else await this.declined(foe, slip, b);
     this.playing = false;
-    const rest = events.filter((e) => e !== tried && e.type !== 'caught' && e.type !== 'over');
+    const rest = events.slice(events.indexOf(tried) + 1).filter((e) => e.type !== 'caught' && e.type !== 'over');
     for (const e of events) if (e.type === 'caught') this.show(e);
-    if (!tried.ok) this.look('fight', 0.35);
+    if (!tried.ok) { this.me.shown = foe.shown = true; this.look('fight', 0.35); }
     if (rest.length) await this.play(rest, state);
-    void me;
   }
 
   async agreed(foe, hero, slip, b, hold) {
@@ -669,9 +669,10 @@ export class BattleStage {
     this.sfx('bite', foe);
     this.stop = 0.05;
     fx.burst('scrap', b, 9, { speed: [0.6, 1.8], up: 1, colors: ['#f6d77a', '#fff0c0'], size: [0.04, 0.08], life: [0.5, 0.9], gravity: 4, drag: 1.5, spin: 6 });
-    fx.ring({ x: b.x, y: b.y, z: b.z }, 0.9, '#ffe59a', 0.45, 0.6);
+    fx.ring(b, 0.55, '#ffe59a', 0.4, 0.4);
     fx.stars(b, 8, ['#ffe59a', '#ffffff'], 0.4);
     foe.actor.mood = 'happy';
+    foe.status = null;
     await this.wait(0.22);
     this.sfx('caught', foe);
     this.cheer(false);

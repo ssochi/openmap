@@ -328,11 +328,12 @@ void main() {
 ${OUT.replace('(1.0 - vAdd)', '(vKind == 8 ? 1.0 : 1.0 - vAdd)')}`;
 
 /**
- * Presses the grass down inside a circle: { x, z, radius, k: 0..1 }. Adds two lines to the grass shader, so call it before
+ * Presses the grass down inside a circle (x, z, radius) by k 0..1, and along a lane from its centre by (dx, dz) to the
+ * camera, so that no blade stands in front of the lens. Adds two lines to the grass shader, so call it before
  * the first frame compiles it. Without grass, or when the shader has changed, nothing happens.
  */
 export function pressGrass(grass) {
-  const u = { value: { x: 0, y: 0, z: 1, w: 0 } }, end = 'transformed = p;';
+  const u = { value: { x: 0, y: 0, z: 1, w: 0 } }, lane = { value: { x: 0, y: 0 } }, end = 'transformed = p;';
   for (const m of [grass?.material, grass?.near?.material]) {
     if (!m) continue;
     const build = m.onBeforeCompile, key = m.customProgramCacheKey;
@@ -340,12 +341,13 @@ export function pressGrass(grass) {
       build.call(m, shader, renderer);
       if (!shader.vertexShader.includes(end)) return;
       shader.uniforms.uPressed = u;
-      shader.vertexShader = shader.vertexShader.replace('void main() {', 'uniform vec4 uPressed;\nvoid main() {')
-        .replace(end, `{ float q = uPressed.w * (1.0 - smoothstep(uPressed.z - 0.7, uPressed.z + 0.25, distance(iPos.xz, uPressed.xy))); p = mix(p, iPos + (p - iPos) * vec3(0.8, 0.13, 0.8), q); }\n${end}`);
+      shader.uniforms.uLane = lane;
+      shader.vertexShader = shader.vertexShader.replace('void main() {', 'uniform vec4 uPressed;\nuniform vec2 uLane;\nvoid main() {')
+        .replace(end, `{ vec2 g = iPos.xz - uPressed.xy; float away = min(length(g) - uPressed.z, length(g - uLane * clamp(dot(g, uLane) / max(dot(uLane, uLane), 0.01), 0.0, 1.0)) - 2.0); float q = uPressed.w * (1.0 - smoothstep(-0.7, 0.25, away)); p = mix(p, iPos + (p - iPos) * vec3(0.8, 0.13, 0.8), q); }\n${end}`);
     };
     m.customProgramCacheKey = () => `${key.call(m)}|pressed`;
   }
-  return (x, z, radius, k) => { const v = u.value; v.x = x; v.y = z; v.z = radius; v.w = k; };
+  return (x, z, radius, k, dx = 0, dz = 0) => { const v = u.value; v.x = x; v.y = z; v.z = radius; v.w = k; lane.value.x = dx; lane.value.y = dz; };
 }
 
 const blend = { transparent: true, depthWrite: false, side: DoubleSide, blending: CustomBlending, blendEquation: AddEquation, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor };
@@ -541,7 +543,7 @@ export class BattleFx {
 
   /** A paper slip that is moved by hand: set(p, { roll, size, dir }) each frame, picture 0 (pact) .. 5, part 0 | 1 | -1 (halves). */
   slip({ picture = 0, part = 0, glow = 0 } = {}) {
-    const k = this.free.pop() ?? 72, a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 }, c = { x: 0, y: 0, z: 0 }, e = { x: 0, y: 0, z: 0 }, { data, stride } = this.strokes, o = k * stride;
+    const own = this.free.pop(), k = own ?? 72, a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 }, c = { x: 0, y: 0, z: 0 }, e = { x: 0, y: 0, z: 0 }, { data, stride } = this.strokes, o = k * stride;
     this.held++;
     const life = 1e6;
     this.write(o, 'slip', a, b, c, e, { width: 0.09, draw: 0, life, fade: 0.01, extra: picture, extra2: part, colors: [PAPER, INK], glow });
@@ -565,7 +567,7 @@ export class BattleFx {
         gone = true;
         data[o + 18] = this.clock - data[o + 16] + s; data[o + 19] = s;
         this.strokes.touch();
-        this.after(s, () => { this.free.push(k); this.held--; });
+        this.after(s, () => { if (own !== undefined) this.free.push(k); this.held--; });
       },
     };
     return h;
@@ -798,5 +800,6 @@ export function statusTick(fx, f, kind) {
   else if (kind === 'tu') fx.speck('clod', q.x, f.y + f.h + 0.25, q.z, 0, 0, 0, { life: 0.6, size: 0.12, color: '#8f6238', gravity: 6, spin: 3 });
   else if (kind === 'jin') fx.speck('shard', q.x, q.y, q.z, cos(a) * 0.5, 0.3, sin(a) * 0.5, { life: 0.5, size: 0.15, color: '#dfe7f4', gravity: 4, spin: 5 });
   else if (kind === 'shui') { fx.speck('flake', q.x, f.y + f.h + 0.2, q.z, (r() - 0.5) * 0.3, -0.35, (r() - 0.5) * 0.3, { life: 1, size: 0.12, color: '#e2fbff', glow: 0.5, spin: 1.5 }); if (r() < 0.3) fx.speck('puff', q.x, q.y, q.z, 0, 0.25, 0, { life: 0.8, size: 0.07, end: 0.16, color: '#dff2ff' }); }
+  else if (kind === 'good') { fx.speck('star', q.x, q.y - f.h * 0.3, q.z, 0, 0.9, 0, { life: 0.7, size: 0.1, end: 0.04, color: '#ffe59a', glow: 0.6, floor: -1e3 }); if (r() < 0.35) fx.stroke('ink', around(f, a, 0.4, 0.05), around(f, a + 0.5, 0.42, f.h * 0.35), around(f, a + 1, 0.38, f.h * 0.7), around(f, a + 1.4, 0.3, f.h), { width: 0.05, colors: ['#ffd76a', '#fff6cf'], glow: 0.4, draw: 0.3, life: 0.6, fade: 0.3 }); }
   else if (kind === 'stun') fx.speck('star', f.x + cos(a) * 0.35, f.y + f.h + 0.18, f.z + sin(a) * 0.35, -sin(a), 0, cos(a), { life: 0.6, size: 0.14, color: '#ffe27a', glow: 0.7, drag: 0.6 });
 }
