@@ -6,11 +6,12 @@
 //   map.scatter('tree.oak', { density: 0.004, cluster: { scale: 60 } });
 //   map.grass({ density: 16 });
 //   const world = map.build(scene);   // -> three.js objects; world.update(camera, dt) every frame
-import { Group, Mesh, Vector3 } from 'three';
+import { Group, Vector3 } from 'three';
 import { Environment } from '../render/environment.js';
 import { RENDER_ORDER } from '../render/order.js';
 import { smoothstep, lerp, Noise } from '../modeler/math.js';
 import { Terrain } from './Terrain.js';
+import { TerrainLod } from './TerrainChunks.js';
 import {
   DEFAULT_PALETTE,
   createCanopyTexture, createGroundUniforms, createHeightTexture, createSplatTexture, createTerrainMaterial,
@@ -386,7 +387,8 @@ export class WorldMap {
     ground.uTipBlend.value = this.grassOptions.tipBlend ?? GRASS_DEFAULTS.tipBlend;
     ground.uRockStyle.value.set(terrain.rockStyle?.strata ?? 0.6, terrain.rockStyle?.blocks ?? 0.6);
 
-    const terrainMesh = new Mesh(terrain.toGeometry(), createTerrainMaterial(ground));
+    const terrainLod = new TerrainLod(terrain, { waters: this.waters });
+    const terrainMesh = terrainLod.createMesh(createTerrainMaterial(ground, { lod: terrainLod }));
     terrainMesh.name = 'terrain';
     terrainMesh.receiveShadow = true;
     terrainMesh.castShadow = true;
@@ -454,7 +456,7 @@ export class WorldMap {
     const dir = new Vector3();
     const view = { dir, altitude: 0 };
     const world = {
-      group, env, grass, terrainMesh, map: this,
+      group, env, grass, terrainMesh, terrainLod, map: this,
       info: this.describe(),
       /** Per-frame upkeep: grass streaming, draw-distance culling, sky + shadows. */
       update: (camera, dt = 0, { grassBudget = 2 } = {}) => {
@@ -466,6 +468,7 @@ export class WorldMap {
           // Keep the camera out of the ground.
           if (p.y < groundY + 0.4) p.y = groundY + 0.4;
         } else groundY = Math.max(terrain.heightAt(p.x, p.z), seaLevel);
+        terrainLod.update(camera);
         if (grass) grass.update(camera, grassBudget);
         this.scatterer.updateVisibility(camera);
         if (env) {
