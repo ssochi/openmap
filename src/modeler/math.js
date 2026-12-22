@@ -65,13 +65,13 @@ export function rng(seed = 1) {
   return r;
 }
 
-const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
-const grad3 = (h, x, y, z) => {
-  const g = h & 15;
-  const u = g < 8 ? x : y;
-  const v = g < 4 ? y : g === 12 || g === 14 ? x : z;
-  return ((g & 1) === 0 ? u : -u) + ((g & 2) === 0 ? v : -v);
-};
+// The 12 (16 with repeats) edge directions of improved Perlin noise, as tables: no branches in noise3().
+const GX = new Float64Array(16), GY = new Float64Array(16), GZ = new Float64Array(16);
+for (let g = 0; g < 16; g++) {
+  const u = (g & 1) === 0 ? 1 : -1, v = (g & 2) === 0 ? 1 : -1;
+  if (g < 8) GX[g] += u; else GY[g] += u;
+  if (g < 4) GY[g] += v; else if (g === 12 || g === 14) GX[g] += v; else GZ[g] += v;
+}
 
 /**
  * Seeded coherent noise (improved Perlin). All outputs are roughly in [-1,1]
@@ -105,16 +105,20 @@ export class Noise {
     const xf = Math.floor(x), yf = Math.floor(y), zf = Math.floor(z);
     const X = xf & 255, Y = yf & 255, Z = zf & 255;
     x -= xf; y -= yf; z -= zf;
-    const u = fade(x), v = fade(y), w = fade(z);
+    const u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10), w = z * z * z * (z * (z * 6 - 15) + 10);
     const A = p[X] + Y, AA = p[A] + Z, AB = p[A + 1] + Z;
     const B = p[X + 1] + Y, BA = p[B] + Z, BB = p[B + 1] + Z;
-    return lerp(
-      lerp(lerp(grad3(p[AA], x, y, z), grad3(p[BA], x - 1, y, z), u),
-        lerp(grad3(p[AB], x, y - 1, z), grad3(p[BB], x - 1, y - 1, z), u), v),
-      lerp(lerp(grad3(p[AA + 1], x, y, z - 1), grad3(p[BA + 1], x - 1, y, z - 1), u),
-        lerp(grad3(p[AB + 1], x, y - 1, z - 1), grad3(p[BB + 1], x - 1, y - 1, z - 1), u), v),
-      w,
-    );
+    const x1 = x - 1, y1 = y - 1, z1 = z - 1;
+    let g = p[AA] & 15, h = p[BA] & 15, c = GX[g] * x + GY[g] * y + GZ[g] * z;
+    const a00 = c + (GX[h] * x1 + GY[h] * y + GZ[h] * z - c) * u;
+    g = p[AB] & 15; h = p[BB] & 15; c = GX[g] * x + GY[g] * y1 + GZ[g] * z;
+    const a10 = c + (GX[h] * x1 + GY[h] * y1 + GZ[h] * z - c) * u;
+    g = p[AA + 1] & 15; h = p[BA + 1] & 15; c = GX[g] * x + GY[g] * y + GZ[g] * z1;
+    const a01 = c + (GX[h] * x1 + GY[h] * y + GZ[h] * z1 - c) * u;
+    g = p[AB + 1] & 15; h = p[BB + 1] & 15; c = GX[g] * x + GY[g] * y1 + GZ[g] * z1;
+    const a11 = c + (GX[h] * x1 + GY[h] * y1 + GZ[h] * z1 - c) * u;
+    const b0 = a00 + (a10 - a00) * v;
+    return b0 + (a01 + (a11 - a01) * v - b0) * w;
   }
 
   noise2(x, y) {
