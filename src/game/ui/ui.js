@@ -8,6 +8,7 @@ import { BattleUI } from './battle.js';
 import { Clock, Layers, clamp, h } from './dom.js';
 import { Banner, Hud, Marks, Toasts } from './hud.js';
 import { Menu, pick } from './menu.js';
+import { yaoName } from './data.js';
 import { installStyle, unit } from './style.js';
 import { Talk } from './talk.js';
 import { Front } from './title.js';
@@ -56,7 +57,24 @@ export function createUI({ root: host, isTouch = false, game }) {
   addEventListener('pointerdown', () => game.audio?.start?.(), { capture: true, once: true });
   addEventListener('keydown', () => game.audio?.start?.(), { capture: true, once: true });
 
-  let dark = 0, stopFade = null;
+  // A phone page may be closed any moment: what was reached is kept when it goes out of sight.
+  globalThis.document?.addEventListener?.('visibilitychange', () => {
+    if (!document.hidden) return;
+    if (game.mode === 'field') try { game.story?.save?.(); } catch { /* not begun yet */ }
+    store?.flush?.();
+  });
+  /** Progress of an earlier visit has turned up while a new game was on (story/save.js): which one goes on? */
+  const which = async () => {
+    const { found } = store, lead = found.party[0];
+    asking = true;
+    game.setMode('talk');
+    const old = await talk.choose({ prompt: `上次的进度找回来了：${yaoName(lead)} ${lead.level} 级，走了 ${Math.max(1, Math.round(found.time / 60))} 分钟。`, options: [{ label: '接着上次的走' }, { label: '不用，走现在这条', note: '上次的就放下了' }] }) === 0;
+    store.answer(old);
+    asking = false;
+    if (old) { game.setMode('title'); game.restart?.(); } else game.setMode('field');
+  };
+  const quiet = () => game.mode === 'field' && !menu.isOpen && !ctx.layers.top && !game.story?.busy;
+  let dark = 0, stopFade = null, asking = false, warned = false;
   return {
     loading: (text, k) => front.loading(text, k),
     hideLoading: () => front.hideLoading(),
@@ -90,6 +108,8 @@ export function createUI({ root: host, isTouch = false, game }) {
       hud.update();
       marks.update(camera);
       if (game.mode === 'field' && !menu.isOpen && !ctx.layers.top && game.input?.pressed?.('menu')) menu.open();
+      if (store?.found && !asking && quiet()) which();
+      if (!warned && store?.lasting === false && game.state?.flags?.at_town && quiet()) { warned = true; toasts.add('这里关掉就忘。歇之前，去设置里带走进度', { seconds: 6 }); }
     },
   };
 }

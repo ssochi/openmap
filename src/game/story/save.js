@@ -3,6 +3,12 @@
 //
 //   store.load() -> state | null   save(state)   clear()   exportCode(state) -> text   importCode(text) -> state | null
 //   store.setting(key) -> value | null   set(key, value)
+//   store.lasting: true when the progress is still there after the page has been closed
+//   store.found: progress from an earlier visit that arrived while a new game was already on; answer(take) settles it
+//   store.onArrive: called when progress from an earlier visit has arrived before anything was played
+//
+// Shown as an artifact the page may own a small private record per player (capabilities `db` and `user`, see keeper()).
+// It is asked for once, answers when it likes or never, and nothing waits for it.
 import { maxHpAt } from '../battle/rules.js';
 import { TALISMANS } from '../data/talismans.js';
 import { YAO, movesAt } from '../data/yao.js';
@@ -72,24 +78,69 @@ export function decode(text) {
 function drawer(win) {
   let box = null;
   try { box = win.localStorage; box.setItem(`${KEY}.try`, '1'); box.removeItem(`${KEY}.try`); } catch { box = null; } // a sandboxed frame throws on the first word
-  if (box) return { get: (k) => box.getItem(`${KEY}.${k}`), put: (k, v) => (v === null ? box.removeItem(`${KEY}.${k}`) : box.setItem(`${KEY}.${k}`, v)) };
+  if (box) return { lasting: true, get: (k) => box.getItem(`${KEY}.${k}`), put: (k, v) => (v === null ? box.removeItem(`${KEY}.${k}`) : box.setItem(`${KEY}.${k}`, v)) };
   const head = `${KEY}:`;
   let all = {};
   try { if (win.name?.startsWith(head)) all = plain(JSON.parse(win.name.slice(head.length))); } catch { all = {}; }
-  return { get: (k) => all[k] ?? null, put(k, v) { if (v === null) delete all[k]; else all[k] = v; win.name = head + JSON.stringify(all); } };
+  return { lasting: false, get: (k) => all[k] ?? null, put(k, v) { if (v === null) delete all[k]; else all[k] = v; win.name = head + JSON.stringify(all); } };
 }
 
-export function createStore(win = globalThis.window ?? globalThis) {
+const HOLD = 45000; // ms between two writes of the same step
+
+/** The player's own record in the artifact's database -> { read() -> code | null, write(code) }, or null. */
+async function keeper(win) {
+  const claude = win.claude;
+  if (typeof claude?.use !== 'function') return null;
+  const [db, user] = await Promise.all([claude.use('db'), claude.use('user')]), id = db && user && (await user.id());
+  if (!id) return null;
+  const doc = db.doc(`data/users/${id}/${KEY}`);
+  return {
+    async read() {
+      const snap = await doc.get();
+      if (!snap.exists && snap.metadata?.fromCache) throw new Error('not known yet'); // no answer is not "nothing there"
+      return snap.exists ? snap.data()?.code ?? null : null;
+    },
+    write: (code) => doc.set({ code }),
+  };
+}
+
+export function createStore(win = globalThis.window ?? globalThis, now = () => performance.now()) {
   const box = drawer(win), read = (k) => { try { return JSON.parse(box.get(k)); } catch { return null; } };
   const write = (k, v) => { try { box.put(k, v === null ? null : JSON.stringify(v)); return true; } catch { return false; } }; // full: the game goes on
   const settings = plain(read('set'));
-  return {
+  let far = null, played = false, next, busy = false, sent = null, sentStep = null, sentAt = -Infinity;
+  /** Sends the latest progress; one write at a time, and not every autosave. */
+  const push = async (force = false) => {
+    if (!far || store.found || next === undefined || busy) return;
+    const step = next?.step ?? null, code = next && encode(next);
+    if (code === sent || (!force && step === sentStep && now() - sentAt < HOLD)) return;
+    busy = true; sentStep = step; sentAt = now();
+    try { await far.write(code); sent = code; } catch { sentStep = null; } // refused or offline: with the next save
+    busy = false;
+  };
+  const store = {
+    lasting: box.lasting, found: null, onArrive: null,
     load: () => mend(read('save')),
-    save: (state) => write('save', state),
-    clear: () => write('save', null),
+    save(state) { played = true; const ok = write('save', state); next = JSON.parse(JSON.stringify(state)); push(); return ok; },
+    clear() { const ok = write('save', null); next = null; push(true); return ok; },
+    /** The page goes out of sight, maybe for good: what waits is sent now. */
+    flush: () => push(true),
+    answer(take) { const { found } = store; store.found = null; if (take && found) { write('save', found); next = found; } push(true); },
     exportCode: (state) => encode(state),
     importCode: (text) => decode(text),
     setting: (key) => settings[key] ?? null,
     set(key, value) { settings[key] = value; write('set', settings); },
   };
+  store.ready = (async () => {
+    try {
+      const k = await keeper(win);
+      if (!k) return;
+      const code = await k.read(), old = code && decode(code), here = store.load();
+      far = k; sent = code; store.lasting = true;
+      if (old && old.time > (here?.time ?? -1)) {
+        if (played) store.found = old; else { write('save', old); store.onArrive?.(); }
+      } else push(true);
+    } catch { /* no record: the other places have to do */ }
+  })();
+  return store;
 }

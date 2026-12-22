@@ -139,7 +139,9 @@ export class Talk {
         resolve();
       };
       const el = h('button.b.sms', { type: 'button', onclick: close }, h('span', { html: icon('mail') }), h('span.grow', {}, h('b', { text: from }), text));
-      const stop = ctx.clock.after(clamp(2.5 + text.length * 0.11, 4, 11), close);
+      let stop;
+      const arm = (seconds) => { stop = ctx.clock.after(seconds, () => { if (ctx.root.classList.contains('in-menu')) arm(3); else close(); }); }; // nobody reads it below the menu
+      arm(clamp(2.5 + text.length * 0.11, 4, 11));
       ctx.notes.prepend(el);
     });
   }

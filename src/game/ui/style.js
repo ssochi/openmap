@@ -1,6 +1,8 @@
 // The look of the interface: warm paper, ink and persimmon. Sizes are written as `12u` (scales with the screen) and
 // `16t` (text: also scales with the text size of the settings); compile() turns them into calc().
 
+import { ROAD_CSS } from './road.js';
+
 const css = `
 .dsu { --paper: #fbf3df; --deep: #f1e2c0; --edge: #d8c293; --ink: #2a2523; --soft: #675a4e; --pine: #1f4f4a; --fire: #f0803c; --rust: #ab4310; --red: #c8402f;
   --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px);
@@ -77,7 +79,8 @@ const css = `
 .hud .b { position: relative; min-height: 48u; height: 48u; }
 .hud .kbd { position: absolute; right: -4u; bottom: -5u; background: var(--paper); }
 
-.toasts { position: absolute; z-index: 15; top: calc(var(--st) + 118u); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 7u; }
+.toasts { position: absolute; z-index: 15; top: calc(var(--st) + 70u + 48t); left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 7u; }
+.toasts .later { display: none; } .in-menu .toasts { top: auto; bottom: calc(var(--sb) + 96u); }
 .toast { max-width: min(420u, 88%); padding: 8u 16u 9u 12u; font-size: 15t; font-weight: 600; display: flex; gap: 8u; align-items: center; animation: ds-down .22s; transition: opacity .22s, transform .22s; pointer-events: none; }
 .toast .ico { width: 21u; height: 21u; }
 .toast.go { opacity: 0; transform: translateY(-8u); }
@@ -114,22 +117,23 @@ const css = `
 .sms.go { opacity: 0; transform: translateY(-12u); } .sms b { display: block; font-size: 14t; color: var(--rust); } .sms .ico { width: 28u; height: 28u; margin-top: 4u; }
 
 /* ---------------------------------------------------------------- title, loading, trouble */
-.load { position: absolute; inset: 0; z-index: 20; background: radial-gradient(circle at 50% 38%, #fffaf0, #fbf3df 45%, #f0dfba); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 26u; transition: opacity .4s; pointer-events: auto; }
-.load.go { opacity: 0; pointer-events: none; }
-.load .logo { width: min(440u, 76vw); }
-.load .line { width: min(280u, 60vw); height: 11u; position: relative; }
-.load .line .brush { position: absolute; inset: 0; width: 100%; height: 100%; }
-.load .line .track { opacity: .2; } .load .line .fill .brush { transition: clip-path .35s; }
-.load p { font-size: 15t; font-weight: 600; color: var(--soft); }
-.title { position: absolute; inset: 0; z-index: 9; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--st) + 5vh) calc(var(--sr) + 16u) calc(var(--sb) + 14u) calc(var(--sl) + 16u); background: linear-gradient(rgba(251,243,223,.42), rgba(251,243,223,0) 34%, rgba(251,243,223,0) 52%, rgba(251,243,223,.88) 88%); animation: ds-in .4s; transition: opacity .35s; }
+/* the loading picture: road.js */
+.title { position: absolute; inset: 0; z-index: 9; pointer-events: auto; display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: calc(var(--st) + 5vh) calc(var(--sr) + 16u) calc(var(--sb) + 14u) calc(var(--sl) + 16u); background: linear-gradient(rgba(251,243,223,.5), rgba(251,243,223,0) 34%); animation: ds-in .4s; transition: opacity .35s; }
 .title.go { opacity: 0; pointer-events: none; }
 .title .logo { width: min(560u, 88vw); animation: ds-down .5s; filter: drop-shadow(0 3u 5u rgba(42,37,35,.22)); }
+.title > * { position: relative; }
 .title .tall { display: none; } @media (orientation: portrait) and (max-width: 700px) { .title .tall { display: block; } .title .wide { display: none; } }
-.title .foot { display: flex; flex-direction: column; align-items: center; gap: 12u; width: 100%; }
-.title .go1 { width: min(300u, 84vw); min-height: 58u; font-size: 21t; letter-spacing: .1em; }
-.title .go2 { min-height: 48u; width: min(300u, 84vw); font-size: 16t; }
-.title .law { font-size: 12t; font-weight: 600; color: #4b4037; text-align: center; margin-top: 2u; }
-.title h2 { font-size: 20t; font-weight: 800; }
+.hills { position: absolute !important; left: 0; right: 0; bottom: 0; height: calc(var(--sb) + 330u); overflow: hidden; pointer-events: none; animation: ds-hills .7s cubic-bezier(.2,.8,.3,1); transition: height .35s; }
+.hills > svg { position: absolute; left: 0; top: 0; width: 100%; height: calc(var(--sb) + 420u); } .title.choosing .hills { height: calc(var(--sb) + 560u); background: linear-gradient(transparent 300u, var(--pine) 300u); }
+.hills .duet { width: 50u; height: 79u; margin: 0; left: calc(50% + 28u); top: 77u; transition: opacity .2s; } .title.choosing .duet { opacity: 0; }
+.title.known .hills { height: calc(var(--sb) + 398u); }
+@keyframes ds-hills { from { transform: translateY(60%); } }
+.title .foot { display: flex; flex-direction: column; align-items: center; gap: 12u; width: 100%; color: #fff8e6; }
+.title .go1 { width: min(300u, 84vw); min-height: 60u; font-size: 22t; letter-spacing: .1em; }
+.title .go2 { min-height: 48u; width: min(300u, 84vw); font-size: 16t; } .title .duo2 { display: flex; gap: 10u; width: min(300u, 84vw); } .duo2 .b { flex: 1; min-width: 0; font-size: 15t; padding: 6u 8u; background: rgba(251,243,223,.14); color: #fff8e6; box-shadow: inset 0 0 0 2u rgba(251,243,223,.5); }
+.title .kept { display: flex; align-items: center; gap: 10u; width: min(300u, 84vw); padding: 8u 14u 9u 10u; color: var(--ink); pointer-events: none; } .kept .faces { display: flex; } .kept .faces .face { width: 34u; height: 34u; margin-right: -7u; } .kept b { display: block; font-size: 15t; line-height: 1.35; } .kept small { display: block; font-size: 13t; font-weight: 600; color: var(--soft); }
+.title .law { font-size: 12t; font-weight: 600; color: #cfe0d4; text-align: center; margin-top: 2u; }
+.title h2 { font-size: 20t; font-weight: 800; } .title .paste { width: min(420u, 100%); padding: 14u; display: grid; gap: 10u; color: var(--ink); } .paste .row { margin: 0; }
 .heroes { display: flex; gap: 14u; }
 .heroes .b { position: relative; width: min(176u, 43vw); height: 226u; padding: 0 6u 10u; flex-direction: column; justify-content: flex-end; gap: 1u; overflow: hidden; font-size: 20t; }
 .heroes .pic { position: absolute; left: 50%; bottom: 66u; width: 124u; height: 147u; margin-left: -62u; transition: transform .2s; }
@@ -138,7 +142,7 @@ const css = `
 .heroes .b[aria-pressed="true"] { background: #ffe0b4; outline: 3.500u solid var(--fire); outline-offset: 0; }
 .heroes .b[aria-pressed="true"] .pic { transform: scale(1.050); transform-origin: 50% 100%; }
 .fatal { position: absolute; inset: 0; z-index: 30; display: grid; place-items: center; background: rgba(240,223,186,.96); pointer-events: auto; padding: 20u; }
-.fatal .logo { width: 230u; } .fatal .card { max-width: 440u; padding: 26u; text-align: center; display: grid; gap: 14u; justify-items: center; }
+.fatal .logo { width: 230u; } .fatal.nap { background: rgba(33,29,31,.45); } .nap .ico { width: 64u; height: 64u; color: var(--pine); } .fatal .card { max-width: 440u; padding: 26u; text-align: center; display: grid; gap: 14u; justify-items: center; }
 .fatal h2 { font-size: 21t; font-weight: 800; } .fatal p { font-size: 15t; } .fatal small { font-size: 12t; color: var(--soft); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 
 /* ---------------------------------------------------------------- windows: menu, picker, result */
@@ -251,11 +255,11 @@ const css = `
   .trace .paper { width: 246u; height: 344u; }
 }
 @media (orientation: landscape) and (max-height: 480px) {
-  .title { padding-top: calc(var(--st) + 10u); } .title .logo { width: 330u; } .title .foot { gap: 7u; } .heroes .b { height: 158u; width: 220u; flex-direction: column; padding: 0 8u 8u 98u; text-align: left; align-items: flex-start; justify-content: center; } .heroes .pic { left: 6u; margin: 0; bottom: 0; width: 98u; height: 130u; } .heroes .nm { box-shadow: none; } .title.choosing .logo { display: none; } .title .duo { flex-direction: row !important; }
+  .title { padding-top: calc(var(--st) + 10u); } .title .logo { width: 330u; } .title .foot { gap: 7u; } .hills { height: calc(var(--sb) + 188u); } .title.known .hills { height: calc(var(--sb) + 210u); } .title.choosing .hills { height: calc(var(--sb) + 385u); } .hills .trail { display: none; } .title .law { color: #fff8e6; text-shadow: 0 0 4u var(--pine), 0 0 4u var(--pine), 0 0 6u var(--pine), 0 0 8u var(--pine); } .hills .duet { left: 56u; top: 62u; } .title .kept { width: 270u; } .title .duo2 { width: 300u; } .heroes .b { height: 158u; width: 220u; flex-direction: column; padding: 0 8u 8u 98u; text-align: left; align-items: flex-start; justify-content: center; } .heroes .pic { left: 6u; margin: 0; bottom: 0; width: 98u; height: 130u; } .heroes .nm { box-shadow: none; } .title.choosing .logo { display: none; } .title .duo { flex-direction: row !important; }
   .title .duo { gap: 12u; justify-content: center; }
   .coach { position: fixed; bottom: auto; top: calc(var(--st) + 12u); right: calc(var(--sr) + 96u); } .base { grid-template-columns: 276u minmax(0, 520u); } .acts .b { font-size: 16u; } .acts .pc { font-size: 16u; } .moves .b { min-height: 62u; padding: 4u 9u 6u; } .deck { grid-template-columns: 1fr 1fr 116u; }
   .menu { padding: 10u; } .tabs { width: 112u; gap: 4u; } .tabs .b { padding: 4u 10u; font-size: 15t; } .list { width: 250u; } .tiles { grid-template-columns: repeat(3, 1fr); }
-  .info .head .face { width: 66u; height: 66u; } .toasts { top: calc(var(--st) + 12u); left: calc(var(--sl) + 292u); right: calc(var(--sr) + 130u); } .toasts .sms { width: 100%; }
+  .info .head .face { width: 66u; height: 66u; } .toasts { top: calc(var(--st) + 12u); left: calc(var(--sl) + 292u); right: calc(var(--sr) + 130u); } .toasts .sms { width: 100%; } .in-menu .toasts { top: auto; bottom: calc(var(--sb) + 22u); left: calc(var(--sl) + 130u); right: calc(var(--sr) + 10u); }
   .say { min-height: 96u; padding: 20u 20u 16u; } .talk { padding-bottom: calc(var(--sb) + 10u); } .talk.ask { flex-direction: row; align-items: flex-end; justify-content: center; } .talk.ask .say { flex: 1; } .talk.ask .opts { flex: 1; order: 2; max-width: 380u; }
   .trace { flex-direction: row; justify-content: center; align-items: center; padding: 8u; } .trace .paper { width: 262u; height: 367u; max-height: 100%; } .trace .tip1 { width: 180u; }
   .shade.after .result { width: min(620u, 50vw); }
@@ -273,7 +277,7 @@ export function installStyle() {
   if (document.getElementById('dsu-style')) return;
   const e = document.createElement('style');
   e.id = 'dsu-style';
-  e.textContent = compile(css);
+  e.textContent = compile(css + ROAD_CSS);
   document.head.append(e);
 }
 

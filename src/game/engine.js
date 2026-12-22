@@ -6,9 +6,43 @@ import { AutoLevel, DESKTOP, DrsController, FramePacer, FrameStats, GpuTimer, LE
 import { MOBILE_SHADOWS, configureRenderer } from '../render/shadows.js';
 import { QUALITY, createPost } from '../render/post.js';
 import { sceneUniforms, setSceneGrade } from '../render/scene.js';
-import { setShaderFlag, setShaderTier } from '../render/tier.js';
+import { getShaderTier, setShaderFlag, setShaderTier } from '../render/tier.js';
+import { assetParts } from '../assets/registry.js';
 
-export const nextPaint = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+/** After the next picture has been shown; a hidden page (a call comes in while loading) goes on without one. */
+export const nextPaint = () => new Promise((resolve) => {
+  if (document.hidden) { setTimeout(resolve, 0); return; }
+  const late = setTimeout(resolve, 250);
+  requestAnimationFrame(() => { clearTimeout(late); setTimeout(resolve, 0); });
+});
+
+/** Cuts long work into pieces: `await breath()` lets the page live when `ms` have gone by since it last did. */
+export function breather(ms = 40) {
+  let last = performance.now();
+  return async () => {
+    if (performance.now() - last < ms) return;
+    await new Promise((resolve) => { setTimeout(resolve, 0); });
+    last = performance.now();
+  };
+}
+
+/**
+ * Makes the parts of models ahead of map.build(), which then finds them: unpacked or generated, a few at a time.
+ * plan: { full: keys, mobile: keys } of tools/game-artifact.mjs, as assetParts() names them; onProgress(0..1).
+ */
+export async function warmAssets(plan, onProgress = () => {}) {
+  const keys = plan?.[getShaderTier()] ?? [], breath = breather();
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i], a = key.indexOf('|'), b = key.lastIndexOf('|');
+    try { assetParts(key.slice(0, a), JSON.parse(key.slice(a + 1, b)), Number(key.slice(b + 1))); } catch { /* a key of another build: made when it is needed */ }
+    if (i % 8 === 0) onProgress(i / keys.length);
+    await breath();
+  }
+  return keys.length;
+}
+
+const WAKE = 8000; // ms a lost picture may take to come back before the player is asked to open the page again
+const COMPILE = 30000; // ms: a driver that never says it is ready
 
 export class Engine {
   /** app: the element that holds the canvas; choice: 'auto' or a level; touch: phone or tablet. */
@@ -46,7 +80,27 @@ export class Engine {
     new ResizeObserver(() => { this.dirty = true; if (!this.running) this.resize(); }).observe(app);
     this.resize();
     document.addEventListener('visibilitychange', () => { this.last = null; this.pacer.reset(); this.calm(1500); });
-    r.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.onLost?.(); });
+    // Phones take the graphics away from pages in the background. It mostly comes back, and three.js builds everything again.
+    let giveUp = 0;
+    r.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.lost = true;
+      this.onSleep?.(true);
+      const ask = () => { if (!this.lost) return; if (document.hidden) giveUp = setTimeout(ask, 1000); else this.onLost?.(); };
+      clearTimeout(giveUp);
+      giveUp = setTimeout(ask, WAKE);
+    });
+    r.domElement.addEventListener('webglcontextrestored', () => {
+      clearTimeout(giveUp);
+      this.gpu = new GpuTimer(r.getContext());
+      this.sizeKey = null;
+      this.dirty = true;
+      this.world?.env.sun?.shadow?.refreshFar?.();
+      this.lost = false;
+      this.last = null;
+      this.calm(3000);
+      this.onSleep?.(false);
+    });
   }
 
   pixelRatio(level = this.quality) { return Math.min(devicePixelRatio || 1, level === 'mobile' ? MOBILE.scaleMax : QUALITY[level]?.pixelRatio ?? 2); }
@@ -109,14 +163,81 @@ export class Engine {
     if (far !== this.shadowFar) { this.shadowFar = far; world.env.setShadowRange(world.env.shadowRange, far); }
   }
 
-  async compile() {
-    const { renderer, post } = this;
+  /**
+   * Everything the graphics card has to do once, before the first picture and in small pieces: programs (also those of
+   * the fights), textures, vertices. onProgress(0..1, words) also as this.onProgress.
+   */
+  async compile(onProgress = this.onProgress ?? (() => {})) {
+    const { renderer, post, scene, camera } = this, breath = breather(60), seen = new Set(), list = [];
+    // A driver answers "is it linked" at once and "what went wrong" only when it is: ask that during development alone.
+    renderer.debug.checkShaderErrors = !!import.meta.env?.DEV;
+    const target = () => renderer.setRenderTarget(post?.enabled ? post.sceneTarget : null);
+    const each = async (from, to, words, items, fn) => {
+      for (let i = 0; i < items.length && !this.lost; i++) {
+        try { fn(items[i]); } catch { /* done with the first picture instead */ }
+        onProgress(from + ((to - from) * (i + 1)) / items.length, words);
+        await breath();
+      }
+    };
+    scene.traverse((o) => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+      const key = `${[o.material].flat().map((m) => m.id)}|${!!o.isInstancedMesh}|${!!o.instanceColor}|${!!o.isSkinnedMesh}|${o.castShadow}`;
+      if (!seen.has(key)) { seen.add(key); list.push(o); }
+    });
+    await each(0, 0.25, '磨墨…', list, (o) => {
+      target();
+      // One object at a time, without what hangs below it (that is in the list itself).
+      const { children } = o;
+      o.children = [];
+      try { renderer.compile(o, camera, scene); } finally { o.children = children; renderer.setRenderTarget(null); }
+    });
+    const t0 = performance.now(), { programs } = renderer.info;
+    for (let ready = 0; ready < programs.length && !this.lost && performance.now() - t0 < COMPILE;) {
+      ready = programs.reduce((n, p) => n + (p.isReady() ? 1 : 0), 0);
+      onProgress(0.25 + (0.35 * ready) / programs.length, '调颜色…');
+      if (ready < programs.length) await new Promise((r) => { setTimeout(r, 30); });
+    }
+    await this.warm((k) => onProgress(0.6 + 0.4 * k, '晾符纸…'), each);
+  }
+
+  /** Draws every object that shows (and those of the fights) once, a few at a time, into a corner of the picture. */
+  async warm(onProgress, each) {
+    const { renderer, post, scene, camera } = this, was = new Map(), objects = [], textures = new Set(), materials = new Set();
+    const shown = (o) => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
+    scene.traverse((o) => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+      was.set(o, [o.visible, o.frustumCulled]);
+      if (shown(o)) objects.push(o);
+      for (const m of [o.material].flat()) if (!materials.has(m)) { materials.add(m); for (const t of texturesOf(m)) textures.add(t); }
+    });
+    const list = [...textures].filter((t) => !t.isRenderTargetTexture && t.image && (t.isDataTexture || t.isCanvasTexture || t.source?.dataReady !== false));
+    const total = list.length + objects.length;
+    await each(0, 1, '', list, (t) => { renderer.initTexture(t); onProgress((list.indexOf(t) + 1) / total); });
+    const { autoUpdate } = renderer.shadowMap, view = post?.enabled ? post.sceneTarget.viewport : null, full = view?.clone(), background = scene.background;
+    renderer.shadowMap.autoUpdate = false;
+    for (const o of objects) o.visible = false;
+    let done = list.length;
+    const breath = breather(50);
     try {
-      renderer.setRenderTarget(post?.enabled ? post.sceneTarget : null);
-      const done = renderer.compileAsync(this.scene, this.camera);
-      renderer.setRenderTarget(null);
-      await done;
-    } catch { renderer.setRenderTarget(null); }
+      for (let i = 0, n = 1; i < objects.length && !this.lost; i += n) {
+        const some = objects.slice(i, i + n), t0 = performance.now();
+        for (const o of some) { o.visible = true; o.frustumCulled = false; }
+        if (view) { view.set(0, 0, 64, 64); renderer.setRenderTarget(post.sceneTarget); }
+        try { renderer.render(scene, camera); } catch { /* with the first picture instead */ }
+        renderer.setRenderTarget(null);
+        for (const o of some) { o.visible = false; o.frustumCulled = was.get(o)[1]; }
+        done += some.length;
+        onProgress(done / total);
+        const ms = performance.now() - t0;
+        n = ms > 60 ? 1 : Math.min(12, ms < 25 ? n + 2 : n);
+        await breath();
+      }
+    } finally {
+      for (const [o, [visible, culled]] of was) { o.visible = visible; o.frustumCulled = culled; }
+      if (view) view.copy(full);
+      scene.background = background;
+      renderer.shadowMap.autoUpdate = autoUpdate;
+    }
   }
 
   draw(dt) {
@@ -166,4 +287,12 @@ export class Engine {
     const next = this.level.push(interval, { gpu: s.gpuP90, busy: !(s.gpuP90 < idle && s.cpuP90 < idle), floor: this.drs.atFloor, ceiling: this.drs.atCeiling });
     if (next && LEVELS.includes(next)) this.setQuality(next);
   }
+}
+
+/** Textures of a material: its maps and those among its uniforms (shaders patched at compile time keep theirs in userData). */
+function texturesOf(material) {
+  const out = [], look = (v) => { if (v?.isTexture) out.push(v); };
+  for (const k in material) look(material[k]);
+  for (const set of [material.uniforms, material.userData?.uniforms, material.userData?.ground]) for (const k in set ?? {}) look(set[k]?.value ?? set[k]);
+  return out;
 }
