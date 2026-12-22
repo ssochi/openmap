@@ -13,7 +13,7 @@ import { PRESETS } from './presets.js';
 import { directionFromAngles, sceneUniforms, setSceneFromPreset } from './scene.js';
 import { Sky } from './sky.js';
 import { AmbientParticles } from './particles.js';
-import { applyWeather, authoredSunWeight, clonePreset, fogDensityScale, lerpLook, lerpSun, lookAtTime } from './timeofday.js';
+import { applyWeather, authoredColorWeight, authoredSun, clonePreset, fogDensityScale, lerpLook, lookAtTime } from './timeofday.js';
 import { createSun, MOBILE_SHADOWS } from './shadows.js';
 import { adoptMaterials } from './materials.js';
 
@@ -82,7 +82,7 @@ const DEFAULTS = {
   legacyFog: false, // also set scene.fog, for stock three materials that are not on omFog
   particles: null, // ambient particles: 'motes' | 'fireflies' | 'petals' | 'leaves', a list, or [{ kind, density, ... }]
   timeScale: 0, // in-game hours per real second
-  // sun: { elevation, azimuth }   key light direction at `time` (short for look: { sun }); the clock moves it on from there
+  // sun: { elevation, azimuth }   key light direction at `time` (short for look: { sun }); the clock moves it on from there (authoredSun)
   // lookTime                      hour `look` and `sun` were made for, when it is not `time`
 };
 
@@ -180,8 +180,9 @@ export class Environment {
     if (this.lookOverride) {
       const { elevation, azimuth } = look.sun;
       mergeLook(look, this.lookOverride, this.lookColorWeight);
-      // The key light's direction belongs to one hour: elsewhere the clock moves it.
-      if (this.time !== null) Object.assign(look.sun, lerpSun({ elevation, azimuth }, look.sun, authoredSunWeight(this.time, this.lookTime)));
+      // The key light's direction belongs to one hour: from there the clock moves it on.
+      const { sun } = this.lookOverride;
+      if (sun && this.time !== null) Object.assign(look.sun, authoredSun({ elevation, azimuth }, sun, this.time, this.lookTime));
     }
     look.fog.density = (this.fogDensity ?? look.fog.density) * this.fogScale;
     return look;
@@ -250,9 +251,21 @@ export class Environment {
   /** Time of day in hours (0..24): blends the keyframe presets, moves the sun / moon. null = preset only. */
   setTime(hours, { duration = 0 } = {}) {
     this._startTransition(duration);
+    // A weather preset without a clock turns into weather over the time of day (as in the constructor).
+    if (hours !== null && this.time === null && !this.weather && PRESETS[this.presetName]?.hour === undefined) this.weather = this.presetName;
     this.time = hours === null ? null : ((hours % 24) + 24) % 24;
     this._apply();
     return this;
+  }
+
+  /**
+   * Open the look at another hour than the one it was made for, as the explorer's clock does: setTime(), and the
+   * art-directed colours fade out away from their hour and under a weather the viewer chose.
+   */
+  openAt(hours) {
+    const authored = this.opts.time == null ? null : this.lookTime;
+    this.lookColorWeight = this.weather ? 0 : authoredColorWeight(hours, authored);
+    return this.setTime(hours);
   }
 
   /** Blend a weather preset (e.g. 'overcast') over the current look; null clears it. */

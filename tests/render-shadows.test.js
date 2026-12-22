@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Environment } from '../src/render/environment.js';
 import { sceneUniforms } from '../src/render/scene.js';
-import { MOBILE_SHADOWS } from '../src/render/shadows.js';
+import * as clock from '../src/render/timeofday.js';
+import { FAR_REFIT, MOBILE_SHADOWS } from '../src/render/shadows.js';
 import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 
 const RAD = Math.PI / 180, FPS = 30;
@@ -156,4 +157,138 @@ test('far phone cascade: its range is capped, follows the detail knob, and shrin
   assert.equal(box(), 165);
   s.step({ up: 60 });
   assert.ok(s.shadow.camera.far <= 165 * MOBILE_SHADOWS.highFar);
+});
+
+test('far phone cascade: when the clock stops the shadows catch up with the sun, once', () => {
+  for (const hour of [6.2, 8, 12, 17.8]) {
+    const s = phone({ time: hour }), lag = () => s.shadow._farPose.sun.angleTo(s.env.sun.position);
+    // The slider moves less than the tolerance, then the hand and the camera stay still.
+    let h = hour, moving = 0;
+    for (let i = 0; i < 4; i++) { s.env.setTime((h += 0.01)); if (s.step()) moving++; }
+    assert.equal(moving, 0, `${hour} h: within the tolerance while it moves`);
+    assert.ok(lag() > FAR_REFIT.sunRest && lag() < FAR_REFIT.sun);
+    const rest = s.count(() => { for (let i = 0; i < 60; i++) s.step(); });
+    assert.equal(rest.far, 1, `${hour} h: redrawn once`);
+    assert.ok(lag() < 1e-6, `${hour} h: ${lag()} rad behind`);
+    // The same while walking a few steps.
+    s.env.setTime((h += 0.01));
+    const walk = s.count(() => { for (let i = 0; i < 60; i++) s.step({ x: s.eye.x + 0.05 }); });
+    assert.equal(walk.far, 1);
+    assert.ok(lag() < 1e-6);
+  }
+});
+
+/** As maps/bench-vista.js and maps/bench-night.js. */
+const AUTHORED = {
+  vista: { time: 9.2, sun: { elevation: 36, azimuth: 82 }, look: { fog: { color: '#7fabdd', density: 0.0011 } } },
+  night: { time: 22.5, look: { sun: { elevation: 9, azimuth: 318 }, sky: { zenith: '#06202e' } } },
+};
+
+test('an authored sun gives way to the clock without racing', () => {
+  const dir = new Vector3(), last = new Vector3();
+  for (const [name, options] of Object.entries(AUTHORED)) {
+    const env = new Environment(new Scene(), options), { elevation, azimuth } = options.sun ?? options.look.sun;
+    assert.ok(Math.abs(env.look.sun.elevation - elevation) + Math.abs(env.look.sun.azimuth - azimuth) < 1e-9, `${name}: exact at its hour`);
+    let lit = 0, top = 0, passes = 0;
+    for (let h = 0; h <= 24; h += 0.05) {
+      env.setTime(h);
+      dir.copy(sceneUniforms.uSunDir.value);
+      const { sun } = env.look;
+      // The sun itself never needs more than 0.32 rad an hour.
+      if (lit > 0.05 && sun.intensity > 0.05 && h > 0) { top = Math.max(top, dir.angleTo(last) / 0.05); passes++; }
+      assert.ok(sun.elevation >= Math.min(elevation, clock.lookAtTime(h).sun.elevation) - 1e-9, `${name} ${h.toFixed(2)} h: not below the authored height`);
+      last.copy(dir);
+      lit = sun.intensity;
+    }
+    assert.ok(passes > 300 && top < 0.42, `${name}: ${top.toFixed(2)} rad per hour`);
+  }
+});
+
+test('far phone cascade: time flow on a map with an authored sun', () => {
+  for (const [name, options] of Object.entries(AUTHORED)) {
+    const s = phone(options);
+    for (let from = 0; from < 24; from += 1) {
+      const key = clock.sunIsKey(from);
+      if (key !== clock.sunIsKey(from + 1)) continue; // sun and moon change over
+      s.env.setTime(from);
+      for (let i = 0; i < 12; i++) s.step();
+      let h = from;
+      const flow = s.count(() => { for (let i = 0; i < 150; i++) { s.env.setTime((h += 0.2 / FPS)); s.step(); } });
+      assert.ok(flow.far <= 150 / 7 + 1, `${name} from ${from} h: ${flow.far} / ${flow.frames}`);
+    }
+  }
+});
+
+test('casters: a cascade asks for everything that shades its view slice, and little else', () => {
+  for (const mobile of [true, false]) for (const time of [6.4, 9, 12]) {
+    if (mobile) setShaderTier('mobile');
+    const env = new Environment(new Scene(), { time });
+    resetShaderTier();
+    const { shadow } = env.sun, camera = new PerspectiveCamera(70, 390 / 844, 0.12, 8000), volumes = [];
+    shadow.casters.push((i, volume) => volumes.push([i, volume, shadow._frustums[i]]));
+    camera.position.set(3, 20, 5);
+    camera.lookAt(40, 16, -20);
+    env.update(camera, null, { dir: camera.getWorldDirection(new Vector3()), altitude: 1.7 });
+    shadow.updateMatrices(env.sun, camera);
+    const inside = (planes, p) => planes.every((q) => q.distanceToPoint(p) >= 0), p = new Vector3(), sun = env.sunDir;
+    for (const [i, volume, box] of volumes) {
+      if (mobile && i === 1) { assert.equal(volume, box, 'the kept cascade serves every direction'); continue; }
+      const start = i ? shadow._cascadeData[i - 1].z : camera.near, end = shadow._cascadeData[i].y;
+      let kept = 0, all = 0;
+      for (let k = 0; k < 4000; k++) {
+        const u = (k * 0.6180339887) % 1, v = (k * 0.7548776662) % 1, w = (k * 0.5698402909) % 1, up = (k * 0.8191725134) % 1;
+        // A receiver in the slice and a caster above it on the ray to the sun.
+        p.set(u * 2 - 1, v * 2 - 1, 0.5).applyMatrix4(camera.projectionMatrixInverse);
+        p.multiplyScalar(-(start + (end - start) * w) / p.z).applyMatrix4(camera.matrixWorld).addScaledVector(sun, up * 60);
+        assert.ok(inside(volume.planes, p), `${time} h, cascade ${i}: caster at ${p.toArray().map((x) => x.toFixed(1))}`);
+        // Anywhere in the box.
+        p.set(u * 2 - 1, v * 2 - 1, w * 2 - 1).applyMatrix4(shadow._cameras[i].projectionMatrixInverse).applyMatrix4(shadow._cameras[i].matrixWorld);
+        if (inside(box.planes, p)) { all++; if (inside(volume.planes, p)) kept++; }
+      }
+      assert.ok(kept / all < 0.75, `${time} h, cascade ${i}: ${(100 * kept / all).toFixed(0)} % of the box`);
+    }
+  }
+});
+
+test('openAt: the clock, with the authored colours faded as the explorer does', () => {
+  for (const options of Object.values(AUTHORED)) for (const weather of [null, 'overcast']) for (let h = 0; h < 24; h += 1.5) {
+    const a = new Environment(new Scene(), { ...options, weather }).openAt(h);
+    const b = new Environment(new Scene(), options);
+    if (weather) b.setLookColorWeight(0).setWeather(weather).setTime(h);
+    else {
+      const d = Math.abs(h - options.time), t = Math.min(1, Math.max(0, (Math.min(d, 24 - d) - 1.5) / 2.5));
+      b.setLookColorWeight(1 - t * t * (3 - 2 * t)).setTime(h);
+    }
+    assert.deepEqual(a.look, b.look, `${h} h`);
+  }
+  // A weather preset on a map without a clock stays the weather when the clock starts.
+  const env = new Environment(new Scene(), { preset: 'overcast' }).openAt(9);
+  assert.deepEqual(env.look, new Environment(new Scene(), { preset: 'overcast', time: 9 }).look);
+});
+
+test('the viewer opens a map at ?tod= as the explorer sets its clock', async () => {
+  // The real page module (it needs Vite for import.meta.glob), on a small map.
+  const { createServer } = await import('vite');
+  const server = await createServer({ configFile: false, logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, watch: null, ws: false }, optimizeDeps: { noDiscovery: true } });
+  const before = { window: globalThis.window, addEventListener: globalThis.addEventListener };
+  globalThis.window = globalThis;
+  globalThis.addEventListener = () => {};
+  try {
+    const { showMap } = await server.ssrLoadModule('/src/viewer/mapView.js');
+    const { WorldMap } = await server.ssrLoadModule('/src/world/WorldMap.js');
+    const { authoredColorWeight } = await server.ssrLoadModule('/src/render/timeofday.js');
+    const build = await server.ssrLoadModule('/maps/bench-night.js');
+    const ctx = { scene: new Scene(), camera: new PerspectiveCamera(), controls: { target: new Vector3() }, params: new URLSearchParams('tod=1'), hud: {} };
+    await showMap(ctx, 'bench-night');
+    const shot = ctx.world.env;
+    const map = new WorldMap(build.config);
+    await build.default(map);
+    const { env } = map.build(new Scene());
+    assert.ok(Math.abs(shot.look.sun.azimuth - 318) > 5, 'not frozen');
+    env.setLookColorWeight(authoredColorWeight(1, 22.5)).setTime(1); // src/explore/main.js applyHour()
+    assert.deepEqual(shot.look, env.look);
+  } finally {
+    await server.close();
+    Object.assign(globalThis, before);
+  }
 });

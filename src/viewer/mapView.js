@@ -14,7 +14,6 @@ export async function showMap(ctx, name) {
   const map = new WorldMap(mod.config || {});
   await mod.default(map);
   if (params.has('preset')) map.environment({ preset: params.get('preset') });
-  if (params.has('tod')) map.environment({ time: Number(params.get('tod')) });
   if (params.has('weather')) map.environment({ weather: params.get('weather') });
   if (params.has('particles')) map.environment({ particles: params.get('particles') });
   const top = params.get('view') === 'top';
@@ -25,6 +24,8 @@ export async function showMap(ctx, name) {
   }
   const t1 = performance.now();
   const world = map.build(scene);
+  // After the build: the authored light and colours belong to the map's own hour (as src/explore/main.js opens it).
+  if (params.has('tod')) world.env.openAt(Number(params.get('tod')));
   if (ctx.mobile && !top) world.env.setShadowRange(world.env.shadowRange, Math.min(world.env.shadowFar, MOBILE.shadowFar));
   const t2 = performance.now();
 
