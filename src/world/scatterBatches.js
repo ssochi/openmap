@@ -10,7 +10,7 @@
 // Shadow casters are separate batches, one list per cascade (shadows.js calls cullCasters while it fits
 // the cascades). They live on the SHADOW_LAYERS, so the camera never draws them, a cascade only draws its own list,
 // and casters outside the view still cast into it. They draw depth-only copies of the models (render/casters.js).
-// Farther cascades use lighter levels and skip small things; phones also use lighter levels farther from the eye.
+// Farther cascades use lighter levels and skip small things, and so do things farther from the eye.
 import { Box3, DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Vector3 } from 'three';
 import { assetInfo, assetParts } from '../assets/index.js';
 import { casterParts } from '../render/casters.js';
@@ -23,10 +23,22 @@ const CELL_R = CELL * Math.SQRT1_2;
 /** Culling slack: the frustum is padded so a small camera move needs no new pass. */
 const PAD = 2.5, PAD_ANGLE = 0.035, MOVE = 0.75, TURN = 0.014;
 
-/** Draw distance and level distances of an asset; `size` = its largest dimension at scale 1. */
+/**
+ * Desktop: each step of `levels` starts where a model is `at` times its size away (24 times: 48 pixels tall in a
+ * 1080p view of 50 degrees), within `min` .. `max` metres. Level 0.5 (trees) thins the leaf cards, 1 keeps some
+ * cards or boughs, 2 is the outline, 2.5 (trees) a rough outline with a trunk, 3 a few faces. Assets with a
+ * lodDistance of their own keep theirs.
+ */
+const LEVELS_AT = {
+  tree: { levels: [0.5, 1, 2, 2.5, 3], at: [7, 16, 28, 40, 85], min: [35, 60, 110, 170, 320], max: [130, 170, 350, 490, 975] },
+  rock: { levels: [1, 2], at: [28, 75], min: [40, 110], max: [130, 340] },
+  bush: { levels: [1, 2], at: [24, 64], min: [30, 80], max: [55, 150] },
+};
+
+/** Draw distance, level distances and the levels that start there of an asset; `size` = its largest dimension at scale 1. */
 export function detailRules(info, size, mobile) {
   const cat = info.category;
-  let far, lods = [];
+  let far, lods = [], levels = [];
   if (info.drawDistance) far = info.drawDistance;
   else if (cat === 'tree') far = 2000;
   else if (cat === 'rock') far = info.radius > 0.8 ? 1500 : 220;
@@ -40,28 +52,40 @@ export function detailRules(info, size, mobile) {
     if (far < 1000) far = Math.min(far, Math.max(40, Math.min(220, size * 110)));
     lod *= cat === 'tree' ? 0.42 : 0.5;
   }
-  if (lod > 0 && lod < far) {
+  const by = !mobile && lod > 0 && info.lodDistance === undefined && LEVELS_AT[cat];
+  if (by) {
+    by.at.forEach((k, i) => {
+      const d = Math.min(by.max[i], Math.max(by.min[i], size * k));
+      if (d < far) { lods.push(d); levels.push(by.levels[i]); }
+    });
+  } else if (lod > 0 && lod < far) {
     lods.push(lod);
     if (lod * 2.8 < far) lods.push(lod * 2.8);
     if (cat === 'tree' && lod * 6.5 < far) lods.push(lod * 6.5);
+    levels = lods.map((_, i) => i + 1);
   }
-  return { far, lods };
+  return { far, lods, levels };
 }
 
-/** Geometry variants kept per detail level: far away nobody can tell the seeds of one asset apart. */
+/** Geometry variants kept per detail level: far away nobody can tell the seeds of one asset apart (flowers differ in colour: only from level 2 on). */
 const variantLimit = (level, mobile) => (level >= 2 ? 1 : mobile ? (level === 1 ? 1 : 2) : Infinity);
 
 /**
  * Casters per cascade: smallest size (m, and in shadow texels) and the geometry level. Only trees take the lighter
- * `steps`, the rest would trade few triangles for draws: [level, from this distance to the eye on (m), or from this
- * texel size on (m): a box stretched for a high camera]. `follow`: near the eye a caster is the seed the eye sees,
- * and trees take step n where the visible tree changes to its level n, so a shadow only changes with its object.
+ * `steps`, the rest would trade few triangles for draws. A step: [level, from this distance to the eye on (m), or
+ * from this texel size on (m; a box stretched for a high camera), view level it goes with (default: the same)].
+ * `follow`: near the eye a caster is the seed the eye sees, and it takes a step where the visible object changes to
+ * the view level of that step, so a shadow only changes with its object (things other than trees have one step, `light`).
  * In every cascade, things without view levels cast with their own seed at all distances.
  */
 const CASTER_RULES = {
-  full: [{ size: 0, level: 0 }, { size: 0.6, level: 1 }, { size: 1.4, level: 2 }],
+  full: [
+    { size: 0, texels: 1.5, level: 0, follow: true, light: 1, steps: [[1, Infinity, 0.09], [2, Infinity, 0.22], [3, Infinity, 0.5]] },
+    { size: 0.6, texels: 3, level: 1, follow: true, light: 2, steps: [[2, Infinity, 0.3, 1], [3, Infinity, 0.6, 2.5]] },
+    { size: 2.2, texels: 3, level: 2, steps: [[3, 230, 1.2]] },
+  ],
   mobile: [
-    { size: 0.7, level: 1, follow: true, steps: [[2, Infinity, 0.12], [3, Infinity, 0.24]] },
+    { size: 0.7, level: 1, follow: true, light: 1, steps: [[2, Infinity, 0.12, 1], [3, Infinity, 0.24, 2]] },
     { size: 2.2, texels: 3, level: 2, steps: [[3, 65]] },
   ],
 };
@@ -224,13 +248,13 @@ export class ScatterBatches {
       const info = assetInfo(g.name);
       g.size = g.kind.size;
       const r = detailRules(info, g.size, mobile);
-      if (!lod) r.lods = [];
+      if (!lod) r.lods = r.levels = [];
       g.far = r.far;
-      g.levels = r.lods; // distance where level i + 1 starts
+      g.levels = r.lods; // distance where batch i + 1 takes over
       const fadeFar = r.far < 1000 ? r.far : 0;
-      g.batches = Array.from({ length: r.lods.length + 1 }, (_, level) => batch(-1, g, level, { fadeFar }));
+      g.batches = [0, ...r.levels].map((level) => batch(-1, g, level, { fadeFar }));
       // Lightest level a caster may use; on phones props that have no view levels still cast with light ones.
-      const top = info.lod === false || !lod ? 0 : Math.max(mobile ? 2 : 0, r.lods.length);
+      const top = info.lod === false || !lod ? 0 : Math.max(mobile ? 2 : 0, ...r.levels);
       g.casters = rules.map((rule, cascade) => {
         if (g.size < rule.size || !g.casts) return null;
         const list = []; // distance bands: { from, coarse, view: `from` is a view level's distance, batch }
@@ -239,10 +263,10 @@ export class ScatterBatches {
           const b = batch(cascade, g, Math.min(level, top), { layer: cascade + 1 }, seeds);
           if (b !== list[list.length - 1]?.batch) list.push({ from, coarse, view, batch: b });
         };
-        add(rule.level, own || follow ? 0 : rule.level, 0, Infinity, false);
-        const steps = (info.category === 'tree' && rule.steps) || (follow ? [[rule.level]] : []);
-        steps.forEach(([level, from, coarse = Infinity], i) => {
-          if (follow) add(level, i + 1, r.lods[i] ?? Infinity, coarse, true);
+        add(rule.level, own ? 0 : mobile && follow ? 0 : rule.level, 0, Infinity, false);
+        const steps = (info.category === 'tree' && rule.steps) || (follow ? [[rule.light]] : []);
+        steps.forEach(([level, from, coarse = Infinity, view = level]) => {
+          if (follow) add(level, view, r.lods[r.levels.indexOf(view)] ?? Infinity, coarse, true);
           else add(level, own ? 0 : level, from, coarse, false);
         });
         return list;

@@ -417,6 +417,7 @@ const coniferLod = (name, shape = {}) => ({
     { kind: 'spire', tiers: 7, segments: 7, sectors: 7, percentile: 0.9, budget: 240 },
     { kind: 'spire', tiers: 2, segments: 5, percentile: 0.98, wood: 0, budget: 40 },
   ],
+  between: { kind: 'spire', tiers: 5, segments: 4, percentile: 0.96, skirt: 0.4, wood: 0.02, budget: 96 },
 });
 
 defineAsset('tree.pine', {

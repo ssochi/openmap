@@ -6,7 +6,7 @@ import { BackSide, OrthographicCamera, PerspectiveCamera, Scene, ShaderLib, Vect
 import { Terrain } from '../src/world/Terrain.js';
 import { WorldMap } from '../src/world/WorldMap.js';
 import {
-  MAX_PIECES, PATCH, TERRAIN_LOD_GLSL, TerrainLod, createNormalTexture, heightLevels, patchGeometry,
+  MAX_PIECES, PATCH, PLAIN_ERROR, TERRAIN_LOD_GLSL, TerrainLod, createNormalTexture, heightLevels, patchGeometry, plainPatchGeometry,
 } from '../src/world/TerrainChunks.js';
 import { createGroundUniforms, createTerrainMaterial } from '../src/world/terrainMaterial.js';
 import { createSun } from '../src/render/shadows.js';
@@ -206,6 +206,75 @@ test('near the camera the surface is exactly the terrain', () => {
     }
   }
   assert.ok(n > 500);
+});
+
+/** Triangles of the plain grid as [[x, z] * 3]. */
+const PLAIN = (() => {
+  const { array } = plainPatchGeometry().index, out = [];
+  for (let k = 0; k < array.length; k += 3) out.push([...array.subarray(k, k + 3)].map((v) => [v % (PATCH + 1), Math.floor(v / (PATCH + 1))]));
+  return out;
+})();
+
+test('plain piece: covers the square once, faces up and keeps every vertex of the border', () => {
+  let area = 0;
+  const edges = new Map();
+  for (const t of PLAIN) {
+    const [a, b, c] = t, cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    assert.ok(cross < 0);
+    area -= cross / 2;
+    for (let k = 0; k < 3; k++) { const e = [t[k], t[(k + 1) % 3]].map(String).sort().join('|'); edges.set(e, (edges.get(e) || 0) + 1); }
+  }
+  assert.equal(area, PATCH * PATCH);
+  assert.equal([...edges.values()].filter((n) => n === 1).length, PATCH * 4); // the rim, in steps of one cell
+  assert.ok(PLAIN.length * 8 < PATCH * PATCH * 2);
+});
+
+test('plain pieces: chosen only where nobody can see the difference, never where water would show it', () => {
+  const map = new WorldMap({ size: 512, resolution: 513, seed: 4 });
+  map.terrain.noise({ amplitude: 3, scale: 240, octaves: 3 }).apply((x, z, h) => h + 14 + Math.max(0, x - 80) * 0.3);
+  map.lake({ x: -120, z: 40, radius: 40, depth: 1.5 });
+  const { terrain: t, waters } = map, lod = new TerrainLod(t, { waters });
+  const cam = cameraAt(0, t.heightAt(0, 0) + 1.7, 0, [-100, 8, 30], 58, 1.78);
+  lod.update(cam);
+  let even = 0, compared = 0;
+  for (let p = 0; p < lod.pieces.count; p++) {
+    if (!lod.pieces.plain[p]) continue;
+    even++;
+    for (const tri of PLAIN) {
+      const [a, b, c] = tri.map(([i, j]) => lod.vertexAt(p, i, j));
+      // The middle of the longest edge is a vertex of the fine grid.
+      for (const [q, w, i, j] of [[a, b, (tri[0][0] + tri[1][0]) / 2, (tri[0][1] + tri[1][1]) / 2], [b, c, (tri[1][0] + tri[2][0]) / 2, (tri[1][1] + tri[2][1]) / 2]]) {
+        if (i % 1 || j % 1) continue;
+        const fine = lod.vertexAt(p, i, j);
+        if (Math.abs(fine.x - (q.x + w.x) / 2) + Math.abs(fine.z - (q.z + w.z) / 2) > 1e-6) continue; // morphed sideways
+        const y = (q.y + w.y) / 2, distance = Math.hypot(fine.x, fine.y - cam.position.y, fine.z);
+        assert.ok(Math.abs(y - fine.y) <= distance * PLAIN_ERROR * 1.5 + 1e-3, `${Math.abs(y - fine.y)} m at ${distance} m`);
+        compared++;
+        const water = waters[0], v = fine.texel[1] * t.res + fine.texel[0];
+        if (water.mask[v] && Math.abs(fine.y - water.level) > 0.02 && Math.abs(y - fine.y) > 0.02) assert.equal(y < water.level, fine.y < water.level);
+      }
+    }
+  }
+  assert.ok(even > 20 && compared > 1000, `${even} plain pieces, ${compared} vertices`);
+  // The camera list: fine pieces from the front, plain ones from the back, nothing lost.
+  const both = new Float32Array(MAX_PIECES), all = new Float32Array(MAX_PIECES);
+  const n = lod.cull(cam, both, null, true), split = lod.plainCount;
+  assert.equal(lod.cull(cam, all), n);
+  assert.ok(split > 0 && split < n);
+  assert.deepEqual([...both.subarray(0, n - split), ...both.subarray(MAX_PIECES - split)].sort((x, y) => x - y), [...all.subarray(0, n)].sort((x, y) => x - y));
+});
+
+test('triangle budget of a desktop view over a 1025 x 1025 mountain map', () => {
+  const t = hills(1536, 1025), lod = new TerrainLod(t), out = new Float32Array(MAX_PIECES);
+  let sum = 0;
+  const views = [[0, 600, 60], [-300, 60, 1.7], [200, 200, 1.7], [500, -500, 120], [0, 0, 1.7]];
+  for (const [x, z, y] of views) {
+    const cam = cameraAt(x, t.heightAt(x, z) + y, z, [0, 0, 0], 58, 1.78);
+    lod.update(cam);
+    const n = lod.cull(cam, out, null, true);
+    sum += (n - lod.plainCount) * PATCH * PATCH * 2 + lod.plainCount * PLAIN.length;
+  }
+  assert.ok(sum / views.length <= 220000, `${sum / views.length} triangles`);
 });
 
 test('selection is deterministic and skips work for a still camera', () => {

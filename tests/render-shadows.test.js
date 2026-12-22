@@ -1,12 +1,12 @@
-// The kept far shadow cascade of the phones: how often it is drawn again and what it covers, over a camera
-// path driven through the real Environment on a hilly, terraced ground.
+// The kept shadow cascades (phones: the far one, desktop: all three): how often they are drawn again and what
+// they cover, over a camera path driven through the real Environment on a hilly, terraced ground.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Environment } from '../src/render/environment.js';
 import { sceneUniforms } from '../src/render/scene.js';
 import * as clock from '../src/render/timeofday.js';
-import { FAR_REFIT, MOBILE_SHADOWS } from '../src/render/shadows.js';
+import { FAR_REFIT, MOBILE_SHADOWS, NEAR_REFIT } from '../src/render/shadows.js';
 import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 
 const RAD = Math.PI / 180, FPS = 30;
@@ -49,29 +49,27 @@ function phone({ time = 10, aspect = 390 / 844, fov = 70, shadowFar = 602, ...op
 
 /** Visible ground points inside the shadow distance: { points, covered (0..1), lost: what is missing }. */
 function coverage({ camera, shadow }, nx = 15, ny = 24) {
-  const [c0, c1] = shadow._cascadeData, eye = camera.position, p = new Vector3(), q = new Vector3();
+  const n = shadow.count, data = shadow._cascadeData.slice(0, n), last = data[n - 1], eye = camera.position, p = new Vector3(), q = new Vector3();
   const forward = camera.getWorldDirection(new Vector3());
   let points = 0, covered = 0;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const ray = new Vector3((i / (nx - 1)) * 1.98 - 0.99, (j / (ny - 1)) * 1.98 - 0.99, 0.5).unproject(camera).sub(eye).normalize();
     let t = 0;
-    for (let step = 0.5; t < c1.y; t += step, step = Math.min(4, 0.5 + t * 0.02)) {
+    for (let step = 0.5; t < last.y; t += step, step = Math.min(4, 0.5 + t * 0.02)) {
       p.copy(eye).addScaledVector(ray, t);
       if (p.y < ground(p.x, p.z)) break;
     }
     const depth = t * ray.dot(forward);
-    if (t >= c1.y || depth >= c1.y) continue;
+    if (t >= last.y || depth >= last.y) continue;
     points++;
     // As lighting.js reads them: each cascade counts where its blend weight is not zero.
     let ok = true;
-    if (depth < c0.y) {
-      q.copy(p).applyMatrix4(shadow.getMatrix(0));
-      ok &&= q.x >= 0 && q.x <= 0.5 && q.y >= 0 && q.y <= 1 && q.z <= 1;
-    }
-    if (depth >= c0.z) {
-      q.copy(p).applyMatrix4(shadow.getMatrix(1));
-      ok &&= Math.max(Math.abs(q.x * 4 - 3), Math.abs(q.y * 2 - 1)) < 0.985 && q.z >= 0 && q.z < 1;
-    }
+    data.forEach((c, k) => {
+      if (depth >= c.y || (k && depth < data[k - 1].z)) return;
+      q.copy(p).applyMatrix4(shadow.getMatrix(k));
+      const side = Math.max(Math.abs((q.x * n - k) * 2 - 1), Math.abs(q.y * 2 - 1));
+      ok &&= k < n - 1 ? side <= 1 && q.z <= 1 : side < 0.985 && q.z >= 0 && q.z < 1;
+    });
     if (ok) covered++;
   }
   return { points, covered: points ? covered / points : 1 };
@@ -219,6 +217,97 @@ test('far phone cascade: time flow on a map with an authored sun', () => {
   }
 });
 
+/** A desktop world: step(pose) runs one frame and returns the cascades that were drawn. */
+function desktop({ time = 10, aspect = 16 / 9, fov = 58, ...options } = {}) {
+  const env = new Environment(new Scene(), { time, shadowFar: 602, ...options }), { sun } = env, { shadow } = sun;
+  const camera = new PerspectiveCamera(fov, aspect, 0.12, 8000);
+  const s = { env, shadow, camera, eye: { x: 0, z: 0, yaw: 0, pitch: 0, up: 1.7 }, drawn: [0, 0, 0], frames: 0, busiest: 0 };
+  sceneUniforms.uTime.value = 0;
+  s.step = (d = {}) => {
+    Object.assign(s.eye, d);
+    const { x, z, yaw, pitch, up } = s.eye, dir = new Vector3(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+    camera.position.set(x, ground(x, z) + up, z);
+    camera.lookAt(camera.position.clone().add(dir));
+    camera.updateMatrixWorld();
+    sceneUniforms.uTime.value += 1 / 60;
+    env.update(camera, null, { dir, altitude: up });
+    s.frames++;
+    if (!shadow.needsUpdate) return [];
+    // As the renderer: the count is read before the matrices, the faces during the pass, the atlas is made with it.
+    const n = shadow.getViewportCount();
+    shadow.updateMatrices(sun, camera);
+    shadow.map ||= { width: shadow.mapSize.x * 3, scissor: { set(x, y, w) { this.x = x; this.w = w; } } };
+    const drawn = Array.from({ length: n }, (_, face) => shadow._cameras.indexOf(shadow.getCamera(face)));
+    shadow.needsUpdate = false;
+    for (const i of drawn) s.drawn[i]++;
+    s.busiest = Math.max(s.busiest, n);
+    return drawn;
+  };
+  /** Frames and redraws of each cascade during fn(). */
+  s.count = (fn) => { const f = s.frames, d = [...s.drawn]; fn(); return { frames: s.frames - f, drawn: s.drawn.map((n, i) => n - d[i]) }; };
+  for (let i = 0; i < 12; i++) s.step();
+  return s;
+}
+
+/** Every point of the view up to the shadow distance finds its cascade in the kept atlas, filter included. */
+function assertServed({ camera, shadow }, label) {
+  const p = new Vector3(), q = new Vector3();
+  for (let i = 0; i < 2; i++) {
+    const { x: from, y: to, w: texel } = shadow._cascadeData[i];
+    for (let k = 0; k < 60; k++) {
+      const depth = Math.max(camera.near, from) + (to - Math.max(camera.near, from)) * ((k * 0.7548776662) % 1);
+      p.set(((k * 0.6180339887) % 1) * 2 - 1, ((k * 0.5698402909) % 1) * 2 - 1, 0.5).applyMatrix4(camera.projectionMatrixInverse);
+      p.multiplyScalar(-depth / p.z).applyMatrix4(camera.matrixWorld);
+      q.copy(p).applyMatrix4(shadow._cameras[i].matrixWorldInverse);
+      const half = shadow._cameras[i].right - 3 * texel;
+      assert.ok(Math.abs(q.x) < half && Math.abs(q.y) < half, `${label}: cascade ${i} at depth ${depth.toFixed(1)}`);
+      for (const plane of shadow._volumes[i].planes) assert.ok(plane.distanceToPoint(p) > 0, `${label}: casters of cascade ${i}`);
+    }
+  }
+}
+
+test('desktop: walking draws less than one cascade a frame, and never everything at once', () => {
+  const s = desktop();
+  s.busiest = 0;
+  const walk = s.count(() => { for (let i = 0; i < 1800; i++) { s.step({ z: s.eye.z - 4.2 / 60, yaw: 0.4 * Math.sin(i / 150) }); if (i % 7 === 0) assertServed(s, `walk ${i}`); } });
+  assert.ok(walk.drawn[0] <= walk.frames * 0.55 && walk.drawn[1] <= walk.frames * 0.3 && walk.drawn[2] <= 12, walk.drawn.join());
+  assert.ok(walk.drawn[0] >= walk.frames / NEAR_REFIT.every[0] - 1, 'the wind keeps moving in the shadows');
+  assert.ok(s.busiest < 3);
+});
+
+test('desktop: the kept cascades hold the view while turning, running, flying and jumping', () => {
+  const s = desktop();
+  for (let i = 0; i < 240; i++) { s.step({ yaw: s.eye.yaw + 0.05 }); assertServed(s, `turn ${i}`); } // 170 degrees a second
+  for (let i = 0; i < 240; i++) { s.step({ x: s.eye.x + 0.5, yaw: 1.2, up: 1.7 + i * 0.5, pitch: -i * 0.003 }); assertServed(s, `fly ${i}`); }
+  s.step({ x: -300, z: 200, up: 1.7, pitch: 0 });
+  assertServed(s, 'jump');
+  s.camera.fov = 30; s.camera.updateProjectionMatrix(); s.step();
+  assertServed(s, 'zoom');
+  for (let i = 0; i < 200; i++) { s.step({ x: s.eye.x + 0.2 }); if (i % 5 === 0) assertCovered(s, `run ${i}`); }
+});
+
+test('desktop: the clock turns every shadow in time, a new world redraws them all', () => {
+  const s = desktop();
+  let h = 10;
+  for (let i = 0; i < 300; i++) {
+    s.env.setTime((h += 0.2 / 60));
+    s.step();
+    for (const sun of s.shadow._near.suns) assert.ok(sun.angleTo(s.env.sun.position) <= NEAR_REFIT.sun);
+    assert.ok(s.shadow._farPose.sun.angleTo(s.env.sun.position) <= FAR_REFIT.sun * 1.5);
+  }
+  s.shadow.refreshFar();
+  const seen = new Set();
+  for (let i = 0; i < 4; i++) for (const c of s.step({ x: s.eye.x + 0.01 })) seen.add(c);
+  assert.deepEqual([...seen].sort(), [0, 1, 2]);
+});
+
+test('desktop: a pass nobody scheduled draws every cascade', () => {
+  const s = desktop();
+  for (let i = 0; i < 5; i++) s.step({ x: s.eye.x + 0.07 });
+  assert.equal(s.shadow.getViewportCount(), 3);
+  assert.equal(s.shadow.getCamera(2), s.shadow._cameras[2]);
+});
+
 test('casters: a cascade asks for everything that shades its view slice, and little else', () => {
   for (const mobile of [true, false]) for (const time of [6.4, 9, 12]) {
     if (mobile) setShaderTier('mobile');
@@ -232,7 +321,7 @@ test('casters: a cascade asks for everything that shades its view slice, and lit
     shadow.updateMatrices(env.sun, camera);
     const inside = (planes, p) => planes.every((q) => q.distanceToPoint(p) >= 0), p = new Vector3(), sun = env.sunDir;
     for (const [i, volume, box] of volumes) {
-      if (mobile && i === 1) { assert.equal(volume, box, 'the kept cascade serves every direction'); continue; }
+      if (i === (mobile ? 1 : 2)) { assert.equal(volume, box, 'the kept cascade serves every direction'); continue; }
       const start = i ? shadow._cascadeData[i - 1].z : camera.near, end = shadow._cascadeData[i].y;
       let kept = 0, all = 0;
       for (let k = 0; k < 4000; k++) {

@@ -7,12 +7,16 @@
 //   cascade 1  ~28 .. 105 m  trees and rocks around the player
 //   cascade 2  ~105 .. far   tree and mountain shadows out to `far` (default 600 m), faded out at the end
 //
-// Phones (shader tier 'mobile') get two cascades of 1536 texels: a near one fitted to the first 35 m, and a
-// far one that is kept between frames. The far box holds the disc of ground around the camera's foot point
+// Phones (shader tier 'mobile') get two cascades of 1536 texels, a near one fitted to the first 35 m and a far one.
+//
+// The far cascade is kept between frames. Its box holds the disc of ground around the camera's foot point
 // that the shadow distance reaches, plus the drift it tolerates, so turning never leaves it. Its size moves in
 // coarse steps (grows at once, shrinks after a while). It is redrawn when the camera drifted off, the disc no
-// longer fits, the sun moved or came to rest, or something asks for it (refreshFar); schedule() decides. The atlas region of
-// a cascade that is not redrawn is kept by scissoring the clear.
+// longer fits, the sun moved or came to rest, or something asks for it (refreshFar).
+// On the desktop the near cascades are kept for a few frames too (NEAR_REFIT): each is fitted with some room around
+// its view slice, and drawn again when it is that old or as soon as the view leaves the room. They take turns, so
+// no frame draws everything. schedule() decides all of it. The atlas region of a cascade that is not redrawn is
+// kept by scissoring the clear; its matrix stays the one it was drawn with.
 //
 // Each cascade renders layer 0 plus its own caster layer (order.js SHADOW_LAYERS); `casters` callbacks fill
 // those lists (Scatter) right after a cascade is fitted.
@@ -31,7 +35,7 @@ export const cascadeCount = () => (isMobileTier() ? MOBILE_CASCADES : CASCADES);
  */
 export const MOBILE_SHADOWS = Object.freeze({ near: 35, far: 220, mapSize: 1536, highFar: 1.5 });
 
-/** When the kept far cascade of the phones is fitted again. Lengths are fractions of the fitted reach. */
+/** When the kept far cascade is fitted again. Lengths are fractions of the fitted reach. */
 export const FAR_REFIT = Object.freeze({
   drift: 0.06, // horizontal distance of the camera from the box centre
   lead: 0.03, // a box refitted because of drift is centred this far ahead of the movement
@@ -43,6 +47,15 @@ export const FAR_REFIT = Object.freeze({
   sun: 0.016, // rad while the sun moves: about one texel at the tip of a 20 m tree's shadow under a high sun
   sunRest: 0.001, // rad once it stands still: under a low sun the larger tolerance is metres at the tip
   settle: 3, // shadow passes without any change of the sun that count as standing still
+});
+
+/** Desktop: the kept cascades 0 and 1. */
+export const NEAR_REFIT = Object.freeze({
+  every: [2, 4], // drawn again after this many frames (while the camera stands still: 1 and 2 shadow passes)
+  room: 0.055, // margin around the view slice, fraction of its radius
+  hold: 0.04, // the split depths of a high camera follow in steps of this fraction
+  sun: 0.004, // rad the sun may turn meanwhile
+  patience: 8, // passes a due far cascade waits for a frame of its own
 });
 
 /** Shadow settings read by every lit material (see lighting.js). */
@@ -59,6 +72,7 @@ const _center = new Vector3();
 const _near = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 const _far = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 const _corners = Array.from({ length: 8 }, () => new Vector3());
+const _world = new Vector3();
 
 /** Practical split scheme (log / uniform mix) with a strong log bias: crisp near cascades. */
 export function cascadeSplits(near, far, count = CASCADES, lambda = 0.9) {
@@ -85,6 +99,9 @@ function footprint(camera, altitude) {
   return reach;
 }
 
+/** Metres around a view slice whose casters still matter: filter width, sway. */
+const CASTER_MARGIN = 0.75;
+
 /** What can cast into a view slice: its outline as the light sees it, extruded along the light. Tighter than the cascade's box. */
 class CasterVolume {
   constructor() {
@@ -93,8 +110,8 @@ class CasterVolume {
     this._hull = [];
   }
 
-  /** corners: the slice in light space; orientation: light space -> world; margin (m): filter width, sway. */
-  fit(corners, orientation, box, margin = 0.75) {
+  /** corners: the slice in light space; orientation: light space -> world; margin (m) around the slice. */
+  fit(corners, orientation, box, margin = CASTER_MARGIN) {
     // Convex outline in the light's xy plane, counter-clockwise (monotone chain).
     const h = this._hull, turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
     corners.sort((a, b) => a.x - b.x || a.y - b.y);
@@ -130,8 +147,11 @@ export class CascadedSunShadow extends SunLightShadow {
     this.count = CASCADES;
     /** (cascade index, { planes } the casters must touch, view camera, texel size in m) => void: fill the caster lists of a cascade about to render. */
     this.casters = [];
-    this._draw = CASCADES; // cascades redrawn by the next shadow pass (always the nearest ones)
-    this._farPose = null; // how the far phone cascade was fitted
+    this._first = 0; // cascades redrawn by the next shadow pass: _draw of them from _first on
+    this._draw = CASCADES;
+    this._offset = 0; // first cascade of the shadow pass being drawn
+    this._farPose = null; // how the far cascade was fitted
+    this._near = mobile ? null : { ages: [0, 0], suns: [new Vector3(), new Vector3()], view: new Matrix4(), waits: 0, start: 0, far: 0, p0: 0, p5: 0 };
     this._refreshFar = true;
     this.camera.layers.mask = 0b11;
     while (this._cameras.length < CASCADES) {
@@ -149,12 +169,12 @@ export class CascadedSunShadow extends SunLightShadow {
     this.blend = 0.12; // fraction of a cascade that cross-fades into the next one
     this.fadeOut = 0.22; // fraction of the last cascade over which shadows fade out
     this.depthStart = 0; // view depth where the first cascade starts (> near for cameras high above the ground)
-    this.range = 0; // configured shadow distance (m), the unit of the far reach on phones; 0 = MOBILE_SHADOWS.far
+    this.range = 0; // configured shadow distance (m), the unit of the far reach; 0 = MOBILE_SHADOWS.far
     this.altitude = 0; // camera height above the ground under it
     this.high = false; // the camera is high above the ground: camera.far and depthStart follow the altitude
   }
 
-  /** Redraw the far phone cascade with the next pass (new objects, changed detail ...). */
+  /** Redraw every kept cascade with the next pass (new objects, changed detail ...). */
   refreshFar() {
     this._refreshFar = true;
   }
@@ -167,9 +187,70 @@ export class CascadedSunShadow extends SunLightShadow {
     return Math.max(FAR_REFIT.minReach, Math.min(reach, footprint(viewCamera, this.altitude) * 1.15)); // 15 %: ground lower than the plane
   }
 
-  /** Phones, before each shadow pass: decide whether the far cascade is drawn again, and fit it. */
+  /** Before each shadow pass: decide which cascades are drawn again (none: needsUpdate is cleared). */
   schedule(light, viewCamera) {
-    if (!this.mobile) return;
+    if (!this.mobile) return this._takeTurns(light, viewCamera);
+    this._draw = this._farDue(light, viewCamera, true) ? 2 : 1;
+  }
+
+  /** Desktop: the cascades take turns; what the view needs now is drawn now. */
+  _takeTurns(light, viewCamera) {
+    const N = NEAR_REFIT, n = this._near, e = viewCamera.projectionMatrix.elements;
+    const start = Math.max(viewCamera.near, this.depthStart), far = this.camera.far;
+    const close = (a, b) => Math.abs(a - b) <= N.hold * b;
+    const kept = this._isKept() && !this._refreshFar && n.p0 === e[0] && n.p5 === e[5] && close(start, n.start) && close(far, n.far);
+    if (!kept) { n.start = start; n.far = far; n.p0 = e[0]; n.p5 = e[5]; }
+    const still = n.view.equals(viewCamera.matrixWorld);
+    n.view.copy(viewCamera.matrixWorld);
+    let first = 3, end = 0;
+    for (let i = 0; i < 2; i++) {
+      const old = ++n.ages[i] >= N.every[i] >> (still ? 1 : 0);
+      if (!kept || old || n.suns[i].angleTo(light.position) > N.sun || !this._holds(i, viewCamera)) {
+        first = Math.min(first, i);
+        end = i + 1;
+      }
+    }
+    // The far cascade waits for a frame without a near one, unless it cannot.
+    const due = this._farDue(light, viewCamera, !kept || end === 0 || n.waits >= N.patience);
+    n.waits = due && !this._farFitted ? n.waits + 1 : 0;
+    if (this._farFitted) {
+      if (end) first = 0;
+      first = Math.min(first, 2);
+      end = 3;
+    }
+    if (!end) {
+      this.needsUpdate = false;
+      return;
+    }
+    this._first = first;
+    this._draw = end - first;
+    for (let i = first; i < Math.min(end, 2); i++) { n.ages[i] = 0; n.suns[i].copy(light.position); }
+  }
+
+  /** Does the atlas hold what was drawn into it? (It is new or resized otherwise.) */
+  _isKept() {
+    return !!this.map && this._farPose?.tiles === this.map && this.map.width === this.mapSize.x * this.count;
+  }
+
+  /** Is the view slice of a kept cascade still inside what it was fitted to, filter width included? */
+  _holds(i, viewCamera) {
+    const volume = this._volumes[i], box = this._frustums[i].planes, texel = this._cascadeData[i].w;
+    if (!volume) return false;
+    const near = viewCamera.near, from = i ? this._cascadeData[i].x : near, to = this._cascadeData[i].y;
+    for (let k = 0; k < 8; k++) {
+      _world.set(k & 1 ? 1 : -1, k & 2 ? 1 : -1, -1).applyMatrix4(viewCamera.projectionMatrixInverse);
+      if (viewCamera.isPerspectiveCamera) _world.multiplyScalar((k & 4 ? to : from) / near);
+      else _world.z = -(k & 4 ? to : from);
+      _world.applyMatrix4(viewCamera.matrixWorld);
+      for (const p of volume.planes) if (p.distanceToPoint(_world) < CASTER_MARGIN) return false;
+      for (let q = 0; q < 4; q++) if (box[q].distanceToPoint(_world) < 4 * texel) return false;
+    }
+    return true;
+  }
+
+  /** Must the far cascade be drawn again? With `fit` it is fitted for it (_farFitted). */
+  _farDue(light, viewCamera, fit) {
+    this._farFitted = false;
     const F = FAR_REFIT, e = viewCamera.matrixWorld.elements;
     const x = e[12], y = e[13] - this.altitude, z = e[14];
     const p = this._farPose || (this._farPose = { x: 0, y: 0, z: 0, eyeX: 0, eyeZ: 0, reach: 0, base: 0, calm: 0, peak: 0, sun: new Vector3(), lastSun: new Vector3(), rest: 0, tiles: null });
@@ -189,12 +270,9 @@ export class CascadedSunShadow extends SunLightShadow {
     p.rest = p.lastSun.equals(light.position) ? p.rest + 1 : 0;
     p.lastSun.copy(light.position);
     const turned = p.sun.angleTo(light.position) > (p.rest >= F.settle ? F.sunRest : F.sun);
-    const kept = this.map && p.tiles === this.map && this.map.width === this.mapSize.x * 2;
-    if (kept && !this._refreshFar && reach === p.reach && !drifted && Math.abs(y - p.y) <= F.climb * reach && !turned) {
-      this._draw = 1;
-      return;
-    }
-    this._draw = 2;
+    if (this._isKept() && !this._refreshFar && reach === p.reach && !drifted && Math.abs(y - p.y) <= F.climb * reach && !turned) return false;
+    if (!fit) return true;
+    this._farFitted = true;
     this._refreshFar = false;
     const dx = x - p.eyeX, dz = z - p.eyeZ, moved = Math.hypot(dx, dz);
     const lead = drifted && p.reach && moved ? (F.lead * reach) / moved : 0;
@@ -202,13 +280,28 @@ export class CascadedSunShadow extends SunLightShadow {
     p.eyeX = x; p.eyeZ = z;
     p.reach = reach; p.base = base; p.calm = 0;
     p.sun.copy(light.position);
+    return true;
   }
 
   getViewportCount() {
     return this._draw;
   }
 
-  getCamera(cascade = 0) {
+  // During a shadow pass (needsUpdate) three numbers the cascades it draws from 0 on.
+  _cascade(face) {
+    return this.needsUpdate ? face + this._offset : face;
+  }
+
+  getFrustum(face = 0) {
+    return this._frustums[this._cascade(face)];
+  }
+
+  getViewport(face = 0) {
+    return this._viewports[this._cascade(face)];
+  }
+
+  getCamera(face = 0) {
+    const cascade = this._cascade(face);
     // three reads this mask per object while it renders the cascade: layer 0 plus the cascade's own casters.
     this.camera.layers.mask = 1 | (2 << cascade);
     return this._cameras[cascade];
@@ -218,24 +311,29 @@ export class CascadedSunShadow extends SunLightShadow {
     // The atlas is cleared through the target's scissor: cascades that are not redrawn keep their depth.
     if (!this.map) return;
     this.map.scissorTest = true;
-    this.map.scissor.set(0, 0, this.mapSize.x * this._draw, this.mapSize.y);
+    this.map.scissor.set(this.mapSize.x * this._first, 0, this.mapSize.x * this._draw, this.mapSize.y);
     if (this._farPose) this._farPose.tiles = this.map;
   }
 
-  _fillCasters(count, viewCamera) {
-    for (const fill of this.casters) for (let i = 0; i < count; i++) fill(i, this._volumes[i] ?? this._frustums[i], viewCamera, this._cascadeData[i].w);
+  _fillCasters(first, end, viewCamera) {
+    for (const fill of this.casters) for (let i = first; i < end; i++) fill(i, this._volumes[i] ?? this._frustums[i], viewCamera, this._cascadeData[i].w);
   }
 
   updateMatrices(light, viewCamera) {
     if (viewCamera === undefined) return;
-    const CASCADES = this.count, draw = this._draw;
+    // Without schedule() (a light used on its own) every cascade is drawn.
+    if (!this.mobile && !this._farPose) { this._refreshFar = true; this._takeTurns(light, viewCamera); }
+    const CASCADES = this.count, first = this._first, end = first + this._draw;
     this._keepUndrawn();
-    this._fit(light, viewCamera, CASCADES, draw);
-    this._fillCasters(draw, viewCamera);
-    this._draw = CASCADES; // the light uniforms always see every cascade
+    this._fit(light, viewCamera, CASCADES, first, end);
+    this._fillCasters(first, end, viewCamera);
+    // Until the next schedule(): the light uniforms see every cascade, and so does a pass nobody scheduled.
+    this._offset = first;
+    this._first = 0;
+    this._draw = CASCADES;
   }
 
-  _fit(light, viewCamera, CASCADES, draw) {
+  _fit(light, viewCamera, CASCADES, first, end) {
     const pad = Math.ceil(Math.max(this.radius, 3)) + 1;
     const insetX = Math.min(0.25, pad / this.mapSize.x), insetY = Math.min(0.25, pad / this.mapSize.y);
     for (let i = 0; i < CASCADES; i++) this._viewports[i].set(i + insetX, insetY, 1 - 2 * insetX, 1 - 2 * insetY);
@@ -244,8 +342,9 @@ export class CascadedSunShadow extends SunLightShadow {
 
     const camera = this.camera;
     const camNear = viewCamera.near;
-    const camFar = Math.max(camNear + 1e-6, Math.min(camera.far, viewCamera.far));
-    const start = Math.min(Math.max(camNear, this.depthStart), camFar * 0.9);
+    const held = this._near; // desktop: the split depths the near cascades are kept with
+    const camFar = Math.max(camNear + 1e-6, Math.min(held ? held.far : camera.far, viewCamera.far));
+    const start = Math.min(held ? held.start : Math.max(camNear, this.depthStart), camFar * 0.9);
     // Phones: the near cascade never ends before it starts, however far from the camera the ground is.
     const split = Math.max(Math.min(Math.max(MOBILE_SHADOWS.near, start * 1.35), camFar * 0.6), start * 1.05);
     const splits = this.mobile ? [start, split, camFar] : cascadeSplits(start, camFar, CASCADES, this.lambda);
@@ -274,14 +373,14 @@ export class CascadedSunShadow extends SunLightShadow {
     const shadowNear = camera.near;
 
     for (let i = 0; i < CASCADES; i++) {
-      const last = i === CASCADES - 1;
-      if (this.mobile && last) {
-        this._fitFar(splits, camFar, draw > i, resX, resY);
+      if (i === CASCADES - 1) {
+        this._fitFar(i, splits, camFar, end > i, resX, resY);
         break;
       }
+      if (i < first || i >= end) continue; // kept as it was drawn
       const cNear = i === 0 ? splits[0] : this._cascadeData[i - 1].z;
       const cFar = splits[i + 1];
-      const fadeStart = cFar - (last ? this.fadeOut : this.blend) * (cFar - splits[i]);
+      const fadeStart = cFar - this.blend * (cFar - splits[i]);
       const a0 = (cNear - camNear) / (camFar - camNear), a1 = (cFar - camNear) / (camFar - camNear);
       _center.set(0, 0, 0);
       for (let j = 0; j < 4; j++) {
@@ -298,7 +397,9 @@ export class CascadedSunShadow extends SunLightShadow {
       // Bounding sphere -> rotation-stable extent; snap the centre to whole texels (no swimming).
       let radius = Math.sqrt(r2);
       // Round the radius up a little so it does not jitter with tiny FOV / aspect changes.
-      radius = Math.ceil(radius / (1 - 1 / res) * 4) / 4;
+      const room = this.mobile ? 0 : radius * NEAR_REFIT.room; // for the frames it is kept
+      radius = Math.ceil((radius + room) / (1 - 1 / res) * 4) / 4;
+      minZ -= room;
       const texel = (2 * radius) / res;
       // The first cascade also serves ground that rises above depthStart: keep the whole sphere in depth.
       if (i === 0 && start > camNear) minZ = Math.min(minZ, _center.z - radius);
@@ -321,18 +422,18 @@ export class CascadedSunShadow extends SunLightShadow {
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld();
       this._updateMatrix(cam, this._matrices[i], this._frustums[i], this._viewports[i]);
-      (this._volumes[i] ||= new CasterVolume()).fit(_corners, _lightOrientation, this._frustums[i]);
+      (this._volumes[i] ||= new CasterVolume()).fit(_corners, _lightOrientation, this._frustums[i], CASTER_MARGIN + room);
     }
   }
 
   /**
-   * Far cascade of the phones: the box around the disc of ground schedule() chose. The view depths it serves
+   * Far cascade: the box around the disc of ground schedule() chose. The view depths it serves
    * follow the camera every frame; the box and its texel size only when it is redrawn.
    */
-  _fitFar(splits, camFar, redraw, resX, resY) {
-    const i = 1, data = this._cascadeData[i], p = this._farPose;
+  _fitFar(i, splits, camFar, redraw, resX, resY) {
+    const data = this._cascadeData[i], p = this._farPose;
     const radius = Math.ceil((p ? p.reach : camFar) * FAR_REFIT.radius);
-    data.set(this._cascadeData[0].z, camFar, camFar - this.fadeOut * (camFar - splits[1]), (2 * radius) / Math.min(resX, resY));
+    data.set(this._cascadeData[i - 1].z, camFar, camFar - this.fadeOut * (camFar - splits[i]), (2 * radius) / Math.min(resX, resY));
     if (!redraw) return;
     _center.set(p ? p.x : 0, p ? p.y : 0, p ? p.z : 0).applyMatrix4(_viewToLight.copy(_lightOrientation).transpose());
     const sx = (2 * radius) / resX, sy = (2 * radius) / resY, z = _center.z;

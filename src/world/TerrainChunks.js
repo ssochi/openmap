@@ -1,4 +1,4 @@
-// Terrain level of detail: the height field drawn as one instanced draw per pass.
+// Terrain level of detail: the height field drawn as one instanced draw per pass (the camera: two).
 //
 // A quadtree over the grid (CDLOD) splits the terrain into square pieces of PATCH x PATCH quads whose
 // spacing doubles with every level: level L pieces cover the distances range * 2^(L-1) .. range * 2^L from
@@ -14,6 +14,10 @@
 // into the coarser ones, so there are not even T-junctions, and no skirts are needed.
 // Shading does not depend on the level: normals come from a full-resolution texture.
 //
+// Even ground needs no fine grid at any distance: for the camera, pieces whose surface moves by less than a pixel
+// (PLAIN_ERROR) are drawn as "plain" pieces, a second index list that keeps every vertex of the border, so the
+// neighbours still fit, and only every fourth one inside (224 triangles instead of 2,048).
+//
 // Every pass (main camera, each shadow cascade) culls the pieces against its own frustum right before its
 // draw, so mountains behind the camera keep casting. Pieces are drawn front to back.
 import {
@@ -21,6 +25,7 @@ import {
   LinearFilter, Matrix4, Mesh, NearestFilter, NearestMipmapNearestFilter, RGFormat, RedFormat, ShaderMaterial, Sphere, Vector3, Vector4,
 } from 'three';
 import { clamp } from '../modeler/math.js';
+import { RENDER_ORDER } from '../render/order.js';
 import { isMobileTier } from '../render/tier.js';
 import { toHalfBits } from './terrainMaterial.js';
 
@@ -33,6 +38,10 @@ export const MAX_LEVEL = 5;
 /** A level morphs into the next one between these fractions of its range. */
 export const MORPH_START = 0.9;
 export const MORPH_END = 0.985;
+
+/** Largest error of a plain piece (rad): one pixel of a 1080p view with a field of view of 50 degrees. */
+export const PLAIN_ERROR = 1 / 1160;
+const PLAIN_STEP = 4; // vertex spacing inside a plain piece
 
 const LEVEL_SHIFT = 18; // piece code: x | z << 9 | level << 18 (x, z in units of PATCH cells)
 
@@ -50,8 +59,9 @@ uniform vec4 uLodPieces[${MAX_PIECES / 4}];
 /** Height of vertex q of spacing 2^k; vertices beyond the border have the height of the border. */
 float omLodHeight(ivec2 q, int k) { return texelFetch(uLodHeights, min(q, ivec2((int(uLodGrid.z) + (1 << k) - 1) >> k)), k).r; }
 vec3 omTerrainVertex(vec3 grid, out vec2 texel, out float coarse) {
-  vec4 four = uLodPieces[gl_InstanceID >> 2];
-  int code = int(dot(four, vec4(equal(ivec4(gl_InstanceID & 3), ivec4(0, 1, 2, 3)))) + 0.5);
+  int piece = grid.y > 0.5 ? ${MAX_PIECES - 1} - gl_InstanceID : gl_InstanceID; // plain pieces fill the list from its end
+  vec4 four = uLodPieces[piece >> 2];
+  int code = int(dot(four, vec4(equal(ivec4(piece & 3), ivec4(0, 1, 2, 3)))) + 0.5);
   int level = code >> ${LEVEL_SHIFT};
   int k = level + uLodSkip, s = 1 << k;
   ivec2 last = ivec2(int(uLodGrid.z));
@@ -109,6 +119,50 @@ export function patchGeometry(n = PATCH) {
   g.setIndex(new BufferAttribute(index, 1));
   g.userData.ranges = { 1: [0, n * n * 6], 2: [n * n * 6, (n * n * 6) / 4] };
   return g;
+}
+
+/** The grid of plain pieces: the vertices of patchGeometry() with y = 1, and the 224 triangles described at the top. */
+export function plainPatchGeometry(n = PATCH, step = PLAIN_STEP) {
+  const w = n + 1, pos = new Uint8Array(w * w * 4), index = [];
+  for (let j = 0; j < w; j++) for (let i = 0; i < w; i++) pos.set([i, 1, j, 0], (j * w + i) * 4);
+  for (let j = 0; j < n; j += step) {
+    for (let i = 0; i < n; i += step) {
+      // Outline of the block, counter-clockwise seen from above, with all vertices where it is on the border.
+      const ring = [];
+      const side = (x, z, dx, dz, border) => { for (let k = 0; k < step; k += border ? 1 : step) ring.push((z + dz * k) * w + x + dx * k); };
+      side(i, j, 0, 1, i === 0);
+      side(i, j + step, 1, 0, j + step === n);
+      side(i + step, j + step, 0, -1, i + step === n);
+      side(i + step, j, -1, 0, j === 0);
+      // Fan from a corner that is on no border side, else from the one opposite to the border's corner.
+      const inner = (i === 0 ? i + step : i) + (j === 0 ? j + step : j) * w;
+      const at = i > 0 && i + step < n && j > 0 && j + step < n ? (((i + j) / step) & 1 ? 1 : 0) : ring.indexOf(inner);
+      for (let k = 1; k + 1 < ring.length; k++) index.push(ring[at], ring[(at + k) % ring.length], ring[(at + k + 1) % ring.length]);
+    }
+  }
+  const g = new InstancedBufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 4));
+  g.setIndex(new BufferAttribute(new Uint16Array(index), 1));
+  return g;
+}
+
+/** For every vertex of a piece the plain grid leaves out: vertex, the plain triangle it lies in, two weights. */
+function plainFill({ index: { array: index } }, w = PATCH + 1) {
+  const out = [], done = new Uint8Array(w * w);
+  for (const v of index) done[v] = 1;
+  for (let t = 0; t < index.length; t += 3) {
+    const [a, b, c] = index.subarray(t, t + 3), [ax, az, bx, bz, cx, cz] = [a, b, c].flatMap((v) => [v % w, (v / w) | 0]);
+    const det = (bx - ax) * (cz - az) - (cx - ax) * (bz - az);
+    for (let z = Math.min(az, bz, cz); z <= Math.max(az, bz, cz); z++) {
+      for (let x = Math.min(ax, bx, cx); x <= Math.max(ax, bx, cx); x++) {
+        const u = ((x - ax) * (cz - az) - (cx - ax) * (z - az)) / det, v = ((bx - ax) * (z - az) - (x - ax) * (bz - az)) / det;
+        if (done[z * w + x] || u < 0 || v < 0 || u + v > 1) continue;
+        done[z * w + x] = 1;
+        out.push([x, z, a % w, (a / w) | 0, b % w, (b / w) | 0, c % w, (c / w) | 0, u, v]);
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -217,11 +271,12 @@ class PieceList {
   }
   _alloc(n) {
     const old = this.code ? this : null;
-    const code = new Float64Array(n), square = new Uint32Array(n), box = new Float64Array(n * 6);
-    if (old) { code.set(old.code); square.set(old.square); box.set(old.box); }
+    const code = new Float64Array(n), square = new Uint32Array(n), box = new Float64Array(n * 6), plain = new Uint8Array(n);
+    if (old) { code.set(old.code); square.set(old.square); box.set(old.box); plain.set(old.plain); }
     this.code = code;
     this.square = square; // offset of the piece's slopes in bounds[level]
     this.box = box;
+    this.plain = plain; // 1: even enough for the plain grid from here
   }
   /** Index for one more piece. */
   add() {
@@ -233,7 +288,7 @@ class PieceList {
 export class TerrainLod {
   /**
    *   range   distance (m) at full resolution at detail scale 1; every further level reaches twice as far.
-   *           Default 384 cells (384 m on a 1 m grid), 192 in the mobile shader tier (tier.js, read here: set the
+   *           Default 240 cells (240 m on a 1 m grid), 192 in the mobile shader tier (tier.js, read here: set the
    *           tier before building the map); never below minRange.
    *   waters  the map's water bodies (see heightLevels)
    */
@@ -248,8 +303,10 @@ export class TerrainLod {
     this.maxLevel = Math.min(MAX_LEVEL, top);
     this.levels = heightLevels(terrain, this.maxLevel + 2, waters);
     this._bounds();
+    this.plainGeometry = plainPatchGeometry();
+    this._plainErrors(waters);
     this.minRange = this._minRange();
-    this.baseRange = range ?? (isMobileTier() ? 192 : 384) * terrain.cell;
+    this.baseRange = range ?? (isMobileTier() ? 192 : 240) * terrain.cell;
     this.detailScale = 1;
     this.pieces = new PieceList();
     this.centre = new Vector3(NaN, NaN, NaN);
@@ -343,6 +400,35 @@ export class TerrainLod {
   }
 
   /**
+   * bounds[level].error: how far (m) the surface of each piece moves when it is drawn plain; Infinity where water
+   * would run dry or land would drown.
+   */
+  _plainErrors(waters) {
+    const fill = plainFill(this.plainGeometry), { res } = this.terrain, { last } = this;
+    const near = waters.length ? new Float32Array(res * res).fill(NaN) : null; // water level over every vertex
+    for (const { mask, level, levels } of waters) for (let v = 0; v < mask.length; v++) if (mask[v]) near[v] = levels ? levels[v] : level;
+    for (let level = 0; level <= this.maxLevel; level++) {
+      const b = this.bounds[level], { data: H, width: w } = this.levels[level], s = 2 ** level, end = Math.ceil(last / s);
+      b.error = new Float32Array(b.n * b.n);
+      for (let z = 0; z < b.n; z++) for (let x = 0; x < b.n; x++) {
+        const px = x * PATCH, pz = z * PATCH;
+        const h = (i, j) => H[Math.min(pz + j, end) * w + Math.min(px + i, end)];
+        let worst = 0;
+        for (const f of fill) {
+          const a = h(f[2], f[3]), own = h(f[0], f[1]), plain = a + (h(f[4], f[5]) - a) * f[8] + (h(f[6], f[7]) - a) * f[9];
+          const d = Math.abs(plain - own);
+          if (d > worst) worst = d;
+          if (near && d > 0.02) {
+            const water = near[Math.min((pz + f[1]) * s, last) * res + Math.min((px + f[0]) * s, last)];
+            if (own < water ? plain > water - 0.1 : plain < water) { worst = Infinity; break; } // never true for NaN
+          }
+        }
+        b.error[z * b.n + x] = worst;
+      }
+    }
+  }
+
+  /**
    * The smallest range that keeps neighbours crack-free: a node of level L - 1 touches the sphere
    * range * 2^(L-1), and none of its vertices may reach the distance where level L starts to morph.
    */
@@ -423,18 +509,21 @@ export class TerrainLod {
     box[o] = x * side - half; box[o + 1] = b.data[k]; box[o + 2] = z * side - half;
     box[o + 3] = Math.min(half, (x + 1) * side - half); box[o + 4] = b.data[k + 1]; box[o + 5] = Math.min(half, (z + 1) * side - half);
     pieces.square[i] = (z * b.n + x) * 4;
+    const error = b.error[z * b.n + x] * this._zoom;
+    pieces.plain[i] = error === 0 || error * error < this._distance2(b, x, z) * PLAIN_ERROR ** 2 ? 1 : 0;
   }
 
   /**
    * Copies the codes of the pieces inside the camera's frustum into `out`; returns their number
    * (out.length + 1 when there were more). `light` (direction towards the light): also leaves out pieces that face it everywhere. Shadow passes draw
    * back faces only, so such pieces would leave no texel - under a high sun that is most of the ground.
+   * With `split` the plain pieces are written from the end of `out` backwards; this.plainCount tells how many.
    */
-  cull(camera, out, light = null) {
+  cull(camera, out, light = null, split = false) {
     _m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     _frustum.setFromProjectionMatrix(_m, camera.coordinateSystem, camera.reversedDepth);
-    const { count, code, box } = this.pieces;
-    let n = 0;
+    const { count, code, box, plain } = this.pieces;
+    let n = 0, even = 0;
     for (let i = 0, o = 0; i < count; i++, o += 6) {
       if (light) {
         // A triangle turns away from the light where the ground rises towards it by more than the light does.
@@ -445,10 +534,12 @@ export class TerrainLod {
       _box.min.set(box[o], box[o + 1], box[o + 2]);
       _box.max.set(box[o + 3], box[o + 4], box[o + 5]);
       if (!_frustum.intersectsBox(_box)) continue;
-      if (n === out.length) return n + 1; // full: the farthest pieces are left out
-      out[n++] = code[i];
+      if (n + even === out.length) { n++; break; } // full: the farthest pieces are left out
+      if (split && plain[i]) out[out.length - ++even] = code[i];
+      else out[n++] = code[i];
     }
-    return n;
+    this.plainCount = even;
+    return n + even;
   }
 
   /**
@@ -465,22 +556,25 @@ export class TerrainLod {
   }
 
   _prepare(camera, uniforms, geometry, step, light = null) {
-    let n = this.cull(camera, uniforms.uLodPieces.value, light);
+    const main = uniforms === this.uniforms;
+    let n = this.cull(camera, uniforms.uLodPieces.value, light, main);
     if (n > MAX_PIECES) {
       // Only an ultra-wide view over a huge map gets here: from the next frame on a little coarser.
       n = MAX_PIECES;
-      if (uniforms === this.uniforms) this._crowd = Math.max(0.25, this._crowd * 0.8);
+      if (main) this._crowd = Math.max(0.25, this._crowd * 0.8);
     }
     const range = geometry.userData.ranges[step];
     uniforms.uLodSkip.value = step === 2 ? 1 : 0;
     geometry.setDrawRange(range[0], range[1]);
-    geometry.instanceCount = n;
-    return { pieces: n, triangles: (n * range[1]) / 3 };
+    const even = this.plainCount;
+    if (main) this.plainGeometry.instanceCount = even;
+    geometry.instanceCount = n - even;
+    return { pieces: n, plain: even, triangles: ((n - even) * range[1] + even * this.plainGeometry.index.count) / 3 };
   }
 
   /**
    * The terrain mesh. `material` must read this.uniforms (createTerrainMaterial with { lod: this }).
-   * It is one object (one draw per pass); its bounds are those of the whole terrain. Its geometry is the
+   * It is one draw per pass; its child draws the plain pieces for the camera. Its bounds are those of the whole terrain. Its geometry is the
    * shared piece, so ray casts are not supported: use terrain.heightAt / terrain.toGeometry().
    */
   createMesh(material) {
@@ -500,6 +594,15 @@ export class TerrainLod {
       this.stats.shadow.push(this._prepare(shadowCamera, this.depthUniforms, geometry, this.shadowStep(shadowCamera), depthMaterial.side === BackSide ? this.lightDirection(shadowCamera) : null));
       depthMaterial.uniformsNeedUpdate = true; // the cascades draw with the same material one after the other
     };
+    // Right after its parent, which has filled the list of pieces for both.
+    const plain = new Mesh(this.plainGeometry, material);
+    this.plainGeometry.boundingBox = geometry.boundingBox;
+    this.plainGeometry.boundingSphere = geometry.boundingSphere;
+    plain.name = 'terrain-plain';
+    plain.raycast = () => {};
+    plain.receiveShadow = true;
+    plain.renderOrder = RENDER_ORDER.terrain + 0.5;
+    mesh.add(plain);
     return mesh;
   }
 

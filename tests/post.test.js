@@ -1,15 +1,16 @@
 // The post pipeline's frame graph, on a renderer that only records what is drawn where.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HalfFloatType, PerspectiveCamera, Scene, UnsignedByteType, Vector2, Vector3 } from 'three';
-import { createPost } from '../src/render/post.js';
+import { HalfFloatType, PerspectiveCamera, RGFormat, Scene, UnsignedByteType, UnsignedInt101111Type, Vector2, Vector3 } from 'three';
+import { createPost, MIN_PIXEL_RATIO, postPixelRatio, QUALITY } from '../src/render/post.js';
 
-function setup(options = {}, w = 1280, h = 720, sun = new Vector3(0, 0.3, -1).normalize()) {
+function setup({ extensions, ...options } = {}, w = 1280, h = 720, sun = new Vector3(0, 0.3, -1).normalize()) {
   const draws = [];
   let rt = null;
   const scene = new Scene();
   const renderer = {
     autoClear: true, capabilities: { maxSamples: 8 }, info: { render: { calls: 0, triangles: 0 } },
+    ...(extensions && { extensions: { has: (name) => extensions.includes(name) } }),
     getContext: () => ({}), getPixelRatio: () => 1, getSize: (v) => (v || new Vector2()).set(w, h),
     setRenderTarget: (t) => { rt = t; },
     render: (what) => {
@@ -24,11 +25,11 @@ function setup(options = {}, w = 1280, h = 720, sun = new Vector3(0, 0.3, -1).no
   return { post, scene, frame, draws };
 }
 
-test('medium: no mask, depth texture, stencil or large MSAA target; 7 passes', () => {
+test('medium: no mask, depth texture, stencil or large MSAA target; 7 passes, FXAA inside the composite', () => {
   const { post, frame } = setup({ quality: 'medium' });
   post.setMask([{}]);
   frame();
-  assert.deepEqual(post.passes, ['scene', 'bloomPre', 'bloomDown1', 'bloomDown2', 'bloomUp2', 'bloomUp1', 'composite', 'fxaa']);
+  assert.deepEqual(post.passes, ['scene', 'bloomPre', 'bloomDown1', 'bloomDown2', 'bloomUp2', 'bloomUp1', 'composite']);
   const rt = post.sceneTarget;
   assert.equal(rt.depthTexture, null);
   assert.equal(rt.stencilBuffer, false);
@@ -77,4 +78,35 @@ test('low draws the scene straight to the canvas', () => {
   const { post, frame } = setup({ quality: 'low' });
   const draws = frame();
   assert.deepEqual([draws.length, draws[0].rt, post.sceneTarget, post.stats.passes], [1, null, null, 0]);
+});
+
+test('pixel ratio: at most the device, the level and its pixel budget allow', () => {
+  const sizes = [[390, 844, 3], [1280, 720, 1], [1512, 860, 2], [1920, 1080, 1], [2560, 1440, 2], [3840, 2160, 1], [3840, 2160, 2]];
+  for (const [name, q] of Object.entries(QUALITY)) for (const [w, h, device] of sizes) {
+    const ratio = postPixelRatio(name, w, h, device), pixels = w * h * ratio * ratio;
+    assert.ok(ratio <= device && ratio <= q.pixelRatio, `${name} ${w}x${h}`);
+    assert.ok(pixels <= q.maxPixels * 1.001 || ratio === MIN_PIXEL_RATIO, `${name} ${w}x${h}: ${pixels}`);
+    // Nothing is given away: one of the limits is reached.
+    assert.ok(ratio === device || ratio === q.pixelRatio || ratio === MIN_PIXEL_RATIO || pixels > q.maxPixels * 0.98, `${name} ${w}x${h}@${device}: ${ratio}`);
+  }
+  // A 14 inch laptop screen: 5.2 MP on a device ratio of 2, 4 MP at high, 2.6 MP at medium.
+  assert.ok(1512 * 860 * postPixelRatio('high', 1512, 860, 2) ** 2 < 4.01e6);
+  assert.ok(1512 * 860 * postPixelRatio('medium', 1512, 860, 2) ** 2 < 2.61e6);
+  assert.equal(postPixelRatio('high', 1280, 720, 1), 1);
+});
+
+test('MSAA only within its own pixel limit', () => {
+  const samples = (quality, w, h) => setup({ quality }, w, h).post.sceneTarget.samples;
+  assert.equal(samples('high', 1920, 1080), 4);
+  assert.equal(samples('high', 2650, 1500), 0);
+  assert.equal(samples('ultra', 3840, 2160), 4);
+});
+
+test('targets: 32 bits a pixel for bloom and shafts when the device can render to it, never for the scene', () => {
+  const extensions = ['EXT_color_buffer_float'];
+  const targets = (options) => setup(options).frame().filter((d) => d.rt && !d.scene).map((d) => d.rt.texture);
+  for (const quality of ['medium', 'high']) assert.equal(setup({ quality, extensions }).post.sceneTarget.texture.type, HalfFloatType); // clear skies show bands
+  assert.ok(targets({ quality: 'high' }).every((t) => t.type !== UnsignedInt101111Type));
+  const formats = targets({ quality: 'high', extensions });
+  assert.ok(formats.some((t) => t.type === UnsignedInt101111Type) && formats.some((t) => t.format === RGFormat));
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BackSide, DoubleSide, Frustum, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
-import { assetParts } from '../src/assets/index.js';
+import { assetInfo, assetParts } from '../src/assets/index.js';
 import { ScatterBatches, detailRules } from '../src/world/scatterBatches.js';
 import { SHADOW_LAYERS } from '../src/render/order.js';
 import { casterMaterial, casterParts } from '../src/render/casters.js';
@@ -52,6 +52,27 @@ for (const mobile of [false, true]) {
     }
   });
 }
+
+test('desktop levels: near trees are the model, every step is lighter, far ones share one variant', () => {
+  const s = new ScatterBatches(field(), {}), size = (b) => b.meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3, 0);
+  for (const g of s.groups) {
+    const r = detailRules(assetInfo(g.name), g.size, false);
+    assert.deepEqual(r.levels.length, r.lods.length);
+    assert.equal(g.batches.length, r.lods.length + 1);
+    for (let i = 1; i < r.lods.length; i++) assert.ok(r.lods[i] > r.lods[i - 1] * 1.2, `${g.name}: ${r.lods}`);
+    // Small plants change little in size, but share batches (another seed may be a few triangles heavier).
+    if (g.size > 1.2) for (let i = 1; i < g.batches.length; i++) assert.ok(size(g.batches[i]) < size(g.batches[i - 1]), `${g.name}, batch ${i}`);
+    if (g.name.startsWith('tree.')) {
+      assert.deepEqual(r.levels, [0.5, 1, 2, 2.5, 3]);
+      assert.ok(r.lods[0] >= 35, 'the full model as far as its leaves can be told apart');
+      assert.ok(size(g.batches[4]) <= 112 && size(g.batches[5]) <= 40);
+    }
+  }
+  const oaks = s.groups.filter((g) => g.name === 'tree.oak');
+  assert.ok(oaks.length > 1);
+  for (const i of [3, 4, 5]) assert.equal(new Set(oaks.map((g) => g.batches[i])).size, 1);
+  assert.equal(new Set(oaks.map((g) => g.batches[1])).size, oaks.length);
+});
 
 test('a still or barely moving camera culls and uploads nothing; the result is deterministic', () => {
   const s = new ScatterBatches(field(), { mobile: true }), cam = camera();
