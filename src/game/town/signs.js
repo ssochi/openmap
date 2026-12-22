@@ -243,6 +243,7 @@ export function signGeometry(panels, cells) {
 
 /** Map layer: map.layer((ctx) => createSigns(ctx)). Signs, and the steam of the town in a second small draw. */
 export function createSigns({ map, mobile }) {
+  if (typeof document === 'undefined') return { object: new Group(), update() {}, dispose() {} }; // packing models in Node
   const panels = signPanels(map), group = new Group(), night = { value: 0 }, trash = [];
   group.name = 'town:signs';
   group.matrixAutoUpdate = false;

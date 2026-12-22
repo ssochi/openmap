@@ -159,7 +159,7 @@ test('the game goes on from what was saved, after every step and in the middle o
   let game = await start({ win, outcome: catchWild }), visits = 0;
   for (let i = 0; i < 400 && !finished(game)(); i++) {
     const at = game.time;
-    try { await play(game, () => finished(game)() || game.time > at + 5, 60); } catch (e) { throw new Error(`visit ${visits}: ${e.message}`, { cause: e }); }
+    try { await play(game, () => finished(game)() || game.time > at + 4, 60); } catch (e) { throw new Error(`visit ${visits}: ${e.message}`, { cause: e }); }
     if (finished(game)()) break;
     if (game.mode !== 'field' || game.story.busy) continue; // the page may close at any time, but only what is saved counts
     const { step, flags } = game.state;
