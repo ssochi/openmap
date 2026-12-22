@@ -1,7 +1,8 @@
 // The ground interface of the explorer's controls (physics.js) for a WorldMap: heights, water, props and
-// how far from the map the camera may go. Pure: tests build it for the real maps in Node.
+// how far from the map the camera may go. No DOM: tests build it for the real maps in Node.
 import { PropGrid } from './collision.js';
 import { flyCeiling } from './physics.js';
+import { propCircles } from './props.js';
 
 /** Maps without a sea or a horizon end at a cut edge: walkers and flyers stay away from it. */
 export const hasCutEdge = (map) => !map.horizonOptions && !map.waters.some((w) => w.kind === 'sea');
@@ -15,7 +16,7 @@ export function groundOf(map) {
     inBounds: (x, z, margin = 0) => terrain.inBounds(x, z, margin),
     size: map.size,
     ceiling: flyCeiling(map.size, terrain.minMax().max),
-    props: new PropGrid(map.scatterer?.instances || [], map.size),
+    props: new PropGrid(propCircles(map), map.size),
   };
   if (cut) {
     ground.margin = Math.min(40, map.size * 0.08);

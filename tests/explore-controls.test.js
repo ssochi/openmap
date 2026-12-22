@@ -160,6 +160,35 @@ test('walk: a 60 degree descent is fallen into once, then followed without bounc
   near(s.y, descent.heightAt(s.x) + 1.7, 1e-9);
 });
 
+test('walk: jumping or falling into a steep face never lifts the body onto it', () => {
+  // A 3 m face over 0.6 m, met straight on and at an angle, at 20, 30 and 60 fps.
+  const face = { ...square(400), heightAt: (x) => 3 * Math.min(Math.max((x - 6) / 0.6, 0), 1), waterAt: () => -Infinity };
+  for (const dt of [1 / 20, 1 / 30, 1 / 60]) {
+    for (const yaw of [EAST, EAST + 0.8]) {
+      for (let start = 0; start < 3; start += 0.25) {
+        const s = walker(face, start);
+        for (let i = 0; i < 3 / dt; i++) {
+          const y = s.y, air = !s.grounded;
+          stepWalk(s, { forward: 1, yaw, run: true, jump: true }, dt, face);
+          if (air) assert.ok(s.y - y <= Math.max(WALK.airStep, WALK.runSpeed * dt * 1.2) + 0.05, `rose ${(s.y - y).toFixed(2)} m in one frame`);
+        }
+        if (yaw !== EAST) assert.ok(Math.abs(s.z) > 4, 'slides along the face');
+        else assert.ok(s.x > 6.6, 'gets up there in the end');
+      }
+    }
+  }
+  // Jumping up an ordinary slope keeps the momentum, even with long frames.
+  for (const dt of [1 / 60, 0.1]) {
+    const g = ramp(40), s = walker(g);
+    let slowest = Infinity;
+    for (let t = 0; t < 2; t += dt) {
+      stepWalk(s, { forward: 1, yaw: EAST, run: true, jump: true }, dt, g);
+      if (t > 0.5) slowest = Math.min(slowest, s.speed);
+    }
+    assert.ok(slowest > 5, `slowed down to ${slowest}`);
+  }
+});
+
 test('walk: jump apex ~ v0^2 / (2g), no double jump, coyote time and jump buffer', () => {
   const g = flat();
   const s = walker(g);

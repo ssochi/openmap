@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAPS, mapById } from '../src/explore/catalog.js';
-import { PropGrid, WALKER_RADIUS, instanceCircles } from '../src/explore/collision.js';
+import { PropGrid, WALKER_RADIUS } from '../src/explore/collision.js';
 import { groundOf, hasCutEdge, isDry, nearestDry } from '../src/explore/ground.js';
 import { AutoLevel } from '../src/explore/perf.js';
 import {
@@ -18,23 +18,8 @@ const flat = (size = 200, extra = {}) => ({
   size, heightAt: () => 0, waterAt: () => -Infinity,
   inBounds: (x, z, m = 0) => Math.abs(x) <= size / 2 - m && Math.abs(z) <= size / 2 - m, ...extra,
 });
-const tree = (x, z, radius = 0.7) => ({ name: 'tree.oak', x, y: 0, z, scale: 1, radius });
-const circlesOf = (inst) => { const out = []; instanceCircles(inst, (x, z, r) => out.push([x, z, r])); return out; };
-
-test('instanceCircles: trunks, rocks and arches collide; plants and low props do not', () => {
-  assert.ok(circlesOf(tree(0, 0))[0][2] < 0.7, 'the trunk is thinner than the footprint');
-  assert.equal(circlesOf({ name: 'rock.boulder', x: 0, z: 0, scale: 1, radius: 1.2 }).length, 1);
-  for (const name of ['bush.round', 'flower.daisy', 'grass.tuft', 'rock.small', 'rock.slab', 'log.fallen']) {
-    assert.equal(circlesOf({ name, x: 0, z: 0, scale: 1, radius: 1 }).length, 0, name);
-  }
-  assert.equal(circlesOf({ name: 'rock.boulder', x: 0, z: 0, scale: 0.3, radius: 0.35 }).length, 0, 'stepped over');
-  const legs = circlesOf({ name: 'rock.arch', x: 10, z: 0, scale: 2, radius: 9, rotation: Math.PI / 2 });
-  assert.equal(legs.length, 2);
-  assert.ok(Math.abs(legs[0][1] - 7.4) < 0.01 && Math.abs(legs[1][1] + 7.4) < 0.01, 'turned with the instance');
-});
-
 test('walk: stops at a trunk, slides around it, never ends up inside', () => {
-  const props = new PropGrid([tree(10, 0), tree(20, 0.3)], 200);
+  const props = new PropGrid([10, 0, 0.45, 20, 0.3, 0.45], 200);
   assert.equal(props.count, 2);
   const g = flat(200, { props });
   const s = placeWalker(createWalkState(), g, 0, 0.05);
@@ -43,7 +28,7 @@ test('walk: stops at a trunk, slides around it, never ends up inside', () => {
     stepWalk(s, { forward: 1, run: true, yaw: EAST }, DT, g);
     closest = Math.min(closest, Math.hypot(s.x - 10, s.z), Math.hypot(s.x - 20, s.z - 0.3));
   }
-  assert.ok(closest >= 0.7 * 0.65 + WALKER_RADIUS - 1e-3, `closest ${closest}`);
+  assert.ok(closest >= 0.45 + WALKER_RADIUS - 1e-3, `closest ${closest}`);
   assert.ok(s.x > 25, `went around both trees: x = ${s.x}`);
   // Slow frames do not tunnel through.
   const t = placeWalker(createWalkState(), g, 8, 0);
@@ -52,9 +37,9 @@ test('walk: stops at a trunk, slides around it, never ends up inside', () => {
     assert.ok(Math.hypot(t.x - 10, t.z) > 0.7);
   }
   // Starting inside a rock frees the walker.
-  const boulder = flat(200, { props: new PropGrid([{ name: 'rock.boulder', x: 0, z: 0, scale: 1, radius: 3 }], 200) });
+  const boulder = flat(200, { props: new PropGrid([0, 0, 2.4], 200) });
   const inside = placeWalker(createWalkState(), boulder, 0.5, 0);
-  assert.ok(Math.hypot(inside.x, inside.z) >= 3 * 0.8);
+  assert.ok(Math.hypot(inside.x, inside.z) >= 2.4 + WALKER_RADIUS - 1e-3);
 });
 
 test('walk: a soft stop well inside a cut edge', () => {

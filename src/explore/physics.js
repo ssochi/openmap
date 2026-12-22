@@ -29,6 +29,7 @@ export const WALK = Object.freeze({
   slowSlope: 35, // walking uphill gets slower above this slope (deg) ...
   steepSlope: 75, // ... down to minSlopeFactor at this slope
   minSlopeFactor: 0.25,
+  airStep: 0.5, // in the air: ground up to this far above the feet is landed on, higher ground is a wall (m)
   climbRate: 4, // most vertical speed when walking up steep ground (m/s; running: x1.4)
   swimDepth: 1.3, // water deeper than this (m) is swum
   swimExitDepth: 1.2, // ... and left again below this (hysteresis)
@@ -404,6 +405,17 @@ export function stepWalk(s, input, dt, ground, P = WALK) {
       s.vx *= c;
       s.vz *= c;
       h = heightOf(ground, nx, nz);
+    }
+  } else if (!s.grounded && !s.swimming) {
+    // In the air a face that rises far above the feet is a wall: slide along it or drop down in front of it
+    // (landing would lift the body onto it in one frame).
+    const feet = s.y - P.eye;
+    const reach = Math.max(P.airStep, len2(nx - ox, nz - oz) * TAN_STICK + Math.max(0, -s.vy) * dt);
+    if (h - feet > reach) {
+      const hx = heightOf(ground, nx, oz), hz = heightOf(ground, ox, nz);
+      if (hx - feet <= reach && (hx <= hz || hz - feet > reach)) { nz = oz; s.vz = 0; h = hx; }
+      else if (hz - feet <= reach) { nx = ox; s.vx = 0; h = hz; }
+      else { nx = ox; nz = oz; s.vx = s.vz = 0; h = h0; }
     }
   }
   s.x = nx;
