@@ -191,6 +191,6 @@ test('nothing throws when audio is missing or broken', () => {
 
 test('map.sound() adds one layer', () => {
   const m = village().sound({ volume: 0.4 }).sound({ birds: 0 });
-  assert.equal(m.layerBuilders.length, 1);
+  assert.equal(m.layerBuilders.length, village().layerBuilders.length + 1);
   assert.deepEqual(m.lifeOptions.sound, { volume: 0.4, birds: 0 });
 });

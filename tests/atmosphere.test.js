@@ -125,7 +125,7 @@ test('the nearest cards are kept when there are more than fit', () => {
 
 test('map.atmosphere() is one layer however often it is called; options switch parts off', () => {
   const map = valley().atmosphere({ mist: 2 }).atmosphere({ leaves: 0 });
-  assert.equal(map.layerBuilders.length, 1);
+  assert.equal(map.layerBuilders.length, valley().layerBuilders.length + 1);
   assert.deepEqual(map.lifeOptions.atmosphere, { mist: 2, leaves: 0 });
   const off = Object.fromEntries(['pollen', 'seeds', 'leaves', 'fireflies', 'streaks', 'mist', 'spray', 'foam', 'rings', 'sparkles', 'rain'].map((k) => [k, 0]));
   assert.equal(createAtmosphere(ctxOf(map), off), null);
