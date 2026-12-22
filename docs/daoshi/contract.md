@@ -22,6 +22,7 @@ Actor：`x y z yaw heading speed scale visible fade flash mood look{yaw,pitch} s
 - 人的 anim：`idle`（speed>0 时自动走、跑）`talk wave point phone think draw`（右手持笔画符）`stamp`（落印）`call`（扬手叫妖怪上）`cheer sad sit stretch`（压腿）`write`（伏案写字）`bow`。mood：`calm happy angry sad closed`。
 - 妖怪的 anim：`idle`（speed>0 时按自己的方式移动）`alert`（发现）`paw`（刨地预警）`attack`（近身一击，前冲由 stage 移动）`cast`（原地放招）`guard hurt down`（累了坐下）`happy sleep eat shy bite`（咬走半张符）。mood：`calm happy angry hurt closed`。
 - kind 列表：`hero-mang hero-dong` 与 design.md 第 4、5 节的 id，另有 `folk1`…`folk6`。
+- 车（`models/vehicles.js`）：kind `bike moto ride-helmet ride-slip`。车每帧读 `a.roll steer lean pitch susp pedal bump fold`（`fold` 0 是一张符，1 或不写是打开的车）；座位、车把、踏板的位置在 `VEHICLES`。先写车的状态，再 `mount(车, 主角)`，主角播 `ride-bike` 或 `ride-moto`（读 `actor.ride`：`speed brake bump`，其余由 `mount` 填）；`seatGuest(车, 妖怪)` 把它放进车筐或边斗，播 `ride`，坐不下时返回 false（`VEHICLES[kind].guests`）。`ride-helmet` 要在主角之后加入，设 `a.on = 主角`。
 
 ## 数据与规则（纯模块）
 

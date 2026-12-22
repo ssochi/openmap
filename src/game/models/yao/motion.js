@@ -3,6 +3,7 @@
 // maps ACT to its own bones and adds what only it does; finish(out, a) writes the body and the face.
 //
 // Timing for whoever stages a battle: attack lands at STRIKE of its duration, cast lets go at RELEASE, bite snaps at SNAP.
+import { flutter, rideAlong } from './ride.js';
 import { clamp, lerp, smoothstep } from '../../../modeler/math.js';
 import { BODY } from '../../actors.js';
 import { FACE } from './kit.js';
@@ -182,6 +183,7 @@ export function act(a, gait) {
     default:
   }
   A.face = a.mood && a.mood !== 'calm' ? a.mood : FACES[a.anim] ?? 'calm';
+  const wind = a.anim === 'ride' ? rideAlong(A, a) : 0; // in the basket or the sidecar
   if (a.anim === 'hurt') A.face = 'hurt'; else if (a.anim === 'sleep') A.face = 'closed';
   else if (a.anim === 'down') A.face = t < 0.55 ? 'hurt' : 'closed';
   if (a.anim === 'cast' && u < 0.36) A.face = 'closed'; // gathers with its eyes shut
@@ -198,7 +200,7 @@ export function act(a, gait) {
       s.swayV += (150 * (-spin * 0.06 - s.sway) - 9 * s.swayV) * h; s.sway += s.swayV * h;
     }
   }
-  A.bob = clamp(s.bob, -0.9, 0.9); A.sway = clamp(s.sway, -0.6, 0.6);
+  A.bob = clamp(s.bob + (wind ? flutter(a, wind) : 0), -0.9, 0.9); A.sway = clamp(s.sway, -0.6, 0.6);
   return A;
 }
 
