@@ -6,7 +6,7 @@
 //   battle.js  battle screen and result           trace.js  drawing a talisman (stroke.js: its geometry)
 // Every promise is answered by a tap, a key or a clock; the clock runs on game time (update).
 import { loadFonts, loadPortraits } from './art.js';
-import { BattleUI } from './battle.js';
+import { BATTLE_CSS, BattleUI } from './battle.js';
 import { Clock, Layers, clamp, h } from './dom.js';
 import { Frame } from './frame.js';
 import { Banner, HUD_CSS, Hud, Marks, Toasts } from './hud.js';
@@ -18,11 +18,12 @@ import { createFigure } from './figure.js';
 import { installStyle, unit } from './style.js';
 import { TALK_CSS, Talk } from './talk.js';
 import { Front } from './title.js';
+import { TRACE_CSS } from './trace.js';
 
 const VOLUME = 0.8;
 
 export function createUI({ root: host, isTouch = false, game }) {
-  installStyle([OLD_CSS, HUD_CSS, TALK_CSS, ROAD_CSS]); // every screen brings its own sheet
+  installStyle([OLD_CSS, HUD_CSS, TALK_CSS, ROAD_CSS, BATTLE_CSS, TRACE_CSS]); // every screen brings its own sheet
   loadFonts();
   loadPortraits();
   game.figure ??= createFigure(game); // the living picture behind menus; does nothing where there is no renderer
