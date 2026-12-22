@@ -4,8 +4,10 @@ import assert from 'node:assert/strict';
 import { assetInfo, assetParts, listAssets } from '../src/assets/index.js';
 import { bridgeDeck } from '../src/assets/town-street.js';
 import { ARENA_ELEMENTS } from '../src/assets/town-hall.js';
-import { BRIDGE, BUILDINGS, HALL, ROAD, SQUARE } from '../src/game/data/places.js';
+import { BRIDGE, BUILDINGS, FINDS, GUIDES, HALL, PAPERS, ROAD, SQUARE } from '../src/game/data/places.js';
 import { HOUSES, lampsOf, placeBuildings, signPanels, steamOf } from '../src/game/town/buildings.js';
+import { findThings, found } from '../src/game/town/finding.js';
+import { placeFinds } from '../src/game/town/finds.js';
 import { KIND, ZEBRAS, pave, pavingData, rounded, walkLine } from '../src/game/town/roads.js';
 import { ART, ATLAS, layoutAtlas, pack, signGeometry } from '../src/game/town/signs.js';
 import { wireSpans } from '../src/game/town/wires.js';
@@ -163,4 +165,36 @@ test('wires hang between neighbours and reach every tiled house near a pole', ()
 test('lamps and steam come from the models', () => {
   assert.ok(lampsOf(map).length > 15);
   for (const s of steamOf(map)) for (const k of ['x', 'y', 'z', 'height', 'width', 'strength', 'life', 'tone']) assert.ok(Number.isFinite(s[k]), k);
+});
+
+test('things to find: a text each time, paper and a point in the count only once', async () => {
+  const said = [], toasts = [], story = {
+    flags: {}, state: { bag: { paper: 2 } }, game: { ui: { toast: (t) => toasts.push(t) } }, saves: 0,
+    scene: (fn) => fn(), say: async (l) => { said.push(...l); }, save() { this.saves++; },
+  };
+  const things = findThings(story);
+  assert.equal(things.length, FINDS.length + PAPERS.length);
+  for (const t of things) { assert.ok(t.on() && t.r > 2.5 && t.r < 6 && t.prompt, t.id); await t.act(); await t.act(); }
+  assert.equal(said.length, things.length * 2);
+  assert.ok(said.every((s) => s.startsWith('|') && !/人妖|妖人/.test(s)));
+  assert.equal(story.state.bag.paper, 2 + PAPERS.length + FINDS.reduce((s, f) => s + (f.paper ?? 0), 0));
+  assert.equal(found(story.flags), FINDS.length);
+  assert.equal(story.saves, things.length);
+  assert.ok(toasts.at(-1).includes('黄符') && toasts.some((t) => t.includes(`${FINDS.length} / ${FINDS.length}`)));
+});
+
+test('way signs, barriers and wind wheels: models of one common draw, every board painted', () => {
+  placeFinds(map);
+  const panels = signPanels(map);
+  for (const p of panels) assert.ok(ART[p.id], `no painter for "${p.id}"`);
+  layoutAtlas(panels);
+  for (const a of listAssets('find.')) {
+    assert.ok(assetInfo(a.name).settle, a.name);
+    const n = [0, 1, 2].map((l) => triangles(level(a.name, {}, l)));
+    assert.ok(n[0] <= 3800 && n[1] <= n[0] && n[2] <= n[1] && n[2] <= 420, `${a.name}: ${n}`);
+  }
+  const { x, z, to } = GUIDES[0], [text, tx, tz] = to[0], sign = panels.filter((p) => p.id === text && Math.hypot(p.x - x, p.z - z) < 1.5);
+  assert.equal(sign.length, 2, 'one on each side of the board');
+  const away = [tx - x, tz - z]; // the board stands on the side of the post that it points to
+  assert.ok((sign[0].x + sign[1].x - 2 * x) * away[0] + (sign[0].z + sign[1].z - 2 * z) * away[1] > 0);
 });

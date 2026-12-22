@@ -138,7 +138,7 @@ model('find.vending', {
 /** A frog looking along +Z, about 0.26 m long. */
 const frog = (k, at, ry, s, c) => k.at(at, { ry, s }, () => {
   lump(k, CLAY, [0, 0, 0], [0.24, 0.17, 0.26], 9, (u, v) => (v < 0.35 ? mul('#eef0b8', 0.9) : mul(c, 0.85 + 0.3 * v)));
-  for (const q of [-1, 1]) {
+  if (k.level < 2) for (const q of [-1, 1]) {
     lump(k, CLAY, [q * 0.065, 0.13, 0.055], [0.075, 0.075, 0.075], 7, c);
     if (!k.level) { lump(k, CLAY, [q * 0.072, 0.145, 0.078], [0.048, 0.05, 0.035], 6, '#fffdf0'); lump(k, CLAY, [q * 0.074, 0.156, 0.098], [0.024, 0.028, 0.014], 5, '#22302a'); lump(k, CLAY, [q * 0.12, 0, -0.03], [0.09, 0.09, 0.17], 6, mul(c, 0.85)); lump(k, CLAY, [q * 0.085, -0.005, 0.12], [0.07, 0.035, 0.08], 5, mul(c, 0.95)); }
   }

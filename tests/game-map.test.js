@@ -2,12 +2,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { WorldMap } from '../src/world/WorldMap.js';
-import { assetInfo } from '../src/assets/index.js';
+import { assetInfo, hasAsset } from '../src/assets/index.js';
 import { propCircles } from '../src/explore/props.js';
+import { createGround } from '../src/game/field/ground.js';
+import { WildSim } from '../src/game/field/wildSim.js';
 import build, { config, sightTop } from '../maps/yunjiao.js';
 import {
-  BARRIERS, BRIDGE, BUILDINGS, BUS_STOP, COLLIDERS, COURT, DECKS, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, PLAYABLE, REGIONS,
-  ROAD, ROAD_BRIDGE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, inTown, regionAt,
+  BARRIERS, BRIDGE, BUILDINGS, BUS_STOP, COLLIDERS, COURT, DECKS, FINDS, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAPERS, PAVILIONS, PEOPLE, PLAYABLE, REGIONS,
+  ROAD, ROAD_BRIDGE, SPOTS, SQUARE, STEPS, TEA_ROAD, TRAILS, TUNNELS, inTown, lineDistance, regionAt,
 } from '../src/game/data/places.js';
 
 const map = new WorldMap(config);
@@ -145,4 +147,56 @@ test('the edge is made of mountains', () => {
 test('the town keeps its people apart from the wild', () => {
   for (const [id, p] of Object.entries(PEOPLE)) if (!['chu', 'dingxiaohe', 'mashangdao'].includes(id)) assert.ok(inTown(p.x, p.z), id);
   for (const b of BUILDINGS) assert.equal(regionAt(b.x, b.z), null, b.id);
+});
+
+test('the yaoguai live beside the paths, on level lawns where one can see them', () => {
+  const lawn = map.sward(), at = (x, z) => lawn.height[Math.round((z + lawn.size / 2) / (lawn.size / lawn.res)) * lawn.res + Math.round((x + lawn.size / 2) / (lawn.size / lawn.res))];
+  for (const r of REGIONS) for (const [x, z] of r.at) {
+    const id = `${r.id} ${x}, ${z}`, d = Math.min(...Object.values(WAYS).map((line) => lineDistance(line, x, z)));
+    assert.equal(regionAt(x, z), r, id);
+    assert.ok(d > 7 && d < 16, `${id}: ${d.toFixed(1)} m from a path`);
+    assert.ok(dry(x, z) && steepest(x, z, 4) < 16, `${id}: ${steepest(x, z, 4).toFixed(0)} degrees`);
+    assert.ok(room(x, z) > 2, `${id}: ${room(x, z).toFixed(1)} m of room`);
+    for (let i = 0; i < 8; i++) assert.ok(at(x + Math.cos(i * 0.785) * 5, z + Math.sin(i * 0.785) * 5) < 0.55, `${id}: high grass`);
+  }
+  for (const id of ['bambooClearing', 'eggs', 'firstFight', 'firstPact']) assert.ok(at(SPOTS[id].x, SPOTS[id].z) < 0.55, id);
+});
+
+test('whoever walks a trail meets two of them or more every hundred metres', () => {
+  const ground = createGround(map);
+  for (const seed of ['a', 'b']) {
+    const sim = new WildSim({ ground, seed, density: 1.45 }); // as on phones
+    for (const [name, line] of Object.entries(TRAILS)) {
+      const walk = [];
+      along(line, (x, z) => { if (regionAt(x, z)) walk.push([x, z]); });
+      for (let from = 0; from + 100 < walk.length; from += 50) {
+        const met = sim.posts.filter((p) => { let d = Infinity; for (let i = from; i < from + 100; i += 4) d = Math.min(d, Math.hypot(p.x - walk[i][0], p.z - walk[i][1])); return d < 20; });
+        assert.ok(met.length >= 2, `${seed}, ${name} from ${from} m: ${met.length}`);
+      }
+    }
+  }
+});
+
+test('things to find: a model, a text, dry level ground, a little off the path, room to get there', () => {
+  const all = [...FINDS, ...PAPERS], ids = new Set(all.map((f) => f.id));
+  assert.ok(FINDS.length >= 10 && PAPERS.length >= 6 && ids.size === all.length);
+  for (const f of all) {
+    const d = Math.min(...Object.values(WAYS).map((line) => lineDistance(line, f.x, f.z)));
+    assert.ok(d > 2 && d < 32, `${f.id}: ${d.toFixed(1)} m from a path`);
+    if (f.model) assert.ok(hasAsset(f.model), f.id);
+    assert.ok(map.scatterer.instances.some((i) => i.x === f.x && i.z === f.z), `${f.id} is not on the map`);
+    if (!f.water) assert.ok(dry(f.x, f.z) && steepest(f.x, f.z, 1) < 14, `${f.id}: ${steepest(f.x, f.z, 1).toFixed(0)} degrees`);
+    let free = 0; // sides from which one can step up to it
+    for (let i = 0; i < 16; i++) { const x = f.x + Math.sin(i * 0.393) * ((f.r ?? 2.7) + 0.4), z = f.z + Math.cos(i * 0.393) * ((f.r ?? 2.7) + 0.4); if (dry(x, z) && room(x, z) > 0.4 && t.slopeAt(x, z) < 34) free++; }
+    assert.ok(free >= 3, `${f.id}: ${free} of 16 sides are free`);
+  }
+  for (const { id, name, text } of FINDS) {
+    assert.ok(name && text && [...text].length <= 44, id);
+    assert.doesNotMatch(name + text, /人妖|妖人/);
+  }
+});
+
+test('the road goes on into the tunnels', () => {
+  for (const { y, line } of TUNNELS) for (const [x, z] of line.slice(0, 4)) assert.ok(Math.abs(t.heightAt(x, z) - y) < 0.25, `${x.toFixed(0)}, ${z.toFixed(0)}: ${(t.heightAt(x, z) - y).toFixed(2)} m`);
+  for (const { x, z } of BARRIERS) assert.ok(lineDistance(ROAD, x, z) < 1);
 });
