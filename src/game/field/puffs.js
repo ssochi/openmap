@@ -4,8 +4,8 @@ import { rng } from '../../modeler/math.js';
 import { RENDER_ORDER } from '../../render/order.js';
 import { SCENE_GLSL, sceneUniforms } from '../../render/scene.js';
 
-const COUNT = 72;
-const EARTH = new Color('#d9c9a0'), GRASS = new Color('#cfd99a'), STONE = new Color('#e2dccb'), WATER = new Color('#e6f6f6'), GOLD = new Color('#ffd873').multiplyScalar(1.5);
+const COUNT = 110;
+const EARTH = new Color('#d9c9a0'), GRASS = new Color('#cfd99a'), STONE = new Color('#e2dccb'), WATER = new Color('#e6f6f6'), SMOKE = new Color('#d8dbdc'), GOLD = new Color('#ffd873').multiplyScalar(1.5);
 const _size = new Vector2();
 
 export class Puffs {
@@ -18,9 +18,10 @@ export class Puffs {
     this.age = new Float32Array(COUNT * 2).fill(9); // age, life
     this.look = new Float32Array(COUNT * 2); // size (m), opacity
     this.tint = new Float32Array(COUNT * 3);
+    this.soft = new Float32Array(COUNT); // 0 a crisp little cloud, 1 a haze without an edge
     this.base = new Float32Array(COUNT);
     const g = new BufferGeometry(), attr = (name, array, n) => { const a = new BufferAttribute(array, n); a.setUsage(DynamicDrawUsage); g.setAttribute(name, a); return a; };
-    this.attrs = [attr('position', this.pos, 3), attr('aLook', this.look, 2), attr('aTint', this.tint, 3)];
+    this.attrs = [attr('position', this.pos, 3), attr('aLook', this.look, 2), attr('aTint', this.tint, 3), attr('aSoft', this.soft, 1)];
     this.uniforms = { ...sceneUniforms, uPixels: { value: 600 } };
     this.object = new Points(g, new ShaderMaterial({
       transparent: true, depthWrite: false, uniforms: this.uniforms,
@@ -28,18 +29,22 @@ export class Puffs {
 uniform float uPixels;
 attribute vec2 aLook;
 attribute vec3 aTint;
+attribute float aSoft;
 varying vec4 vTint;
+varying float vEdge;
 void main() {
   vec4 mv = viewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
+  vEdge = 0.72 * (1.0 - aSoft);
   gl_PointSize = aLook.y > 0.0 ? min(aLook.x * uPixels / max(-mv.z, 0.1), 160.0) : 0.0;
-  vTint = vec4(aTint * (uAmbientSky * 0.42 + uSunColor * max(uSunDir.y, 0.0) * 0.3), aLook.y);
+  vTint = vec4(aTint * (uAmbientSky * 0.42 + uSunColor * max(uSunDir.y, 0.0) * 0.3), aLook.y * smoothstep(1.0, 3.4, -mv.z)); // nothing on the glass of the lens
 }`,
       fragmentShader: `varying vec4 vTint;
+varying float vEdge;
 void main() {
   vec2 d = gl_PointCoord - 0.5;
   float r = length(d) * 2.0;
-  float a = vTint.a * smoothstep(1.0, 0.72, r);
+  float a = vTint.a * smoothstep(1.0, vEdge, r);
   if (a < 0.01) discard;
   gl_FragColor = vec4(vTint.rgb * (1.06 - 0.22 * gl_PointCoord.y), a);
   #include <colorspace_fragment>
@@ -57,12 +62,12 @@ void main() {
     scene.add(this.object);
   }
 
-  one(x, y, z, vx, vy, vz, fall, size, life, color, alpha) {
+  one(x, y, z, vx, vy, vz, fall, size, life, color, alpha, soft = 0) {
     const i = this.at = (this.at + 1) % COUNT;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 4] = vx; this.vel[i * 4 + 1] = vy; this.vel[i * 4 + 2] = vz; this.vel[i * 4 + 3] = fall;
     this.age[i * 2] = 0; this.age[i * 2 + 1] = life;
-    this.look[i * 2] = this.base[i] = size; this.look[i * 2 + 1] = alpha;
+    this.look[i * 2] = this.base[i] = size; this.look[i * 2 + 1] = alpha; this.soft[i] = soft;
     color.toArray(this.tint, i * 3);
     this.alive = Math.max(this.alive, life);
   }
@@ -71,6 +76,15 @@ void main() {
     const { r } = this, color = kind === 'grass' ? GRASS : kind === 'stone' ? STONE : EARTH;
     for (let i = 0; i < n; i++) this.one(x + r.range(-0.1, 0.1), y + 0.06, z + r.range(-0.1, 0.1), r.range(-0.4, 0.4), r.range(0.3, 0.7), r.range(-0.4, 0.4), 0.8, r.range(0.14, 0.24), r.range(0.35, 0.55), color, 0.5);
   }
+
+  /** Behind a wheel: k = how much of it. */
+  tyre(x, y, z, vx, vz, k, kind) {
+    const { r } = this, color = kind === 'grass' ? GRASS : kind === 'stone' ? STONE : EARTH;
+    this.one(x + r.range(-0.12, 0.12), y + (kind === 'grass' ? 0.3 : 0.08), z + r.range(-0.12, 0.12), vx + r.range(-0.5, 0.5), r.range(0.5, 1) * k, vz + r.range(-0.5, 0.5), 0.5, r.range(0.34, 0.56) * k, r.range(0.5, 0.8), color, kind === 'stone' ? 0.24 : 0.42, 1);
+  }
+
+  /** Out of an exhaust. */
+  smoke(x, y, z, vx, vz, works) { const { r } = this; this.one(x, y, z, vx + r.range(-0.1, 0.1), r.range(0.15, 0.35), vz + r.range(-0.1, 0.1), -0.25, works ? r.range(0.2, 0.3) : 0.15, r.range(0.4, 0.6), SMOKE, works ? 0.5 : 0.35, 1); }
 
   splash(x, y, z, n) {
     const { r } = this;
@@ -89,12 +103,12 @@ void main() {
     }
   }
 
-  /** Somebody appears or vanishes. */
-  pop(x, y, z, size = 0.5) {
+  /** Somebody appears or vanishes; soft 1: a haze. */
+  pop(x, y, z, size = 0.5, soft = 0) {
     const { r } = this;
     for (let i = 0; i < 9; i++) {
       const a = (i / 9) * 6.283 + r();
-      this.one(x + Math.sin(a) * size * 0.4, y + size * r.range(0.2, 1), z + Math.cos(a) * size * 0.4, Math.sin(a) * 1.1, r.range(0.2, 0.9), Math.cos(a) * 1.1, 0.4, size * r.range(0.4, 0.7), r.range(0.35, 0.55), STONE, 0.65);
+      this.one(x + Math.sin(a) * size * 0.4, y + size * r.range(0.2, 1), z + Math.cos(a) * size * 0.4, Math.sin(a) * 1.1, r.range(0.2, 0.9), Math.cos(a) * 1.1, 0.4, size * r.range(0.4, 0.7), r.range(0.35, 0.55), STONE, 0.65, soft);
     }
   }
 

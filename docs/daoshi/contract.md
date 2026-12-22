@@ -7,8 +7,8 @@
 
 ## game 对象（main.js）
 
-`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, rig, companion, wild, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
-每帧顺序：input → player → wild → companion → stage → story → rig（写相机）→ ui → audio。
+`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, ride, rig, companion, wild, wind, beam, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
+每帧顺序：input → player → ride（骑着时由它移动主角）→ wild → companion → stage → story → rig（写相机）→ ui → audio。
 mode：`field` 时玩家能走、野怪会来；`talk | battle | menu | cut` 时玩家停住、野怪不接触。谁改了 mode 谁负责改回。
 
 ## 角色 Actors（actors.js，已完成，只有整合者能改）
@@ -22,6 +22,7 @@ Actor：`x y z yaw heading speed scale visible fade flash mood look{yaw,pitch} s
 - 人的 anim：`idle`（speed>0 时自动走、跑）`talk wave point phone think draw`（右手持笔画符）`stamp`（落印）`call`（扬手叫妖怪上）`cheer sad sit stretch`（压腿）`write`（伏案写字）`bow`。mood：`calm happy angry sad closed`。
 - 妖怪的 anim：`idle`（speed>0 时按自己的方式移动）`alert`（发现）`paw`（刨地预警）`attack`（近身一击，前冲由 stage 移动）`cast`（原地放招）`guard hurt down`（累了坐下）`happy sleep eat shy bite`（咬走半张符）。mood：`calm happy angry hurt closed`。
 - kind 列表：`hero-mang hero-dong` 与 design.md 第 4、5 节的 id，另有 `folk1`…`folk6`。
+- 车（`models/vehicles.js`）：kind `bike moto ride-helmet ride-slip`。车每帧读 `a.roll steer lean pitch susp pedal bump fold`（`fold` 0 是一张符，1 或不写是打开的车）；座位、车把、踏板的位置在 `VEHICLES`。先写车的状态，再 `mount(车, 主角)`，主角播 `ride-bike` 或 `ride-moto`（读 `actor.ride`：`speed brake bump`，其余由 `mount` 填）；`seatGuest(车, 妖怪)` 把它放进车筐或边斗，播 `ride`，坐不下时返回 false（`VEHICLES[kind].guests`）。`ride-helmet` 要在主角之后加入，设 `a.on = 主角`。
 
 ## 数据与规则（纯模块）
 
@@ -55,9 +56,24 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 - `route.js` `Route`：纸鹤带路用的寻路，`next(x, z, ahead)`；`story/guide.js` 让纸鹤飞在前面。`puffs.js`：脚下的尘与草屑。
 - `player.js`：`x y z yaw actor control`，`teleport(x, z, yaw)`，`walkTo(x, z, { run }) -> Promise`，`face(x, z)`，`setHero('mang'|'dong')`。走 4.5、跑 7 m/s；能跳；不能游泳，深水边停住；自动沿 `stepWalk`（explore/physics.js，可传参数表）。
 - `camera.js` `CameraRig`：第三人称跟随，拖动环视，被挡则拉近；`shot({ from: [x,y,z], at: [x,y,z], fov, seconds }) -> Promise`，`track(fn)`（每帧返回 `{ from, at }`），`release(seconds, { yaw })`（那个方向贴着墙、树干或树叶时，转到最近的空处），`shake(k)`。宽画面上，对话时 `shot` 自动把主体抬高，让开下面的字（`words: false` 关掉）。
-- `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed')`；键盘 WASD/方向键/Shift/空格/E/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
+- `input.js`：`move{x,y} look{x,y} run enabled`，`setPrompt(文字|null)`，`pressed('act'|'jump'|'menu'|'speed'|'ride'|'swap')`；键盘 WASD/方向键/Shift/空格/E/Esc，鼠标拖动或锁定，手机左半屏摇杆（推到底是跑）、右半屏拖视角、右下情境按钮与跳。不挡住界面按钮。
 - `companion.js`：领头的妖怪跟在脚边；`refresh()` 在队伍变化后调用；`visible`。
 - `wild.js` `Wild`：按 `REGIONS` 布置野怪，保底数量，近处才模拟；性情见 research/mechanics.md 6.10【核对】后的参数。`enabled`，`list`（`{ species, level, actor, state, region, home }`），`spawn({ species, level, x, z, still })`，`remove(w, { seconds })`（之后在别处补）`release(w)`（战后放走，10 秒不理人），`calm(regionId)`（该区更温和）。碰到时调用 `wild.onContact(w, opening)`（由 story 设置）。头顶标记用 `ui.anchor`。
+
+## 骑车 `field/ride.js`
+
+`game.ride`（`Ride`，无 three.js、无 DOM）：`kind`（`null|'bike'|'moto'`）`speed yaw x y z`，`owned(kind)`，`choice`（按一下会骑哪辆：上次骑的，否则最新得到的），`mount(kind)`，`dismount(reason)`，`toggle()`，`swap()`，`ring()`（铃或喇叭），`update(dt)`，`calm`（系统设了“减少动态效果”）。手感参数全在 `RIDE`。发 `ride` 事件 `{ kind }`。
+- 拥有：`state.flags.bike`、`state.flags.moto`；上次的选择：`state.flags.ride`。给车用 `story.award(kind)`。旧存档过了给车的那一步，由 `save.js` 的 `mend()` 补上。
+- 骑着时 `player.update` 不动，`ride` 写 `player.state`、主角 Actor、车 Actor 和 `companion.carry()`；`player.speed`、`player.running` 照常可读。`player.teleport`、`walkTo`、mode 离开 `field`（`menu` 除外，只是停住）都会自动下车。`dismount` 的理由：`key swap walk moved hall water steep narrow` 或新的 mode。
+- 模型 `models/vehicles.js`：Actor `bike`、`moto`、`ride-slip`（折起的符），原点在两轮之间的地面，车头 +Z。读 `roll`（轮子转角，按真实路程）`pedal steer(-1..1，正为向左) lean(正为向左倒) pitch(正为抬头) susp(米，正为压下) fold(0 纸片..1 展开)`。`engine(0..1)` 是发动机抖动。导出 `VEHICLES[kind] = { seat, bars, pedals, guest, guestSize, guests, length, wheel, half, exhaust? }`（`guests[id]` 为 `null` 就是坐不下，在后头跟着跑）；`mount(车, 主角)` 把主角放上车座并填 `actor.ride`；`seatGuest(车, 伙伴)` 把伙伴放进筐或斗，坐不下返回 `false`。头盔是单独的 Actor `ride-helmet`，`on` 指向主角，要在主角之后加。`stub: true` 表示还是替身模型：主角用 `sit`、伙伴用 `down` 顶着，否则用 `ride-bike`/`ride-moto` 和 `ride`。
+- 主角动作 `ride-bike`、`ride-moto` 读 `actor.ride = { pedal, steer, lean, pitch, susp, bump, brake, speed, helmet }`；下车后 `actor.ride = null`。
+- 碰撞：车身是两三个圆，用 `ground.push` 推出来，人用 `folk.keep`；贴着滑、撞上晃一下。想走的方向明明通、却被杆子或墙角别住超过 0.4 秒，`lift()` 找最近一处放得下的位置，`haul()` 用 0.36 秒把车抬过去（小跳一下）；真走不动超过 3 秒才下车。
+- 方向：摇杆以镜头为准，但镜头还在追车头时，“往前”就是车头方向（`ahead(rig)`）；玩家自己转过镜头 1 秒内、偏得很多、或速度低于 2 m/s 时仍以镜头为准。
+- 对话、战斗刚结束的 0.25 秒里 `act`、`jump` 不响应，`ride`、`swap` 照常响应。
+- `models/yao/ride.js` 的 `leanOut(actor, v)`：坐筐里的伙伴每 7 秒往一侧探一次身子，停车时不探。
+- `field/beam.js`（`game.beam`）：天黑后车灯照在路上的一片光，贴着地面，把已画好的颜色提亮；不是 three.js 的灯，一次绘制，白天不画。
+- 听声音：`node tools/game-sound.mjs ride`，录发动机怠速、起步、全速、滑行、收车，有配乐和无配乐各一份。
+- `field/wind.js`：高速时的风丝和花瓣，一次绘制。
 
 ## 剧情 `story/`
 
@@ -76,7 +92,7 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 
 ## 声音 `audio/`
 
-`createAudio()`：`start()`（第一次手势）、`setVolume({ music, sfx })`、`music(名|null, { fade })`：`title mountain town battle duel master night`；`sfx(名, { x, y, z, gain, pitch })`：`step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash`；`hum(0..1, { x, y, z })`（山里的嗡嗡声）；`melody(n)`（收音机旋律的前 n 句）；`update(dt, camera)`。全部 WebAudio 合成，旋律原创，五声音阶打底。
+`createAudio()`：`start()`（第一次手势）、`setVolume({ music, sfx })`、`music(名|null, { fade })`：`title mountain town battle duel master night`；`sfx(名, { x, y, z, gain, pitch })`：`step-grass step-stone step-wood jump land ui-move ui-ok ui-back type phone alert paw hit-mu hit-huo hit-tu hit-jin hit-shui hit guard heal draw stamp bite caught fail faint levelup evolve seal bump door splash ride-on ride-off bike-bell bike-tick bike-chain moto-horn brake`；`engine(0..1, { rev, load, x, y, z })`（摩托车，没人续就自己熄）；`hum(0..1, { x, y, z })`（山里的嗡嗡声）；`melody(n)`（收音机旋律的前 n 句）；`update(dt, camera)`。全部 WebAudio 合成，旋律原创，五声音阶打底。
 
 ## 镇子 `town/` 与地图
 

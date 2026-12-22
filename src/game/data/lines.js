@@ -33,6 +33,13 @@ export const SCENES = {
   radio: ['laoni|放这儿。这天线，比我还老。', '|他拧开四颗螺丝，又拧了回去。', 'laoni|没坏。它在收一个声音。'],
   radioHum: ['|嗡——', 'laoni|是山里有东西在响，南边竹林那头。', 'laoni|拿着走，越近它越响。', 'laoni|钱？没修，不收。'],
 
+  bike: ['laoni|哎，道士！你师父的车，修好了。', '|他从抽屉里，抽出一张叠好的黄符。'],
+  bikeHere: ['laoni|二十年前推来的，今天刚修好。', 'laoni|铃响，闸灵。别的地方，也响。'],
+  bikePaper: ['laoni|骑完叠起来，揣袖子里，不占地方。'],
+  moto: ['|突突突——有人一路按着喇叭来了。', 'laoni|道士！路远，这个借你。……给你吧。'],
+  motoHere: ['laoni|三辆坏的，拼出一辆好的。', 'laoni|头盔打了个洞，给你的发髻留的。'],
+  motoPaper: ['laoni|斗里能坐一位。别让它按喇叭。', '|……它已经按了。'],
+
   hum: ['|一台灰盒子，对着竹林嗡嗡地响。', '|三只妖怪围着它，谁也不理谁。'],
   humMeet: ['luoshen|哎，别碰！花了三百八呢！', 'luoshen|客人说，夜里有东西唱歌。', 'luoshen|装上它，歌是没了，就是嗡。'],
   humAsk: ['luoshen|问？……还能用问的啊？'],
@@ -220,6 +227,11 @@ export const WAKE_TEMPLE = ['chu|醒了？粥还热着。', 'chu|不急，它们
 
 /** Short notices, names of places, prompts of the action button. */
 export const WORDS = {
+  ride: {
+    bike: '得了师父的二八大杠', moto: '得了边三轮', bell: '按铃', horn: '喇叭',
+    keys: ['按 R 骑上，再按 R 收回符里', 'T 换一辆，Shift 骑快点'], touch: ['点车子按钮，骑上就走', '旁边的小按钮，换一辆'],
+    hall: '馆里推着走', water: '水太深，车不会游泳', steep: '太陡了，走两步吧', narrow: '这儿窄，先下来走',
+  },
   keys: ['WASD 走动，拖动鼠标转头', '按住 Shift 跑，E 说话'], touch: ['左边拖动走路，推到底是跑', '右边拖动转头，按钮说话'],
   talk: '说话', rest: '歇脚', look: '看看', use: '用牌', put: '放石头',
   licence: '拿到行山证', paper: '黄符 +{n}', peanut: '花生 +1', ding: '学会定身符', chun: '学会回春符', rested: '大家都精神了', spare: '亭子里压着两张黄符：先用着', met: '{name}来同行了', practice: '没赢，但看懂了几招', grown: '练着练着，长了一级',

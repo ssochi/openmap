@@ -4,6 +4,7 @@ import { rigPoint } from '../../../assets/animals-kit.js';
 import { BODY } from '../../actors.js';
 import { measure } from './body.js';
 import { clamp, lerp, smoothstep } from './kit.js';
+import { rideAnims } from './ride.js';
 import { CH, LID_TURN, PROP, personRig } from './rig.js';
 
 const { sin, cos, sqrt, acos, atan2, abs, min, max, PI } = Math, TAU = PI * 2;
@@ -279,6 +280,7 @@ const HABITS = {
   taiji(out, k, t) { const c = wave(t, 0.9); out[CH.armL] = 1.05 + 0.35 * c; out[CH.armR] = 1.05 - 0.35 * c; out[CH.elbowL] = 0.75; out[CH.elbowR] = 0.75; out[CH.outR] = 0.25 * c; out[CH.twist] += 0.3 * c; P.lift -= 0.07 * P.k + 0.02 * c; },
 };
 let s0 = {}; // the person being posed
+Object.assign(ANIMS, rideAnims(P, leg, () => s0));
 
 /** Arm channels that bring the right hand to a place of the resting body; `low` keeps the elbow down and to the side, `across` lets it swing in front of the chest. */
 export function solve(rig, m, target, low = 0, across = 0.6) {

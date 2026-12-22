@@ -37,6 +37,14 @@ export const SFX = {
   bump: [0.36, (k) => { k.thump(130, { d: 0.1, v: 0.7 }); k.tone(420, 230, { d: 0.09, v: 0.3, wave: 'triangle' }); }],
   splash: [0.9, (k) => { k.hiss(700, 2600, { d: 0.32, v: 0.5, a: 0.02 }); for (const [at, f] of [[0.05, 500], [0.12, 760], [0.2, 620], [0.27, 980]]) k.tone(f, f * 1.7, { at, d: 0.06, v: 0.22 }); }],
   door: [0.3, (k) => { k.tone(310, [350, 300, 390], { d: 0.34, a: 0.05, v: 0.12, wave: 'sawtooth' }); k.thump(95, { at: 0.36, d: 0.12, v: 0.7 }); k.hiss(700, 400, { at: 0.36, d: 0.06, v: 0.4 }); }],
+  // ---- on wheels
+  'ride-on': [0.62, (k) => { k.hiss(2200, 4200, { d: 0.16, a: 0.03, v: 0.42, q: 1.2 }); for (const [at, f] of [[0.1, 900], [0.17, 1200], [0.24, 1600]]) k.hiss(f * 2, f, { at, d: 0.03, v: 0.5 }); k.tone(240, 520, { at: 0.24, d: 0.12, v: 0.4, wave: 'triangle' }); k.thump(110, { at: 0.3, d: 0.09, v: 0.5 }); k.play('bell', C5 + 7, { at: 0.34, v: 0.35 }); }],
+  'ride-off': [0.55, (k) => { k.tone(480, 230, { d: 0.12, v: 0.35, wave: 'triangle' }); for (const [at, f] of [[0.06, 1700], [0.12, 1300], [0.18, 1000]]) k.hiss(f * 2, f, { at, d: 0.03, v: 0.5 }); k.hiss(4000, 1900, { at: 0.2, d: 0.16, a: 0.03, v: 0.36, q: 1.2 }); }],
+  'bike-bell': [0.85, (k) => { for (const at of [0, 0.075, 0.15, 0.36, 0.43]) for (const [f, v] of [[2093, 0.2], [3136, 0.1], [5230, 0.04]]) k.tone(f, f * 0.998, { at, d: at === 0.15 || at === 0.43 ? 0.36 : 0.06, a: 0.001, v, wet: 0.35 }); }],
+  'bike-tick': [0.3, (k) => { k.hiss(4600, 3600, { d: 0.016, a: 0.001, v: 1.1, q: 1.6, wet: 0 }); k.tone(2900, 2500, { d: 0.012, a: 0.001, v: 0.09, wave: 'triangle', wet: 0 }); }],
+  'bike-chain': [0.3, (k) => { k.hiss(2300, 1700, { d: 0.06, a: 0.012, v: 0.85, q: 1.4 }); k.tone(520, 470, { d: 0.035, v: 0.16, wave: 'triangle', wet: 0 }); }],
+  'moto-horn': [0.55, (k) => { for (const [at, d] of [[0, 0.11], [0.17, 0.3]]) { k.tone(392, 388, { at, d, a: 0.012, v: 0.3, wave: 'sawtooth', wet: 0.2, wobble: 0.012 }); k.tone(494, 490, { at, d, a: 0.012, v: 0.22, wave: 'square', wet: 0.2 }); } }],
+  brake: [0.42, (k) => { k.tone(1250, [1420, 1180, 1300], { d: 0.26, a: 0.05, v: 0.14, wave: 'triangle', wobble: 0.02 }); k.hiss(2600, 1300, { d: 0.3, a: 0.02, v: 0.5, q: 0.8 }); }],
   // ---- buttons, paper, phone
   'ui-move': [1.1, (k) => k.play('wood', 0, { v: 0.5 })],
   'ui-ok': [0.55, (k) => { k.play('pluck', C5 + 4, { v: 0.6 }); k.play('pluck', C5 + 9, { at: 0.06, v: 0.7 }); }],

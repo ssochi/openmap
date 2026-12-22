@@ -14,6 +14,9 @@ import { Player } from './field/player.js';
 import { CameraRig } from './field/camera.js';
 import { Companion } from './field/companion.js';
 import { Wild } from './field/wild.js';
+import { Ride } from './field/ride.js';
+import { Beam } from './field/beam.js';
+import { Wind } from './field/wind.js';
 import { BattleStage } from './battle/stage.js';
 import { Story } from './story/story.js';
 import { createStore } from './story/save.js';
@@ -76,6 +79,7 @@ function frame(dt) {
   }
   guard(() => game.input.update(dt));
   guard(() => game.player.update(dt));
+  guard(() => game.ride.update(dt)); // moves him instead when he rides
   guard(() => game.wild.update(dt));
   guard(() => game.companion.update(dt));
   guard(() => game.stage.update(dt));
@@ -121,6 +125,9 @@ async function boot() {
   game.rig = new CameraRig(game);
   game.companion = new Companion(game);
   game.wild = new Wild(game);
+  game.wind = new Wind(engine.scene);
+  game.beam = new Beam(engine.scene);
+  game.ride = new Ride(game);
   game.stage = new BattleStage(game);
   game.story = new Story(game);
   engine.onFrame = frame;

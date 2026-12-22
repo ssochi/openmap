@@ -37,7 +37,7 @@ export class Player {
   get y() { return this.actor.y; }
   get z() { return this.actor.z; }
   get yaw() { return this.actor.yaw; }
-  get speed() { return this.actor.speed; }
+  get speed() { const { ride } = this.game; return ride?.kind ? ride.speed : this.actor.speed; }
   get grounded() { return this.state.grounded; }
 
   setHero(hero) {
@@ -51,6 +51,7 @@ export class Player {
   }
 
   teleport(x, z, yaw = this.heading) {
+    this.game.ride?.dismount('moved');
     this.stop();
     this.heading = yaw;
     this.goal = null;
@@ -64,6 +65,7 @@ export class Player {
 
   /** Walks there around obstacles, whatever the mode -> Promise<true when it arrived>. Another walkTo or teleport ends it. */
   walkTo(x, z, { run = false, speed = run ? FEET.runSpeed : FEET.walkSpeed } = {}) {
+    this.game.ride?.dismount('walk');
     this.stop();
     Object.assign(this.body, { x: this.x, z: this.z, yaw: this.heading, speed: this.state.speed, hold: 0, bend: 0, stuck: 0, probe: 0, shut: false });
     return new Promise((done) => { this.path = { x, z, run, speed, done, time: 0, limit: 4 + (Math.hypot(x - this.x, z - this.z) / speed) * 2.5 }; });
@@ -92,6 +94,7 @@ export class Player {
   }
 
   update(dt) {
+    if (this.game.ride?.kind) { this.idle = 0; this.staged = false; return; } // ride.js moves him
     const { game, actor: a, state: s, input: i } = this, { ground, input } = game;
     const own = this.control && game.mode === 'field' && input.enabled !== false && !this.path;
     if (game.mode === 'battle' && !this.path) { // the stage moves everybody

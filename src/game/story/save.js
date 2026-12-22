@@ -53,6 +53,8 @@ export function mend(raw) {
     pos: list(s.pos).length === 3 && s.pos.every(Number.isFinite) ? [...s.pos] : null,
     hour: Number.isFinite(s.hour) ? Math.min(24, Math.max(0, s.hour)) : STEP[s.step].hour, rest: Object.hasOwn(PAVILION, s.rest ?? '') ? s.rest : null, time: Number.isFinite(s.time) ? Math.max(0, s.time) : 0,
   });
+  // Games from before there was anything to ride: whoever is past the place where it is given has it.
+  for (const [kind, step] of [['bike', 'radio'], ['moto', 'hall']]) if (STEP[out.step].index >= STEP[step].index) out.flags[kind] ??= true;
   out.loadout = known(s.loadout).filter((id) => out.talismans.includes(id)).slice(0, 3);
   return out.party.length || out.step === 'start' ? out : null;
 }

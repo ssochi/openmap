@@ -71,7 +71,7 @@ export class Guide {
     a.fade = this.size;
     a.flash = 0.22 + 0.1 * Math.sin(this.beat * 0.4); // paper that lets the light through
     if (!a.visible) return;
-    const next = this.on && this.route.next(p.x, p.z, AHEAD, this.at);
+    const next = this.on && this.route.next(p.x, p.z, AHEAD + (game.ride?.kind ? p.speed * 0.7 : 0), this.at);
     let gx = next ? next.x : a.x, gz = next ? next.z : a.z, high = HIGH;
     // Where one looks: a little in front of the hero, for a moment, then off it goes again.
     const yaw = rig?.yaw ?? p.yaw, off = Math.abs(wrap(Math.atan2(a.x - p.x, a.z - p.z) - yaw)), far = Math.hypot(a.x - p.x, a.z - p.z);
@@ -80,7 +80,7 @@ export class Guide {
     if (p.speed > 2 && off < 0.75) this.fetch = Math.min(this.fetch, 0.3); // he follows
     if ((this.fetch -= dt) > 0) { gx = p.x + Math.sin(yaw + 0.3) * 3.4; gz = p.z + Math.cos(yaw + 0.3) * 3.4; high = 1.7; }
     const floor = Math.max(ground.heightAt(a.x, a.z), ground.heightAt(gx, gz), ground.waterAt?.(a.x, a.z) ?? -Infinity), gy = floor + high + Math.sin(this.beat * 0.17) * 0.16;
-    const dx = gx - a.x, dy = gy - a.y, dz = gz - a.z, d = Math.hypot(dx, dz), pace = Math.min(SPEED, d * 2.8) / Math.max(d, 1e-3), k = 1 - Math.exp(-dt * PULL);
+    const dx = gx - a.x, dy = gy - a.y, dz = gz - a.z, d = Math.hypot(dx, dz), pace = Math.min(Math.max(SPEED, p.speed + 6), d * 2.8) / Math.max(d, 1e-3), k = 1 - Math.exp(-dt * PULL);
     v.x += (dx * pace - v.x) * k; v.z += (dz * pace - v.z) * k; v.y += (dy * 2.4 - v.y) * k;
     a.x += v.x * dt; a.y = Math.max(a.y + v.y * dt, ground.heightAt(a.x, a.z) + 0.9); a.z += v.z * dt;
     const speed = Math.hypot(v.x, v.z), was = a.heading;
