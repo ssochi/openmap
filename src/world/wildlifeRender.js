@@ -11,6 +11,7 @@ import { compactGeometry } from '../render/build.js';
 import { applyLighting } from '../render/lighting.js';
 import { litSettings } from '../render/materials.js';
 import { RENDER_ORDER } from '../render/order.js';
+import { nearShadow } from '../render/shadows.js';
 import { occlusion, surfaceId } from '../render/surfaces.js';
 
 export const MAX_BONES = 20;
@@ -96,10 +97,28 @@ export function creatureGeometry(mesh) {
   return g;
 }
 
+/**
+ * Figures with surfaces only: light that comes back from the sunlit ground lifts and warms what lies in the shade (most on
+ * skin: a face under a brim, a neck), and where hardly any light is left a soft one from the eye keeps the shape readable.
+ */
+const FIGURE_LIGHT = /* glsl */ `
+{
+  float omSkin = smoothstep(0.5, 0.72, olSurfB.y), omOpen = mix(0.55, 1.0, vOmAo), omShade = 1.0 - olKey;
+  float omFace = clamp(dot(olN, olV), 0.0, 1.0), omShine = 1.0 - max(olSurfA.w, -olSurfA.w);
+  vec3 omBack = uSunColor * vec3(0.30, 0.20, 0.13) * (0.35 + 0.65 * smoothstep(0.0, 0.5, L.y)) * (0.75 - 0.25 * olN.y) * mix(0.4, 1.0, cloud);
+  // Never darker than a dim evening: what is missing comes from the side of the eye, in the hue of the hour.
+  // Skin takes more of it, and warmer: under a blue moon it would go the grey of clay.
+  vec3 omHue = mix(mix(uAmbientSky / max(olLuma(uAmbientSky), 0.02), vec3(1.14, 0.97, 0.84), 0.72), vec3(1.5, 0.9, 0.58), omSkin * 0.85);
+  float omMissing = max(0.0, 0.66 + 0.24 * omSkin - olLuma(hemi) - olLuma(uSunColor) * (0.25 + 0.75 * olKey));
+  vec3 omFill = omBack * omShade * mix(0.4, 1.0, omSkin) + omHue * omMissing * (0.3 + 0.7 * omFace);
+  reflectedLight.indirectDiffuse += omFill * omOpen * max(omShine, 0.0) * BRDF_Lambert(albedo);
+}
+`;
+
 function litMaterial(rig, fadeFar, surfaces) {
   const m = new MeshToonMaterial({ color: '#ffffff', vertexColors: true, side: DoubleSide });
   applyLighting(m, {
-    key: surfaces ? 'om-actor' : 'om-fauna', surface: surfaces ? 'vertex' : 0, lit: litSettings(PELT, { category: 'animal', fadeFar }), uniforms: rig, fade: true,
+    key: surfaces ? 'om-actor' : 'om-fauna', surface: surfaces ? 'vertex' : 0, lit: litSettings(PELT, { category: 'animal', fadeFar }), uniforms: rig, fade: true, lightHook: surfaces ? FIGURE_LIGHT : '',
     vertex: [
       ['#include <common>', `#include <common>\n${RIG_GLSL}`],
       ['#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvec3 omPosed = position;\nomRig(omPosed, objectNormal);'],
@@ -113,6 +132,8 @@ const depthMaterial = (rig) => new RawShaderMaterial({
   name: 'om-fauna-caster', glslVersion: GLSL3, side: DoubleSide, shadowSide: DoubleSide, uniforms: rig,
   vertexShader: CASTER_VERT, fragmentShader: 'precision highp float;\nout vec4 omDepth;\nvoid main() { omDepth = vec4(1.0); }',
 });
+
+const SELF_SHADE = 14; // m: nearer than this a body that moves shows that its own shade is a frame late
 
 /** Instances of one geometry: fixed capacity, buffers rewritten in place. */
 class CreatureMesh {
@@ -168,6 +189,21 @@ class CreatureMesh {
   }
 }
 
+/** What a species casts into one cascade: a mesh for every level it may cast from. */
+class CasterSet {
+  constructor(geometries, material, capacity, layer, first) {
+    this.first = first; // lightest detail allowed: records of a finer level cast from this one
+    this.levels = geometries.slice(first).map((g) => new CreatureMesh(g, material, capacity, layer));
+  }
+
+  get n() { return this.levels.reduce((s, m) => s + m.n, 0); }
+  /** Triangles of one animal, on average over what is in the list. */
+  get triangles() { return this.n ? this.levels.reduce((s, m) => s + m.n * m.triangles, 0) / this.n : 0; }
+  begin() { for (const m of this.levels) m.begin(); }
+  push(src, i, level) { this.levels[Math.max(0, level - this.first)].push(src, i); }
+  end() { for (const m of this.levels) m.end(); }
+}
+
 /**
  * One species on screen. Each frame: begin(), then for every animal near enough the arrays matrix, pose and
  * tint are filled at index n and add() is called, then commit().
@@ -190,7 +226,11 @@ export class CreatureSpecies {
     this.reach = mobile ? [7 * size, 24 * size + 6] : [15 * size + 5, 45 * size + 12];
     if (levels.length < 3) this.reach = [mobile ? 6 : 14];
     const depth = casters.length ? depthMaterial(rig) : null;
-    this.casters = casters.map((layer) => new CreatureMesh(geometries[Math.min(mobile ? 2 : 1, geometries.length - 1)], depth, capacity, layer));
+    this.depth = depth;
+    // An animal casts from the level it is drawn in: another one would throw its own shape over it as dark blotches.
+    // Where the texels are wider than the levels differ (further cascades, phones) level 0 is not worth its triangles;
+    // the wild animals of a phone stay with the lightest.
+    this.casters = casters.map((layer, c) => new CasterSet(geometries, depth, capacity, layer, Math.min(mobile && !build ? 2 : mobile || c ? 1 : 0, geometries.length - 1)));
     // Records of this frame.
     this.n = 0;
     this.matrix = new Float32Array(capacity * 16);
@@ -199,11 +239,14 @@ export class CreatureSpecies {
     this.sphere = new Float32Array(capacity * 4);
     this.seen = new Uint8Array(capacity); // 1 = in the view
     this.distance = new Float32Array(capacity);
+    this.level = new Uint8Array(capacity); // detail level each one is drawn in
+    this.castFrom = casters.length ? new Float32Array(capacity * 4) : null; // where they were when cascade 0 was drawn
+    this.castPose = casters.length ? new Float32Array(capacity * 16) : null;
     this.nearest = Infinity;
     this.visible = 0;
   }
 
-  get meshes() { return [...this.levels, ...this.casters].map((c) => c.mesh); }
+  get meshes() { return [...this.levels, ...this.casters.flatMap((c) => c.levels)].map((c) => c.mesh); }
 
   begin() {
     this.n = 0;
@@ -229,17 +272,25 @@ export class CreatureSpecies {
     for (let l = 0; l <= last; l++) levels[l].begin();
     let all = 0, triangles = 0;
     if (this.mobile) while (all < last && (this.nearest > reach[all] * detail || this.visible * levels[all].triangles > budget)) all++;
-    if (show) {
-      for (let i = 0; i < this.n; i++) {
-        if (!this.seen[i]) continue;
-        let l = all;
-        if (!this.mobile) while (l < last && this.distance[i] > reach[l] * detail) l++;
-        levels[l].push(this, i);
-        triangles += levels[l].triangles;
-      }
+    for (let i = 0; i < this.n; i++) {
+      let l = all;
+      if (!this.mobile) while (l < last && this.distance[i] > reach[l] * detail) l++;
+      this.level[i] = l;
+      if (!show || !this.seen[i]) continue;
+      levels[l].push(this, i);
+      triangles += levels[l].triangles;
+      if (this.castFrom && this.distance[i] < SELF_SHADE && this._moved(i)) nearShadow.stale = true;
     }
     for (let l = 0; l <= last; l++) levels[l].end();
     return triangles;
+  }
+
+  /** Has it moved out of the shadow it throws on itself since that was drawn? (Kept cascades: shadows.js.) */
+  _moved(i) {
+    const k = i * 4, s = this.sphere, c = this.castFrom, a = this.pose, b = this.castPose;
+    let d = (Math.abs(s[k] - c[k]) + Math.abs(s[k + 1] - c[k + 1]) + Math.abs(s[k + 2] - c[k + 2])) * 20;
+    for (let j = i * 16; d < 0.2 && j < i * 16 + 16; j++) d += Math.abs(a[j] - b[j]);
+    return d >= 0.2;
   }
 
   /** Fills the caster list of a cascade with the animals that touch its volume. */
@@ -252,9 +303,12 @@ export class CreatureSpecies {
       if (this.distance[i] > limit) continue;
       const k = i * 4;
       if (outside(planes, s[k], s[k + 1], s[k + 2], s[k + 3])) continue;
-      c.push(this, i);
+      c.push(this, i, this.level[i]);
     }
     c.end();
+    if (cascade) return;
+    this.castFrom.set(s.subarray(0, this.n * 4));
+    this.castPose.set(this.pose.subarray(0, this.n * 16));
   }
 
   setDetail(d) {
@@ -264,9 +318,9 @@ export class CreatureSpecies {
   }
 
   dispose() {
-    for (const c of [...this.levels, ...this.casters]) c.dispose();
+    for (const c of [...this.levels, ...this.casters.flatMap((s) => s.levels)]) c.dispose();
     this.material.dispose();
-    this.casters[0]?.mesh.material.dispose();
+    this.depth?.dispose();
   }
 }
 

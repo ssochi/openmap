@@ -242,80 +242,114 @@ vec3 olDetail(vec3 albedo, vec3 p, vec3 n, float mode, float k) {
   return painted;
 }
 
-/** Normal offset of the shadow lookup in texels / bias.x: grows at grazing angles, turns over smoothly behind the terminator. */
-float olOffsetSlope(float ndl) {
-  return (0.4 + 0.6 * (1.0 - abs(ndl))) * (smoothstep(-0.4, -0.2, ndl) * 2.0 - 1.0);
-}
-
 #if defined( USE_SHADOWMAP ) && NUM_SUN_LIGHT_SHADOWS > 0
   #if defined( SHADOWMAP_TYPE_PCF )
     float olShadowTap(vec3 c) { return texture(sunShadowMap[0], c); }
   #else
     float olShadowTap(vec3 c) { return step(c.z, texture2D(sunShadowMap[0], c.xy).r); }
   #endif
-  /** 5-tap PCF (each tap is a hardware 2x2 compare) with a fixed pattern: soft, noise-free. */
-  float olShadowPcf(vec4 sc, vec2 r) {
-    vec3 c = sc.xyz / sc.w;
-    if (c.x < 0.0 || c.x > 1.0 || c.y < 0.0 || c.y > 1.0 || c.z > 1.0) return 1.0;
-    float s = olShadowTap(c) * 2.0;
-    s += olShadowTap(vec3(c.xy + vec2(r.x, 0.35 * r.y), c.z));
-    s += olShadowTap(vec3(c.xy + vec2(-0.35 * r.x, r.y), c.z));
-    s += olShadowTap(vec3(c.xy + vec2(-r.x, -0.35 * r.y), c.z));
-    s += olShadowTap(vec3(c.xy + vec2(0.35 * r.x, -r.y), c.z));
-    return s / 6.0;
+  /**
+   * Shadow lookup with a tent over 4 x 4 texels: four hardware 2x2 compares, placed so that their own weights add up
+   * to it exactly. The edge moves smoothly between the texels: no steps, no noise. st: atlas position in texels.
+   */
+  float olShadowTent4(vec2 st, float z, vec2 texel) {
+    vec2 b = floor(st + 0.5), s = st + 0.5 - b;
+    b -= 0.5;
+    vec2 w0 = 3.0 - 2.0 * s, w1 = 1.0 + 2.0 * s;
+    vec2 p0 = (b + (2.0 - s) / w0 - 1.0) * texel, p1 = (b + s / w1 + 1.0) * texel;
+    return (w0.y * (w0.x * olShadowTap(vec3(p0, z)) + w1.x * olShadowTap(vec3(p1.x, p0.y, z)))
+      + w1.y * (w0.x * olShadowTap(vec3(p0.x, p1.y, z)) + w1.x * olShadowTap(vec3(p1, z)))) / 16.0;
   }
-#ifdef OM_MOBILE
-  /** Phones: near cascade 5 taps, far cascade 1 tap (hardware 2x2 compares), blended over the near one's end. */
+  #ifndef OM_MOBILE
+  /** The same over 6 x 6 texels with nine compares: for what stands right before the eye. */
+  float olShadowTent6(vec2 st, float z, vec2 texel) {
+    vec2 b = floor(st + 0.5), s = st + 0.5 - b;
+    b -= 0.5;
+    vec2 w0 = 4.0 - 3.0 * s, w2 = 1.0 + 3.0 * s;
+    vec2 p0 = (b + (3.0 - 2.0 * s) / w0 - 2.0) * texel, p1 = (b + (3.0 + s) / 7.0) * texel, p2 = (b + s / w2 + 2.0) * texel;
+    return (w0.y * (w0.x * olShadowTap(vec3(p0, z)) + 7.0 * olShadowTap(vec3(p1.x, p0.y, z)) + w2.x * olShadowTap(vec3(p2.x, p0.y, z)))
+      + 7.0 * (w0.x * olShadowTap(vec3(p0.x, p1.y, z)) + 7.0 * olShadowTap(vec3(p1, z)) + w2.x * olShadowTap(vec3(p2.x, p1.y, z)))
+      + w2.y * (w0.x * olShadowTap(vec3(p0.x, p2.y, z)) + 7.0 * olShadowTap(vec3(p1.x, p2.y, z)) + w2.x * olShadowTap(vec3(p2, z)))) / 144.0;
+  }
+  #endif
+  /** Plane of the triangle under this pixel, on the side of the shading normal. */
+  vec3 olFacet(vec3 wn) {
+    vec3 f = inverseTransformDirection(cross(dFdx(vViewPosition), dFdy(vViewPosition)), viewMatrix);
+    return dot(f, wn) < 0.0 ? -f : f; // unit length: three normalizes it
+  }
+  /**
+   * Where cascade i is read for a point: xy atlas texels, z depth. The point steps off the plane of its triangle just as
+   * far as the filter reaches down behind that plane: half its width, measured along both axes of the map. Then the
+   * triangle never shades itself, however flat the light comes in. A depth bias big enough for that would open a gap
+   * under every ledge.
+   */
+  vec3 olShadowPoint(int i, vec3 wp, vec3 n, float ndl, bool leafy, float texel, vec2 size) {
+    float off;
+    if (leafy) off = 1.6 * (0.4 + 0.6 * (1.0 - abs(ndl))) * (smoothstep(-0.4, -0.2, ndl) * 2.0 - 1.0); // loose leaves shade each other from all sides: a fixed distance, towards the light once they have turned away
+    else {
+      vec2 lean = abs((sunShadowMatrix[i] * vec4(n, 0.0)).xy) * size * texel; // the normal in the axes of the map
+      off = (i == 0 ? uOmShadowBias.x : uOmShadowBias.y) * (lean.x + lean.y);
+    }
+    // Past the edge of the light a round body would throw the facets of its own back over the soft shade.
+    float back = leafy ? texel * 1.4 : texel * (i == 0 ? 0.5 : 1.4) + (uOmShadowBias.z + 2.0 * texel) * smoothstep(0.04, -0.12, ndl);
+    vec3 c = (sunShadowMatrix[i] * vec4(wp + n * (texel * off) + uSunDir * back, 1.0)).xyz;
+    return vec3(c.xy * size, c.z);
+  }
+  /**
+   * Cascaded sun shadow at wp: 1 = lit. wn is the shading normal. Desktop: 9 compares in the first cascade, 4 in the
+   * others; phones: 4 in the near one, 1 in the far one.
+   */
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
     if (!receiveShadow) return 1.0;
-    float slope = olOffsetSlope(dot(wn, uSunDir));
+    // Loose leaves and grass have no plane worth following: their shading normal stands for the whole crown.
+    bool leafy = uOmLight.y > 0.0;
+    vec3 n = leafy ? wn : olFacet(wn);
+    // Turned to the sun: as shaded, or as the triangle lies if that is less; the facets must not show in a soft shade.
+    // (The furrows of bark and rock must not either: there the triangle alone counts.)
+    float ndl = dot(n, uSunDir), turned = olRelief != 0.0 ? ndl : dot(wn, uSunDir);
+    ndl = min(turned, ndl);
+    // What faces away from the sun lies in the shade of its own body; the map need not be asked (and would only answer
+    // with the ghosts of what stands behind a wall).
+    float facing = leafy ? 1.0 : smoothstep(-0.5, -0.25, turned);
+    if (facing <= 0.0) return 0.0;
+    vec2 size = sunLightShadows[0].shadowMapSize, texel = 1.0 / size;
+#ifdef OM_MOBILE
     vec4 c0 = sunShadowCascade[0], c1 = sunShadowCascade[1];
     float s0 = 1.0, s1 = 1.0;
     if (viewDepth < c0.y) {
-      vec3 p = (sunShadowMatrix[0] * vec4(wp + wn * (c0.w * uOmShadowBias.x * slope) + uSunDir * (c0.w * uOmShadowBias.y), 1.0)).xyz;
-      vec2 r = 1.1 / sunLightShadows[0].shadowMapSize;
-      s0 = 0.2 * (olShadowTap(p) + olShadowTap(vec3(p.xy + vec2(r.x, 0.35 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(-0.35 * r.x, r.y), p.z))
-        + olShadowTap(vec3(p.xy + vec2(-r.x, -0.35 * r.y), p.z)) + olShadowTap(vec3(p.xy + vec2(0.35 * r.x, -r.y), p.z)));
+      vec3 p = olShadowPoint(0, wp, n, ndl, leafy, c0.w, size);
+      s0 = olShadowTent4(p.xy, p.z, texel);
     }
     if (viewDepth >= c0.z && viewDepth < c1.y) {
-      vec3 p = (sunShadowMatrix[1] * vec4(wp + wn * (c1.w * uOmShadowBias.x * slope) + uSunDir * (c1.w * uOmShadowBias.y), 1.0)).xyz;
+      vec3 p = olShadowPoint(1, wp, n, ndl, leafy, c1.w, size);
+      p.xy *= texel;
       // The far box is the right half of the atlas; fade out towards its edge and the shadow distance.
       vec2 e = abs(vec2(p.x * 4.0 - 3.0, p.y * 2.0 - 1.0));
       float edge = max(e.x, e.y);
       if (edge < 0.985 && p.z < 1.0) s1 = mix(olShadowTap(p), 1.0, max(smoothstep(0.85, 0.98, edge), smoothstep(c1.z, c1.y, viewDepth)));
     }
-    return smoothstep(0.1, 0.9, mix(s0, s1, smoothstep(c0.z, c0.y, viewDepth)));
-  }
+    float shadow = mix(s0, s1, smoothstep(c0.z, c0.y, viewDepth));
 #else
-  /** Cascaded sun shadow: 1 = lit. Bias and softness scale with each cascade's texel size. */
-  float olSunShadow(vec3 wp, vec3 wn, float viewDepth) {
-    if (!receiveShadow) return 1.0;
-    vec2 texel = 1.0 / sunLightShadows[0].shadowMapSize;
     float shadow = 1.0;
     // Back to front so each cascade's blend band can fade into the one behind it.
     for (int i = SUN_LIGHT_CASCADES - 1; i >= 0; i--) {
       vec4 c = sunShadowCascade[i];
       if (viewDepth >= c.x && viewDepth < c.y) {
-        float ndl = dot(wn, uSunDir);
-        // Normal offset grows at grazing angles (where acne lives), light offset is constant.
-        // Solids store their back faces in the map (three's default shadowSide). Once a surface has turned well away
-        // from the sun the offset swings to its sunward side, clear of its own stored depth: no acne on dark sides.
-        vec3 p = wp + wn * (c.w * uOmShadowBias.x * olOffsetSlope(ndl)) + uSunDir * (c.w * uOmShadowBias.y);
-        float rad = clamp(uOmShadowBias.z / c.w, 0.6, 2.5);
-        vec4 sc = sunShadowMatrix[i] * vec4(p, 1.0);
-        float s = olShadowPcf(sc, texel * rad);
-        if (i == SUN_LIGHT_CASCADES - 1) {
-          // The kept far box surrounds the camera; wide corners of the view reach beyond it.
-          vec2 e = abs(vec2((sc.x - 1.0) * 6.0 + 1.0, sc.y * 2.0 - 1.0));
-          s = mix(s, 1.0, smoothstep(0.9, 0.98, max(e.x, e.y)));
-        }
+        vec3 p = olShadowPoint(i, wp, n, ndl, leafy, c.w, size);
+        float s = 1.0;
+        vec2 e = abs(vec2((p.x * texel.x - float(i) / float(SUN_LIGHT_CASCADES)) * float(SUN_LIGHT_CASCADES) * 2.0 - 1.0, p.y * texel.y * 2.0 - 1.0));
+        float edge = max(e.x, e.y);
+        if (edge < 1.0 && p.z < 1.0) s = i == 0 && !leafy ? olShadowTent6(p.xy, p.z, texel) : olShadowTent4(p.xy, p.z, texel);
+        // The kept far box surrounds the camera; wide corners of the view reach beyond it.
+        if (i == SUN_LIGHT_CASCADES - 1) s = mix(s, 1.0, smoothstep(0.9, 0.98, edge));
         shadow = mix(s, shadow, smoothstep(c.z, c.y, viewDepth));
       }
     }
-    // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur.
-    return smoothstep(0.1, 0.9, shadow);
-  }
 #endif
+    // Toon: tighten the filtered edge a little so penumbrae read as soft lines, not blur. Flat light draws every step of
+    // the map out along the wall, where a tight edge looks like the teeth of a comb: there it stays as soft as it is.
+    return mix(shadow, smoothstep(0.1, 0.9, shadow), smoothstep(0.15, 0.5, ndl)) * facing;
+  }
 #else
   float olSunShadow(vec3 wp, vec3 wn, float viewDepth) { return 1.0; }
 #endif

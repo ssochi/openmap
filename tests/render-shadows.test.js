@@ -6,7 +6,7 @@ import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { Environment } from '../src/render/environment.js';
 import { sceneUniforms } from '../src/render/scene.js';
 import * as clock from '../src/render/timeofday.js';
-import { FAR_REFIT, MOBILE_SHADOWS, NEAR_REFIT } from '../src/render/shadows.js';
+import { FAR_REFIT, MOBILE_SHADOWS, NEAR_END, NEAR_REFIT, nearShadow, shadowUniforms } from '../src/render/shadows.js';
 import { resetShaderTier, setShaderTier } from '../src/render/tier.js';
 
 const RAD = Math.PI / 180, FPS = 30;
@@ -301,6 +301,36 @@ test('desktop: the clock turns every shadow in time, a new world redraws them al
   assert.deepEqual([...seen].sort(), [0, 1, 2]);
 });
 
+test('texel grid: a point of the world keeps its place between the texels while the camera moves (no swimming)', () => {
+  for (const s of [desktop(), phone()]) {
+    const p = new Vector3(4, ground(4, -9) + 1, -9), q = new Vector3(), n = s.shadow.count, size = s.shadow.mapSize.x;
+    const place = (i) => { q.copy(p).applyMatrix4(s.shadow.getMatrix(i)); return [(q.x * n * size) % 1, (q.y * size) % 1]; };
+    for (let i = 0; i < n; i++) {
+      const at = place(i);
+      for (let k = 0; k < 90; k++) {
+        s.step({ x: s.eye.x + 0.031, z: s.eye.z - 0.017, yaw: s.eye.yaw + 0.004 });
+        place(i).forEach((v, a) => { const d = Math.abs(v - at[a]); assert.ok(Math.min(d, 1 - d) < 0.02, `${n} cascades, ${i}: moved by ${d.toFixed(3)} texels in frame ${k}`); });
+      }
+      s.step({ x: 0, z: 0, yaw: 0 });
+    }
+  }
+});
+
+test('the first cascade is fine enough for a face: under 2 cm on the desktop, under 3.5 cm on a phone', () => {
+  const s = desktop({ fov: 50 }), [data] = s.shadow._cascadeData;
+  assert.ok(data.y <= NEAR_END && data.w < 0.02, `${data.y} m, ${data.w} m a texel`);
+  const [near] = phone({ fov: 68 }).shadow._cascadeData;
+  assert.ok(near.y === MOBILE_SHADOWS.near && near.w < 0.035, `${near.y} m, ${near.w} m a texel`);
+});
+
+test('desktop: somebody who moves close by gets a fresh first cascade with the next frame', () => {
+  const s = desktop();
+  const still = s.count(() => { for (let i = 0; i < 40; i++) s.step({ x: s.eye.x + 0.01 }); });
+  const lively = s.count(() => { for (let i = 0; i < 40; i++) { nearShadow.stale = true; s.step({ x: s.eye.x + 0.01 }); } });
+  assert.ok(still.drawn[0] <= 21 && lively.drawn[0] === 40 && lively.drawn[1] <= still.drawn[1] + 1, `${still.drawn} / ${lively.drawn}`);
+  assert.equal(nearShadow.stale, false);
+});
+
 test('desktop: a pass nobody scheduled draws every cascade', () => {
   const s = desktop();
   for (let i = 0; i < 5; i++) s.step({ x: s.eye.x + 0.07 });
@@ -379,5 +409,17 @@ test('the viewer opens a map at ?tod= as the explorer sets its clock', async () 
   } finally {
     await server.close();
     Object.assign(globalThis, before);
+  }
+});
+
+test('the lookup steps off a plane exactly as far as the filter reaches behind it, whatever the light', () => {
+  // The same sum as olShadowPoint (lighting.js), in light space: x, y across the map, z towards the sun; lengths in texels.
+  const { x: first, y: others } = shadowUniforms.uOmShadowBias.value;
+  for (const [reach, half] of [[first, 3], [others, 2]]) for (let a = 0; a < 6.3; a += 0.37) for (const lean of [0.05, 0.3, 0.8, 1.3, 1.5]) {
+    const n = new Vector3(Math.cos(a) * Math.sin(lean), Math.sin(a) * Math.sin(lean), Math.cos(lean));
+    const off = reach * (Math.abs(n.x) + Math.abs(n.y)), p = n.clone().multiplyScalar(off);
+    // Height of the plane under the corners of the filter around the shifted point: nowhere above the point itself.
+    for (const x of [-half, half]) for (const y of [-half, half]) assert.ok(-((p.x + x) * n.x + (p.y + y) * n.y) / n.z <= p.z + 1e-9);
+    assert.ok(off <= half * 1.15 * Math.SQRT2, 'and hardly further than needed: ledges keep their shadow');
   }
 });

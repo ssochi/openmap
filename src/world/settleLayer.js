@@ -27,6 +27,7 @@ import { createSmoke } from './smoke.js';
 export const LEVELS = 3;
 export const MAX_MOVERS = 16; // moving parts per map; further ones stand still
 const MOVE = 1.5, TURN = 0.1; // camera motion that asks for a new index (m, change of the view direction)
+const CAST_SHOWN = 40; // m: up to here things cast from level 0 in the second cascade of a computer
 const PAD = 2.2, PAD_ANGLE = 0.16; // slack of the frustum test that covers it
 
 /** Can the layer draw this asset? Cut-out cards and transparent parts stay with the scatter batches. */
@@ -328,7 +329,7 @@ export function settleLayer(ctx) {
   group.add(mesh);
 
   // ---- casters: one mesh per cascade over the same vertices
-  const cascades = mobile ? 2 : 3, casters = [], solid = objects.reduce((s, o) => s + Math.max(o.levels[1].solid, o.levels[2].solid), 0);
+  const cascades = mobile ? 2 : 3, casters = [], solid = objects.reduce((s, o) => s + Math.max(...(mobile ? o.levels.slice(1) : o.levels).map((l) => l.solid)), 0);
   const identity = new Matrix4();
   const asCaster = (g, mat, layer, name) => {
     const im = new InstancedMesh(g, mat, 1);
@@ -342,7 +343,9 @@ export function settleLayer(ctx) {
     return im;
   };
   if (env) {
-    const depth = casterMaterial({ wind: true });
+    // Both sides: the map holds what the sun sees first. With only the far sides in it (casterMaterial's way for closed
+    // models) a bright line stays open along the foot of a wall that the light skims, and a row of dots along its ledges.
+    const depth = casterMaterial({ wind: true, double: true });
     for (let i = 0; i < cascades; i++) {
       const g = geometryWith(['position', 'wind']);
       const c = { pick: new Picker(baked, g, solid), mesh: asCaster(g, depth, i + 1, `settlement:shadow${i}`), sails: [] };
@@ -394,7 +397,10 @@ export function settleLayer(ctx) {
       const d = Math.hypot(o.x - e[12], o.y - e[13], o.z - e[14]) - o.r;
       if (o.size < 3.6 && d > rules[i].far * detail) continue;
       if (outside(planes, o.x, o.y, o.z, o.r)) continue;
-      const l = (mobile ? d < 12 && !cascade : cascade === 0 || (cascade === 1 && texel < 0.12)) ? 1 : 2, q = o.levels[l];
+      // Computers: near the eye a thing casts from the model on screen (the same distance rule as pickView). A simpler one
+      // throws the difference between the two over the thing itself, and leaves out what makes a wall: sills, boxes, hems.
+      const shown = !mobile && cascade < 2 && texel < 0.12 && d + o.r * 0.4 < Math.min(rules[i].near * detail, cascade ? CAST_SHOWN : Infinity);
+      const l = shown ? 0 : (mobile ? d < 12 && !cascade : cascade === 0 || (cascade === 1 && texel < 0.12)) ? 1 : 2, q = o.levels[l];
       c.pick.add(q.start, q.solid, i * 4 + l);
     }
     c.pick.end();

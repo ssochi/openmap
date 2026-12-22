@@ -3,11 +3,11 @@
 // the stock two, with our own split scheme, texel snapping and per-cascade texel sizes that the
 // lighting shader (lighting.js: olSunShadow) uses for bias and softness.
 //
-//   cascade 0  ~0 .. 28 m    crisp contact shadows (grass, flowers, trunks)
-//   cascade 1  ~28 .. 105 m  trees and rocks around the player
+//   cascade 0  0 .. 14 m     the hero, faces, doors and what stands around (NEAR_END; ~1.4 cm a texel)
+//   cascade 1  14 .. ~105 m  trees, houses and rocks around the player
 //   cascade 2  ~105 .. far   tree and mountain shadows out to `far` (default 600 m), faded out at the end
 //
-// Phones (shader tier 'mobile') get two cascades of 1536 texels, a near one fitted to the first 35 m and a far one.
+// Phones (shader tier 'mobile') get two cascades of 1536 texels, a near one fitted to the first 28 m and a far one.
 //
 // The far cascade is kept between frames. Its box holds the disc of ground around the camera's foot point
 // that the shadow distance reaches, plus the drift it tolerates, so turning never leaves it. Its size moves in
@@ -15,7 +15,8 @@
 // longer fits, the sun moved or came to rest, or something asks for it (refreshFar).
 // On the desktop the near cascades are kept for a few frames too (NEAR_REFIT): each is fitted with some room around
 // its view slice, and drawn again when it is that old or as soon as the view leaves the room. They take turns, so
-// no frame draws everything. schedule() decides all of it. The atlas region of a cascade that is not redrawn is
+// no frame draws everything. A figure that moves close by asks for a fresh first cascade (nearShadow), or it would
+// be shaded by where it stood a frame ago. schedule() decides all of it. The atlas region of a cascade that is not redrawn is
 // kept by scissoring the clear; its matrix stays the one it was drawn with.
 //
 // Each cascade renders layer 0 plus its own caster layer (order.js SHADOW_LAYERS); `casters` callbacks fill
@@ -27,13 +28,15 @@ import { isMobileTier } from './tier.js';
 
 export const CASCADES = 3;
 export const MOBILE_CASCADES = 2;
+/** Desktop: end of the first cascade in m (never further than the split scheme says). It holds the hero and what stands around. */
+export const NEAR_END = 14;
 /** Cascades of the current shader tier (the lit shaders are compiled for this count). */
 export const cascadeCount = () => (isMobileTier() ? MOBILE_CASCADES : CASCADES);
 /**
  * Phones: end of the near cascade, longest shadow distance at walking height (m), texels per cascade; for
  * cameras high above the ground the distance grows to at most `highFar` times the configured one (shadowSpan).
  */
-export const MOBILE_SHADOWS = Object.freeze({ near: 35, far: 220, mapSize: 1536, highFar: 1.5 });
+export const MOBILE_SHADOWS = Object.freeze({ near: 28, far: 220, mapSize: 1536, highFar: 1.5 });
 
 /** When the kept far cascade is fitted again. Lengths are fractions of the fitted reach. */
 export const FAR_REFIT = Object.freeze({
@@ -58,10 +61,14 @@ export const NEAR_REFIT = Object.freeze({
   patience: 8, // passes a due far cascade waits for a frame of its own
 });
 
+/** stale: somebody close by has moved since the first cascade was drawn; it is then drawn with the next frame (desktop). */
+export const nearShadow = { stale: false };
+
 /** Shadow settings read by every lit material (see lighting.js). */
 export const shadowUniforms = {
-  // x: normal offset (texels), y: offset towards the light (texels), z: penumbra (m), w: cascade blend (0..1 of cascade depth)
-  uOmShadowBias: { value: new Vector4(1.6, 1.4, 0.07, 0.12) },
+  // Step off the surface before the map is read, texels: x in the first cascade, y in the others (a little more than the
+  // half width of their filters, see olShadowPoint); z: towards the light on what is turned away from it (m); w: free.
+  uOmShadowBias: { value: new Vector4(3.2, 2.2, 0.1, 0) },
 };
 
 const _lightOrientation = new Matrix4();
@@ -69,6 +76,7 @@ const _viewToLight = new Matrix4();
 const _lightDir = new Vector3();
 const _up = new Vector3();
 const _center = new Vector3();
+const _foot = new Vector3();
 const _near = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 const _far = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
 const _corners = Array.from({ length: 8 }, () => new Vector3());
@@ -190,6 +198,7 @@ export class CascadedSunShadow extends SunLightShadow {
   /** Before each shadow pass: decide which cascades are drawn again (none: needsUpdate is cleared). */
   schedule(light, viewCamera) {
     if (!this.mobile) return this._takeTurns(light, viewCamera);
+    nearShadow.stale = false; // drawn every time
     this._draw = this._farDue(light, viewCamera, true) ? 2 : 1;
   }
 
@@ -204,7 +213,7 @@ export class CascadedSunShadow extends SunLightShadow {
     n.view.copy(viewCamera.matrixWorld);
     let first = 3, end = 0;
     for (let i = 0; i < 2; i++) {
-      const old = ++n.ages[i] >= N.every[i] >> (still ? 1 : 0);
+      const old = ++n.ages[i] >= N.every[i] >> (still ? 1 : 0) || (!i && nearShadow.stale);
       if (!kept || old || n.suns[i].angleTo(light.position) > N.sun || !this._holds(i, viewCamera)) {
         first = Math.min(first, i);
         end = i + 1;
@@ -224,7 +233,7 @@ export class CascadedSunShadow extends SunLightShadow {
     }
     this._first = first;
     this._draw = end - first;
-    for (let i = first; i < Math.min(end, 2); i++) { n.ages[i] = 0; n.suns[i].copy(light.position); }
+    for (let i = first; i < Math.min(end, 2); i++) { if (!i) nearShadow.stale = false; n.ages[i] = 0; n.suns[i].copy(light.position); }
   }
 
   /** Does the atlas hold what was drawn into it? (It is new or resized otherwise.) */
@@ -348,6 +357,7 @@ export class CascadedSunShadow extends SunLightShadow {
     // Phones: the near cascade never ends before it starts, however far from the camera the ground is.
     const split = Math.max(Math.min(Math.max(MOBILE_SHADOWS.near, start * 1.35), camFar * 0.6), start * 1.05);
     const splits = this.mobile ? [start, split, camFar] : cascadeSplits(start, camFar, CASCADES, this.lambda);
+    if (!this.mobile && start < NEAR_END * 0.5) splits[1] = Math.min(splits[1], NEAR_END);
     this._cascadeSplits = splits;
 
     _lightDir.setFromMatrixPosition(light.matrixWorld).negate().normalize();
@@ -382,13 +392,17 @@ export class CascadedSunShadow extends SunLightShadow {
       const cFar = splits[i + 1];
       const fadeStart = cFar - this.blend * (cFar - splits[i]);
       const a0 = (cNear - camNear) / (camFar - camNear), a1 = (cFar - camNear) / (camFar - camNear);
+      _foot.set(0, 0, 0);
       _center.set(0, 0, 0);
       for (let j = 0; j < 4; j++) {
-        _corners[j * 2].lerpVectors(_near[j], _far[j], a0);
-        _corners[j * 2 + 1].lerpVectors(_near[j], _far[j], a1);
-        _center.add(_corners[j * 2]).add(_corners[j * 2 + 1]);
+        _foot.add(_corners[j * 2].lerpVectors(_near[j], _far[j], a0));
+        _center.add(_corners[j * 2 + 1].lerpVectors(_near[j], _far[j], a1));
       }
-      _center.multiplyScalar(1 / 8);
+      // Smallest ball around the slice: its centre lies on the axis, as far from the near corners as from the far ones.
+      _foot.multiplyScalar(0.25);
+      _center.multiplyScalar(0.25);
+      const long = _foot.distanceToSquared(_center);
+      _center.lerpVectors(_foot, _center, Math.min(1, Math.max(0, 0.5 + (_corners[1].distanceToSquared(_center) - _corners[0].distanceToSquared(_foot)) / (2 * long))));
       let r2 = 0, minZ = Infinity;
       for (let j = 0; j < 8; j++) {
         r2 = Math.max(r2, _corners[j].distanceToSquared(_center));
