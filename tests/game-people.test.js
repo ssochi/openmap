@@ -1,0 +1,128 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import '../src/game/models/people.js';
+import { Actor, BODY, actorDef } from '../src/game/actors.js';
+import { rigPoint } from '../src/assets/animals-kit.js';
+import { CAST } from '../src/game/models/people/cast.js';
+import { measure } from '../src/game/models/people/body.js';
+import { CH, LID_TURN } from '../src/game/models/people/rig.js';
+
+const KINDS = 'hero-mang hero-dong chu dingxiaohe xiaoyu laoni luoshen gaoliang tiansui luxiaoman mashangdao zhuyunshou monainai xiaozhou tianapo folk1 folk2 folk3 folk4 folk5 folk6'.split(' ');
+const ANIMS = ['idle', 'talk', 'wave', 'point', 'phone', 'think', 'draw', 'stamp', 'call', 'cheer', 'sad', 'sit', 'stretch', 'write', 'bow'], MOODS = ['calm', 'happy', 'angry', 'sad', 'closed'];
+const DURATION = { draw: 1.5, stamp: 0.9, call: 1, bow: 1.3 };
+const models = new Map(), model = (id, level = 0) => { const k = `${id}/${level}`; if (!models.has(k)) models.set(k, actorDef(id).model(level)); return models.get(k); };
+const triangles = (mesh) => mesh.faces.reduce((n, f) => n + f.v.length - 2, 0);
+const out = new Float32Array(16);
+const actor = (o = {}) => ({ anim: 'idle', animTime: 0, duration: Infinity, speed: 0, phase: 0, time: 0, seed: 0.3, look: { yaw: 0, pitch: 0 }, mood: 'calm', yaw: 0, ...o });
+const pose = (id, a) => { BODY.lift = BODY.pitch = BODY.roll = 0; BODY.squash = 1; out.fill(0); actorDef(id).pose(out, a); return out; };
+
+test('every person of the contract exists, within its size and budget at three levels', () => {
+  assert.deepEqual(Object.keys(CAST).sort(), [...KINDS].sort());
+  for (const id of KINDS) {
+    const hero = id.startsWith('hero'), top = hero ? 3500 : 2600, n = [0, 1, 2].map((l) => triangles(model(id, l).mesh));
+    assert.ok(n[0] <= top && n[0] > 0.5 * top, `${id}: ${n}`);
+    assert.ok(n[1] <= top * 0.46 && n[2] <= top * 0.175, `${id}: ${n}`);
+    for (const l of [0, 1, 2]) {
+      const { mesh, rig } = model(id, l);
+      assert.ok(rig.bones.length <= 20 && rig.bones.every((b) => b.channel < 16));
+      let low = 9, high = 0;
+      for (const v of mesh.verts()) {
+        assert.ok(Number.isFinite(v.p.x + v.p.y + v.p.z) && v.col && v.g.bw >= 0 && v.g.bw <= 1 && v.g.bone <= rig.bones.length, id);
+        low = Math.min(low, v.p.y); high = Math.max(high, v.p.y);
+      }
+      assert.ok(low > -0.02 && low < 0.03 && Math.abs(high - CAST[id].height) < 0.17, `${id} stands from ${low} to ${high}`);
+    }
+  }
+  const h = (id) => CAST[id].height;
+  assert.ok(h('hero-mang') >= 1.45 && h('hero-mang') <= 1.6 && h('dingxiaohe') <= 1.32 && h('tianapo') < 1.45);
+  assert.ok(KINDS.every((id) => id === 'tiansui' || h(id) < h('tiansui')), 'the master of the hall is the tallest');
+});
+
+test('the same person is built the same way twice', () => {
+  for (const id of ['hero-mang', 'folk6']) {
+    const sum = (m) => m.verts().reduce((s, v) => s + v.p.x * 3 + v.p.y * 5 + v.p.z * 7 + v.col.r, 0);
+    assert.equal(sum(actorDef(id).model(0).mesh), sum(model(id).mesh));
+  }
+});
+
+test('all animations and moods give sane channels, and no foot goes through the ground', () => {
+  for (const id of KINDS) {
+    const m = measure(CAST[id]), { rig } = model(id), p = [0, 0, 0];
+    for (const anim of ANIMS) for (const mood of MOODS) {
+      const a = actor({ anim, mood, duration: DURATION[anim] ?? Infinity });
+      for (let i = 0; i < 12; i++) {
+        a.time += 0.13; a.animTime += 0.13;
+        pose(id, a);
+        const lid = out[CH.lid] % LID_TURN;
+        assert.ok(out.every(Number.isFinite) && Number.isFinite(BODY.lift + BODY.roll + BODY.pitch), `${id} ${anim}`);
+        assert.ok(lid > -0.01 && lid < 1.2 && Math.abs(out[CH.brow]) < 1.3 && out[CH.mouth] <= 1 && out[CH.mouth] >= -0.5, `${id} ${anim} ${mood}`);
+        for (const [side, x] of [['L', 1], ['R', -1]]) {
+          p[0] = x * m.hip.x; p[1] = 0.02; p[2] = 0.01;
+          rigPoint(rig, p, rig.index[`knee${side}`], 1, out);
+          assert.ok(p[1] + BODY.lift > -0.045, `${id} ${anim}: a foot ${p[1] + BODY.lift} under the ground`);
+        }
+      }
+    }
+  }
+});
+
+test('feet hold still while they carry: walking, jogging and running do not slide', () => {
+  const p = [0, 0, 0], dt = 1 / 120;
+  for (const [id, speed] of [['hero-mang', 1.4], ['hero-mang', 4.5], ['hero-dong', 7], ['tiansui', 1.4], ['tianapo', 0.8], ['dingxiaohe', 1.4], ['folk1', 1.4]]) {
+    const m = measure(CAST[id]), { rig } = model(id), a = actor({ speed }), def = actorDef(id), last = { L: null, R: null };
+    let still = 0, held = 0;
+    for (let i = 0; i < 480; i++) {
+      a.time += dt; a.phase += (speed * dt) / def.stride;
+      pose(id, a);
+      if (i < 120) continue;
+      for (const [side, x] of [['L', 1], ['R', -1]]) {
+        p[0] = x * m.hip.x; p[1] = 0; p[2] = 0;
+        rigPoint(rig, p, rig.index[`knee${side}`], 1, out);
+        const y = p[1] + BODY.lift, z = p[2] + a.phase * def.stride, down = out[CH[`leg${side}`]] - out[CH[`knee${side}`]];
+        // The ankle turns over the heel or the toe, so only the flat part of a step has to be still.
+        if (last[side] && y < 0.008 && Math.abs(down) < 0.12) { held++; if (Math.abs(z - last[side][0]) / dt < 0.05 * speed) still++; }
+        last[side] = [z, y];
+      }
+    }
+    assert.ok(held > 8, `${id} at ${speed}: a foot is on the ground (${held})`);
+    assert.ok(still / held > 0.65, `${id} at ${speed}: ${still} of ${held} steps on the ground hold still`); // the rest: a foot about to lift
+  }
+});
+
+test('the mouth moves while talking and people blink; what the hand holds shows only when used', () => {
+  const a = actor({ anim: 'talk' }), mouth = new Set();
+  let blinks = 0;
+  for (let i = 0; i < 600; i++) { a.time += 1 / 60; a.animTime += 1 / 60; pose('chu', a); mouth.add(Math.round(out[CH.mouth] * 10)); if (out[CH.lid] > 0.8) blinks++; }
+  assert.ok(mouth.size >= 4 && blinks > 5 && blinks < 120, `${mouth.size} mouths, ${blinks} frames with closed eyes`);
+  for (const [anim, turns] of [['idle', 0], ['draw', 1], ['write', 1], ['phone', 2]]) assert.equal(Math.floor(pose('hero-mang', actor({ anim, animTime: 0.5, time: 0.5 }))[CH.lid] / LID_TURN + 1e-6), turns, anim);
+});
+
+test('from one animation to the next the lids stay on the eyes', () => {
+  const a = new Actor(actorDef('hero-mang'));
+  for (const anim of ['draw', 'idle', 'phone', 'write', 'draw', 'idle']) {
+    a.play(anim, { duration: DURATION[anim] ?? Infinity });
+    for (let i = 0; i < 30; i++) {
+      a.step(i % 3 ? 1 / 60 : 1 / 25);
+      const lid = a.pose[CH.lid] - Math.round(a.pose[CH.lid] / LID_TURN) * LID_TURN;
+      assert.ok(lid > -0.02 && lid < 1.1, `${anim} frame ${i}: ${lid}`);
+    }
+  }
+});
+
+test('only seeded chance, no clocks, no debugging left', () => {
+  const dir = new URL('../src/game/models/people/', import.meta.url), text = [...readdirSync(dir).map((f) => readFileSync(new URL(f, dir), 'utf8')), readFileSync(new URL('../people.js', dir), 'utf8')].join('\n');
+  assert.ok(!/Math\.random|Date\.now|performance\.|globalThis|fetch\(|eval\(/.test(text));
+});
+
+test('eyelids stay on the eyes while the hand holds a brush or a phone', () => {
+  const { mesh, rig } = model('hero-mang'), lid = rig.index.lidUp + 1, calm = new Float32Array(16), p = [0, 0, 0], q = [0, 0, 0];
+  for (const v of mesh.verts().filter((w) => w.g.bone === lid)) for (const turns of [1, 2]) {
+    calm.fill(0);
+    const w = Math.round(v.g.bw * 255) / 255; // as the buffer stores it
+    v.p.toArray(p); rigPoint(rig, p, lid - 1, w, calm);
+    calm[CH.lid] = turns * LID_TURN;
+    v.p.toArray(q); rigPoint(rig, q, lid - 1, w, calm);
+    assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.004);
+  }
+});
