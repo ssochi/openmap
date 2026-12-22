@@ -9,7 +9,7 @@ import { STICK, stickInput } from '../../explore/physics.js';
 const LOOK_MOUSE = 0.0028, LOOK_TOUCH = 0.0062; // rad per CSS px
 const MAX_MOVE = 140; // px per event: some browsers jump when the pointer is caught
 const CLICK = 5; // px a press may travel and still be a click
-const QUIET = 0.25; // s after a talk or battle in which act and jump are deaf: the key that closed it must not reopen it
+const QUIET = 0.25; // s after a talk or battle in which act and jump are deaf: the key that closed it must not reopen it (no talk is closed with the keys of the vehicles)
 const KEYS = { KeyE: 'act', KeyF: 'act', Enter: 'act', Space: 'jump', Escape: 'menu', Tab: 'menu', KeyM: 'menu', KeyQ: 'speed', KeyR: 'ride', KeyT: 'swap' };
 const MOVES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
 const NAMES = ['act', 'jump', 'menu', 'speed', 'ride', 'swap'];
@@ -149,7 +149,7 @@ export class Input {
     return b;
   }
 
-  press(name) { if (!FIELD.has(name) || (this.game.mode === 'field' && this.quiet <= 0)) this.queued[name] = true; }
+  press(name) { if (!FIELD.has(name) || (this.game.mode === 'field' && (this.quiet <= 0 || name === 'ride' || name === 'swap'))) this.queued[name] = true; }
 
   listen() {
     const { canvas, down, stick, drag, game } = this;

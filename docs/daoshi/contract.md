@@ -7,7 +7,7 @@
 
 ## game 对象（main.js）
 
-`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, ride, rig, companion, wild, wind, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
+`game.isTouch, mobile, mode, time, hour, engine, scene, camera, map, world, env, actors, ground, ui, audio, input, player, ride, rig, companion, wild, wind, beam, stage, story, store`；`on(type, fn)`, `emit(type, data)`, `wait(秒)`, `setMode(mode)`, `setHour(时, 秒)`。
 每帧顺序：input → player → ride（骑着时由它移动主角）→ wild → companion → stage → story → rig（写相机）→ ui → audio。
 mode：`field` 时玩家能走、野怪会来；`talk | battle | menu | cut` 时玩家停住、野怪不接触。谁改了 mode 谁负责改回。
 
@@ -67,7 +67,12 @@ spec：`{ kind, foe: { name, npc?: Actor, team, talismans, lines?: { start, win,
 - 骑着时 `player.update` 不动，`ride` 写 `player.state`、主角 Actor、车 Actor 和 `companion.carry()`；`player.speed`、`player.running` 照常可读。`player.teleport`、`walkTo`、mode 离开 `field`（`menu` 除外，只是停住）都会自动下车。`dismount` 的理由：`key swap walk moved hall water steep narrow` 或新的 mode。
 - 模型 `models/vehicles.js`：Actor `bike`、`moto`、`ride-slip`（折起的符），原点在两轮之间的地面，车头 +Z。读 `roll`（轮子转角，按真实路程）`pedal steer(-1..1，正为向左) lean(正为向左倒) pitch(正为抬头) susp(米，正为压下) fold(0 纸片..1 展开)`。`engine(0..1)` 是发动机抖动。导出 `VEHICLES[kind] = { seat, bars, pedals, guest, guestSize, guests, length, wheel, half, exhaust? }`（`guests[id]` 为 `null` 就是坐不下，在后头跟着跑）；`mount(车, 主角)` 把主角放上车座并填 `actor.ride`；`seatGuest(车, 伙伴)` 把伙伴放进筐或斗，坐不下返回 `false`。头盔是单独的 Actor `ride-helmet`，`on` 指向主角，要在主角之后加。`stub: true` 表示还是替身模型：主角用 `sit`、伙伴用 `down` 顶着，否则用 `ride-bike`/`ride-moto` 和 `ride`。
 - 主角动作 `ride-bike`、`ride-moto` 读 `actor.ride = { pedal, steer, lean, pitch, susp, bump, brake, speed, helmet }`；下车后 `actor.ride = null`。
-- 碰撞：车身是两三个圆，用 `ground.push` 推出来，人用 `folk.keep`；贴着滑、撞上晃一下。走不动超过 2.2 秒就下车，不会卡死。
+- 碰撞：车身是两三个圆，用 `ground.push` 推出来，人用 `folk.keep`；贴着滑、撞上晃一下。想走的方向明明通、却被杆子或墙角别住超过 0.4 秒，`lift()` 找最近一处放得下的位置，`haul()` 用 0.36 秒把车抬过去（小跳一下）；真走不动超过 3 秒才下车。
+- 方向：摇杆以镜头为准，但镜头还在追车头时，“往前”就是车头方向（`ahead(rig)`）；玩家自己转过镜头 1 秒内、偏得很多、或速度低于 2 m/s 时仍以镜头为准。
+- 对话、战斗刚结束的 0.25 秒里 `act`、`jump` 不响应，`ride`、`swap` 照常响应。
+- `models/yao/ride.js` 的 `leanOut(actor, v)`：坐筐里的伙伴每 7 秒往一侧探一次身子，停车时不探。
+- `field/beam.js`（`game.beam`）：天黑后车灯照在路上的一片光，贴着地面，把已画好的颜色提亮；不是 three.js 的灯，一次绘制，白天不画。
+- 听声音：`node tools/game-sound.mjs ride`，录发动机怠速、起步、全速、滑行、收车，有配乐和无配乐各一份。
 - `field/wind.js`：高速时的风丝和花瓣，一次绘制。
 
 ## 剧情 `story/`

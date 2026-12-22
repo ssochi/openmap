@@ -80,7 +80,7 @@ void main() {
   /** Behind a wheel: k = how much of it. */
   tyre(x, y, z, vx, vz, k, kind) {
     const { r } = this, color = kind === 'grass' ? GRASS : kind === 'stone' ? STONE : EARTH;
-    this.one(x + r.range(-0.12, 0.12), y + (kind === 'grass' ? 0.3 : 0.08), z + r.range(-0.12, 0.12), vx + r.range(-0.5, 0.5), r.range(0.5, 1) * k, vz + r.range(-0.5, 0.5), 0.5, r.range(0.34, 0.56) * k, r.range(0.5, 0.8), color, kind === 'stone' ? 0.26 : 0.6, 1);
+    this.one(x + r.range(-0.12, 0.12), y + (kind === 'grass' ? 0.3 : 0.08), z + r.range(-0.12, 0.12), vx + r.range(-0.5, 0.5), r.range(0.5, 1) * k, vz + r.range(-0.5, 0.5), 0.5, r.range(0.34, 0.56) * k, r.range(0.5, 0.8), color, kind === 'stone' ? 0.24 : 0.42, 1);
   }
 
   /** Out of an exhaust. */

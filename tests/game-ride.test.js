@@ -5,8 +5,10 @@ import * as town from '../maps/yunjiao.js';
 import { Actor, actorDef } from '../src/game/actors.js';
 import '../src/game/models/index.js';
 import { VEHICLES } from '../src/game/models/vehicles.js';
+import { Beam } from '../src/game/field/beam.js';
 import { Companion } from '../src/game/field/companion.js';
 import { createGround } from '../src/game/field/ground.js';
+import { Input } from '../src/game/field/input.js';
 import { Player } from '../src/game/field/player.js';
 import { DEEP, RIDE, Ride } from '../src/game/field/ride.js';
 import { CHASE, WildSim } from '../src/game/field/wildSim.js';
@@ -380,6 +382,59 @@ test('the real story on the real ground: given, ridden, talked, fought, saved, l
   assert.equal(h.ride.kind, null, 'he starts on foot');
   h.press('ride');
   assert.equal(h.ride.kind, 'moto');
+  // Whoever leaves the town by the tea road without ever passing the shop is called back as well.
+  const t = open(20, 45, 0);
+  await t.story.begin();
+  t.story.jump('parcel');
+  delete t.state.flags.bike; delete t.state.flags.moto; delete t.state.flags.ride;
+  t.player.teleport(20, 45, 0);
+  await t.live(9, () => { t.rig.yaw = 0; t.input.move.y = t.mode === 'field' && !t.state.flags.bike ? 1 : 0; t.input.run = true; });
+  await t.live(8);
+  assert.ok(t.state.flags.bike && t.mode === 'field', `called back at ${[t.player.x, t.player.z].map(Math.round)}`);
+});
+
+test('wedged with a post between wheel and tub: he lifts it round, whichever way he wants to go', async () => {
+  const ground = await valley();
+  for (const yaw of [0.65, 2, -1, 3.5]) {
+    const g = world(ground, { x: 13.5, z: 124.2, yaw: 0.65 }); // the signpost on the tea hill
+    assert.ok(g.ride.mount('moto'));
+    g.input.move.y = 1; g.rig.yaw = yaw;
+    let jump = 0, x = g.ride.x, z = g.ride.z;
+    g.run(5, () => { jump = Math.max(jump, Math.hypot(g.ride.x - x, g.ride.z - z)); x = g.ride.x; z = g.ride.z; });
+    assert.equal(g.ride.kind, 'moto');
+    assert.ok(Math.hypot(g.ride.x - 13.5, g.ride.z - 124.2) > 5, `away towards ${yaw}`);
+    assert.ok(jump < 0.7, `carried, not beamed: ${jump}`);
+  }
+});
+
+test('straight on is where the nose points while the lens still swings round; a hand on the lens leads', () => {
+  const g = world(flat(), { x: 100 }), { ride: r } = g;
+  r.mount('moto'); r.speed = 10; r.yaw = 0.6; g.rig.yaw = 0; g.rig.hold = 3;
+  g.input.move = { x: 0, y: 1 };
+  assert.ok(Math.abs(r.ahead(g.rig) - 0.51) < 0.02);
+  g.input.move = { x: 1, y: 0.2 };
+  assert.equal(r.ahead(g.rig), 0, 'to the side means to the side of the picture');
+  g.input.move = { x: 0, y: 1 }; g.rig.hold = 0.3;
+  assert.equal(r.ahead(g.rig), 0);
+  g.rig.hold = 3; r.yaw = 2;
+  assert.equal(r.ahead(g.rig), 0, 'turning back is turning back');
+});
+
+test('the keys of the vehicles work at once after a talk, the key that closed it does not', () => {
+  const pad = { quiet: 0.2, queued: {}, game: { mode: 'field' } };
+  for (const n of ['ride', 'swap', 'act', 'jump']) Input.prototype.press.call(pad, n);
+  assert.deepEqual(pad.queued, { ride: true, swap: true });
+  pad.queued = {}; pad.game.mode = 'talk'; Input.prototype.press.call(pad, 'ride');
+  assert.deepEqual(pad.queued, {});
+});
+
+test('the lamp lies on the road at night and is nothing by day', () => {
+  const list = [], b = new Beam({ add: (o) => list.push(o) }), hill = flat({ heightAt: (x, z) => z * 0.1, waterAt: () => -9 });
+  b.update(0, hill, 0, 0, 0);
+  assert.equal(list[0].visible, false);
+  b.update(1, hill, 0, 0, 0, 4);
+  assert.ok(list.length === 1 && list[0].visible);
+  for (let i = 0; i < b.pos.length; i += 3) { assert.ok(Math.abs(b.pos[i + 1] - b.pos[i + 2] * 0.1 - 0.05) < 1e-5); assert.ok(b.pos[i + 2] > 0.8 && b.pos[i + 2] < 15.1 && Math.abs(b.pos[i]) < 4.1); }
 });
 
 test('whoever wants less motion gets no streaks and no swinging lens', () => {

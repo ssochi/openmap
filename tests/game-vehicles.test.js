@@ -9,6 +9,7 @@ import { CAST } from '../src/game/models/people/cast.js';
 import { measure } from '../src/game/models/people/body.js';
 import { ACT } from '../src/game/models/yao/motion.js';
 import { VEHICLES, mount, rollOf, seatGuest } from '../src/game/models/vehicles.js';
+import { leanOut } from '../src/game/models/yao/ride.js';
 import { icon } from '../src/game/ui/icons.js';
 
 const KINDS = ['bike', 'moto'], HEROES = ['hero-mang', 'hero-dong'], GUESTS = 'zaobeng zaobeng2 weishan jieke wulian dingdang juedun dengdengta dudeng suisui qingji'.split(' ');
@@ -155,9 +156,21 @@ test('companions sit in the basket and the sidecar, lean with it and feel the wi
     }
     if (!fits) continue;
     const spot = place(v, [0, 1, 2].map((i) => VEHICLES[kind].guest[i] + (fits.at?.[i] ?? 0)));
-    assert.ok(far(spot, [g.x, g.y, g.z]) < 0.03 && g.yaw === v.yaw && g.scale === (fits.scale ?? 1), `${id} on the ${kind}`);
+    assert.ok(far(spot, [g.x, g.y, g.z]) < 0.03 + 0.13 * Math.abs(g.ride.out) && g.yaw === v.yaw && g.scale === (fits.scale ?? 1), `${id} on the ${kind}`);
     assert.ok(bob > 0.25, `${id}: the wind plays with its ears (${bob})`);
   }
+});
+
+test('every now and then it hangs out at the side of the basket, on both sides, never at a halt', () => {
+  let left = 0, right = 0, last = null;
+  for (let t = 0; t < 28; t += 1 / 30) {
+    const o = leanOut({ time: t, seed: 0.3 }, 9);
+    assert.ok(Math.abs(o) <= 1 && (last === null || Math.abs(o - last) < 0.2), `smooth at ${t}`);
+    if (o > 0.9) left++; if (o < -0.9) right++;
+    last = o;
+    assert.equal(Math.abs(leanOut({ time: t, seed: 0.3 }, 1)), 0);
+  }
+  assert.ok(left > 60 && right > 60 && left + right < 500);
 });
 
 test('the interface has a picture for each', () => {
