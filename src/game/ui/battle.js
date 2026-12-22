@@ -281,7 +281,7 @@ export class BattleUI {
         y.status = null;
         v.active = event.index;
         plate.set(this.front(side));
-        if (side === 'foe') this.showOwn();
+        if (side === 'foe') { this.showOwn(); this.habit.hidden = true; } // its own line comes with the next choice
         this.caption(side === 'me' ? `${yaoName(this.front(side))}，上！` : `${this.foeName ? `${this.foeName}换上` : '又来一只'}${yaoName(this.front(side))}`);
         break;
       }

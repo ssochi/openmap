@@ -463,6 +463,10 @@ test('battle: the screen says what the other one is up to, how much it hurts, an
   assert.ok(after < before && after > 0, `${before} -> ${after}`);
   for (let i = 0; i < 3; i++) await s.press('KeyZ'); // on and off again: explained once, never an error
   assert.equal(Number(/约疼 (\d+)/.exec(s.text())[1]), before);
+  state.foe.team.push(createYao('dingdang', 8));
+  s.ui.battle.sync(state);
+  s.ui.battle.show({ type: 'switch', side: 'foe', index: 1 });
+  assert.ok(s.one('.habit').hidden, 'the habit of the one who left');
 });
 
 test('battle: what the stage forbids stays forbidden with a talisman in hand', async () => {
