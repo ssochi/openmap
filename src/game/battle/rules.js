@@ -108,7 +108,7 @@ export function catchChance(state, grade = 'ok') {
  */
 export function legal(state, plan = {}) {
   const { me, foe } = state, a = active(me), b = active(foe), over = !!state.over, wait = over || state.needReplace;
-  const cost = plan.talisman ? TALISMANS[plan.talisman].qi : 0, qi = me.qi - cost, stuck = over ? '已经结束了' : '先换一只上场';
+  const cost = TALISMANS[plan.talisman]?.qi ?? 0, qi = me.qi - cost, stuck = over ? '已经结束了' : '先换一只上场';
   const guarded = foe.talismans.some((t) => t.id === 'hu') && state.intent?.talisman === 'hu';
   const moves = a.moves.map((id) => {
     const m = MOVES[id], ok = !wait && m.qi <= qi;
