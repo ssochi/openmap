@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SphereGeometry } from 'three';
+import { ShaderLib, SphereGeometry } from 'three';
 import { SURFACES, SURFACE_NAMES, occlusion, surfaceId, surfaceUniforms } from '../src/render/surfaces.js';
 import { box, merge, uvSphere } from '../src/modeler/index.js';
 import { makeMaterial } from '../src/render/materials.js';
@@ -20,6 +20,24 @@ test('a material with a surface has its own program, one without stays as it was
   assert.equal(iron.userData.lit.uOmSurface.value, surfaceId('iron'));
   assert.notEqual(plain.customProgramCacheKey(), iron.customProgramCacheKey());
   assert.equal(clay.customProgramCacheKey(), iron.customProgramCacheKey());
+});
+
+test('things without a surface pay nothing: their shader text knows nothing of surfaces', () => {
+  const text = (desc) => {
+    const shader = { uniforms: {}, vertexShader: ShaderLib.toon.vertexShader, fragmentShader: ShaderLib.toon.fragmentShader };
+    makeMaterial(desc, { vertexColors: true }).onBeforeCompile(shader);
+    return shader.vertexShader + shader.fragmentShader;
+  };
+  assert.doesNotMatch(text({ color: '#ffffff', detail: 'rock' }), /olSurf|vOmSurface|olSlope|olNoiseD/);
+  assert.match(text({ color: '#ffffff', surface: 'brass' }), /olSurfacePaint/);
+});
+
+test('the table: ring and lens share a number, so do metal and shine', () => {
+  for (const [name, s] of Object.entries(SURFACES)) {
+    assert.ok(!(s.ring && s.lens) && !(s.metal && s.shine), name);
+    assert.ok(!s.pattern || (s.size >= 0.03 && s.paint <= 0.2), `${name}: patterns are broad and faint`);
+  }
+  assert.equal(surfaceUniforms.uOmSurfaces.value[surfaceId('glow') * 3].w, -1);
 });
 
 test('occlusion: an open ball is light on top and dark where it meets the ground', () => {

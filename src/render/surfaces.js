@@ -35,12 +35,13 @@ export const SURFACES = {
   leather: { soft: 0.2, spec: 0.5, gloss: 14, sky: 0.12, sub: 0.1, pattern: 'tone', size: 0.09, paint: 0.12 },
   iron: { soft: 0.14, spec: 0.4, gloss: 20, metal: 0.6, pattern: 'dents', size: 0.07, paint: 0.08, relief: 0.0022 },
   brass: { soft: 0.14, spec: 1.3, gloss: 60, metal: 1, pattern: 'tone', size: 0.12, paint: 0.05 },
-  enamel: { soft: 0.18, spec: 1.2, gloss: 110, sky: 0.4, sub: 0.08 },
+  enamel: { soft: 0.18, spec: 1.2, gloss: 150, sky: 0.4, sub: 0.08 },
+  print: { soft: 0.18, spec: 0.12, gloss: 150, sky: 0.3, sub: 0.08 }, // a picture under the glaze: the highlight goes round it
   clay: { soft: 0.24, fuzz: 0.15, sub: 0.2, spec: 0.14, gloss: 9, pattern: 'tone', size: 0.13, paint: 0.1 },
   horn: { soft: 0.2, spec: 0.5, gloss: 26, sky: 0.12, sub: 0.45, pattern: 'tone', size: 0.08, paint: 0.05 },
   shell: { soft: 0.16, spec: 1, gloss: 70, sky: 0.25, sub: 0.25, pattern: 'tone', size: 0.08, paint: 0.09 },
   leaf: { soft: 0.26, spec: 0.35, gloss: 12, sub: 0.6, sky: 0.08, pattern: 'tone', size: 0.08, paint: 0.09 },
-  wood: { soft: 0.2, spec: 0.14, gloss: 10, sub: 0.1, pattern: 'strands', size: 0.07, paint: 0.16, relief: 0.0012 },
+  wood: { soft: 0.2, spec: 0.14, gloss: 10, sub: 0.1, pattern: 'strands', size: 0.07, paint: 0.2, relief: 0.0012 },
   straw: { soft: 0.26, fuzz: 0.5, sub: 0.3, pattern: 'strands', size: 0.035, paint: 0.14, relief: 0.001 },
   rubber: { soft: 0.22, spec: 0.45, gloss: 9, sky: 0.12 },
   wet: { soft: 0.26, spec: 2, gloss: 160, sky: 0.3, lens: 0.3 }, // noses, tongues, dew
@@ -159,8 +160,8 @@ vec3 olMirror(vec3 r) {
 /** Polished metal as a painter does it: three tones of its own colour, laid out by what it mirrors. */
 vec3 olMetal(vec3 albedo, vec3 r, float sun) {
   float tone = mix(0.14 + 0.34 * smoothstep(-0.2, -0.95, r.y), mix(0.82, 0.46, smoothstep(0.1, 0.8, r.y)), smoothstep(-0.2, 0.16, r.y)) + sun * 0.4;
-  float top = max(albedo.r, max(albedo.g, albedo.b));
-  vec3 deep = mix(albedo, albedo * albedo / max(top, 0.05), 0.75) * vec3(0.62, 0.5, 0.52), pale = mix(albedo, vec3(1.0, 0.97, 0.88), 0.42) * 1.15;
+  float top = max(albedo.r, max(albedo.g, albedo.b)), grey = min(albedo.r, min(albedo.g, albedo.b)) / max(top, 0.01);
+  vec3 deep = mix(albedo, albedo * albedo / max(top, 0.05), 0.75) * vec3(0.62, 0.5, 0.52), pale = mix(albedo, mix(vec3(1.0, 0.97, 0.88), vec3(0.84, 0.95, 1.12), grey), 0.42) * 1.15;
   return mix(mix(deep, albedo, smoothstep(0.1, 0.6, tone)), pale, smoothstep(0.62, 1.2, tone));
 }
 `;
@@ -215,7 +216,7 @@ export const SURFACE_LIGHT = /* glsl */ `
   // Highlight: a soft sheen, or a small shape with a clean edge and a faint halo; combed hair wears it as a ring.
   if (olSurfA.x > 0.0) {
     // A painter puts the highlight high, on the shoulder of a form: the front, with its print or face, stays clean.
-    vec3 H = normalize(L + olV + vec3(0.0, 0.3 * crisp, 0.0)), hue = mix(vec3(1.0), mix(sqrt(albedo), vec3(1.0), 0.15), 1.0 - crisp * (1.0 - metal));
+    vec3 H = normalize(L + olV + vec3(0.0, 0.2 * crisp, 0.0)), hue = mix(vec3(1.0), mix(sqrt(albedo), vec3(1.0), 0.15), 1.0 - crisp * (1.0 - metal));
     float nh = clamp(dot(olN, H), 0.0, 1.0), s;
     if (olSurfC.z > 0.0) {
       // Light along the strands: the ring follows the turn of the head, each lock lifts it a little.
@@ -224,6 +225,7 @@ export const SURFACE_LIGHT = /* glsl */ `
     } else {
       float lobe = pow(nh, olSurfA.y);
       s = mix(lobe * 0.6, smoothstep(0.32, 0.55, lobe) + 0.12 * pow(nh, olSurfA.y * 0.12), crisp);
+      s *= mix(1.0, 0.4 + 0.6 * smoothstep(0.05, 0.5, olN.y), crisp); // no long streak down an upright cup
     }
     olShine += uSunColor * hue * (s * olSurfA.x * 0.22 * olSunVis * smoothstep(-0.05, 0.15, ndl) * ao);
   }
