@@ -725,6 +725,50 @@ test('PlayerControls: touch joystick, look and buttons', () => {
   controls.dispose();
 });
 
+test('PlayerControls: 快 flies four times as fast by touch and does not carry over between modes', () => {
+  const { canvas, layer, controls, run } = setup({ touch: true });
+  const root = layer.find('omc-root'), btn = root.find('omc-run');
+  const press = () => { btn.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch' }); btn.dispatch('pointerup', { pointerId: 1, pointerType: 'touch' }); };
+  press();
+  controls.setMode('fly');
+  assert.ok(btn.textContent === '快' && btn.getAttribute('aria-pressed') === 'false', 'running does not start a flight at 100 m/s');
+  canvas.dispatch('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 500 });
+  canvas.dispatch('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 100, clientY: 380 });
+  run(30);
+  const slow = controls.state.speed;
+  press();
+  run(60);
+  assert.ok(btn.getAttribute('aria-pressed') === 'true' && controls.state.speed > slow * 3, `${slow} -> ${controls.state.speed}`);
+  controls.setMode('walk');
+  assert.ok(btn.textContent === '跑' && btn.getAttribute('aria-pressed') === 'false');
+  controls.dispose();
+});
+
+test('PlayerControls: suspended (dialogs, bench) ignores pointers and buttons; a drive keeps its own pace', () => {
+  const { canvas, layer, camera, controls, run } = setup({ touch: true });
+  const btn = layer.find('omc-root').find('omc-run');
+  btn.dispatch('pointerdown', { pointerId: 1, pointerType: 'touch' });
+  btn.dispatch('pointerup', { pointerId: 1, pointerType: 'touch' });
+  controls.suspended = true;
+  controls.drive = { forward: 1 };
+  canvas.dispatch('pointerdown', { pointerId: 2, pointerType: 'touch', clientX: 600, clientY: 300 });
+  canvas.dispatch('pointermove', { pointerId: 2, pointerType: 'touch', clientX: 700, clientY: 300 });
+  btn.dispatch('click', { detail: 0 });
+  const heading = controls.state.heading;
+  run(60);
+  near(controls.state.speed, 4.5, 1e-9, 'the walk of the bench does not run');
+  near(controls.state.heading, heading, 1e-9, 'no look drag');
+  controls.drive = null;
+  controls.setMode('orbit');
+  assert.equal(controls.orbit.enabled, false);
+  const at = camera.position.clone();
+  run(30);
+  near(camera.position.distanceTo(at), 0, 1e-6);
+  controls.suspended = false;
+  assert.equal(controls.orbit.enabled, true);
+  controls.dispose();
+});
+
 test('PlayerControls: lockPointer never throws and resolves false on failure', async () => {
   const { doc, canvas, controls } = setup();
   const lockOk = (el) => { doc.pointerLockElement = el; doc.dispatch('pointerlockchange'); return Promise.resolve(); };

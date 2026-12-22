@@ -161,5 +161,5 @@ test('modeKeys: every mode explains its own controls', () => {
   assert.match(text('fly', false), /空格上升.*Q下降/);
   assert.match(text('orbit', false), /拖动鼠标旋转.*滚轮缩放/);
   assert.match(text('orbit', true), /单指拖动旋转.*双指缩放/);
-  assert.match(text('fly', true), /左侧拖动移动/);
+  assert.match(text('fly', true), /左侧拖动移动.*快/);
 });

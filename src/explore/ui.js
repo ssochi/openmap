@@ -93,7 +93,7 @@ export function modeKeys(mode, isTouch = false) {
   if (isTouch) {
     if (mode === 'orbit') return [{ keys: ['*单指拖动'], text: '旋转' }, { keys: ['*双指'], text: '缩放、平移' }];
     const move = [{ keys: ['*左侧拖动'], text: '移动' }, { keys: ['*右侧拖动'], text: '环顾' }];
-    return [...move, mode === 'fly' ? { keys: ['*升', '*降'], text: '升降', more: true } : { keys: ['*跳', '*跑'], text: '跳跃、奔跑', more: true }];
+    return [...move, mode === 'fly' ? { keys: ['*升', '*降', '*快'], text: '升降、加速', more: true } : { keys: ['*跳', '*跑'], text: '跳跃、奔跑', more: true }];
   }
   const modes = { keys: ['1', '2', '3'], text: '切换模式', more: true };
   const hide = { keys: ['H'], text: '隐藏界面' };
@@ -149,13 +149,13 @@ export function formatPerf(p = {}) {
   return lines;
 }
 
-/** Table rows of a bench report: [title, fps, p95 ms, p99 ms, % over 33 ms, mean scale] per map. */
+/** Table rows of a bench report: [title (+ interruptions), fps, p95 ms, p99 ms, % over 33 ms, mean scale] per map. */
 export function benchRows(report) {
   const maps = report && Array.isArray(report.maps) ? report.maps : [];
   const f = (v, d = 1) => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '–');
   return maps.map((m) => (m.error
     ? [m.title || m.id || '?', '失败', '–', '–', '–', '–']
-    : [m.title || m.id, f(m.fps), f(m.frameMs?.p95), f(m.frameMs?.p99), `${f(m.pctOver33)}%`, f(m.scale?.mean, 2)]));
+    : [`${m.title || m.id}${m.interruptions ? `（中断 ${m.interruptions} 次）` : ''}`, f(m.fps), f(m.frameMs?.p95), f(m.frameMs?.p99), `${f(m.pctOver33)}%`, f(m.scale?.mean, 2)]));
 }
 
 /** { message, detail } of an Error, ErrorEvent, PromiseRejectionEvent, string or anything else. */
@@ -301,7 +301,7 @@ font:13px/1.45 ${FONT};color:var(--omu-t1);letter-spacing:.01em;
 .omu-th{min-width:0;font-size:26px;line-height:1.15;font-weight:600;letter-spacing:.08em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .omu-sub{margin-top:3px;font-size:12.5px;color:var(--omu-t2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .omu-modes{display:flex;gap:6px;margin-top:12px}
-.omu-mode{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 8px 0 12px;border-radius:999px;border:1px solid var(--omu-ln);background:rgba(255,244,226,.05);color:var(--omu-t2);font-size:12.5px;letter-spacing:.08em;transition:background .15s,color .15s,border-color .15s}
+.omu-mode{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 8px 0 12px;border-radius:999px;border:1px solid var(--omu-ln);background:rgba(255,244,226,.05);color:var(--omu-t2);font-size:12.5px;letter-spacing:.08em;transition:background .15s,color .15s,border-color .15s}
 .omu-mode:hover{background:rgba(255,244,226,.1);color:var(--omu-t1)}
 .omu-mode[aria-pressed="true"]{background:var(--omu-ac);border-color:transparent;color:var(--omu-aci);font-weight:600}
 .omu-k{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 3px;border-radius:4px;border:1px solid var(--omu-ln2);font-size:10px;line-height:1;font-weight:400;color:var(--omu-t3);font-variant-numeric:tabular-nums;letter-spacing:0}
@@ -344,7 +344,7 @@ font:13px/1.45 ${FONT};color:var(--omu-t1);letter-spacing:.01em;
 .omu-pbody::-webkit-scrollbar{width:10px}
 .omu-pbody::-webkit-scrollbar-thumb{background:rgba(255,244,226,.18);border-radius:10px;border:3px solid transparent;background-clip:padding-box}
 .omu-grab{display:none}
-.omu-scrim{position:absolute;inset:0;z-index:34;visibility:hidden} /* transparent: the scene stays visible, a tap on it closes the sheet */
+.omu-scrim{position:absolute;inset:0;z-index:34;visibility:hidden;touch-action:none} /* transparent: the scene stays visible, a tap on it closes the sheet */
 .omu-root[data-omu-layout="sheet"].omu-panel-open .omu-scrim{visibility:visible;pointer-events:auto}
 .omu-root[data-omu-layout="sheet"].omu-panel-open:not(.omu-rsheet) .omu-title{opacity:0;visibility:hidden;transition:opacity .2s ease,visibility 0s .2s}
 .omu-root[data-omu-layout="sheet"] .omu-panel{left:0;right:0;top:auto;bottom:0;width:auto;max-width:560px;max-height:52%;margin:0 auto;border-radius:18px 18px 0 0;border-bottom:0;padding-bottom:var(--omu-sb);background:var(--omu-g2);transform:translateY(calc(100% + 30px));visibility:hidden;transition:transform .32s cubic-bezier(.2,.8,.2,1),visibility 0s .32s}
@@ -445,10 +445,12 @@ font:13px/1.45 ${FONT};color:var(--omu-t1);letter-spacing:.01em;
 @media (max-width:719.98px){.omu-hint .omu-opt{display:none}}
 .omu-root[data-omu-layout="side"].omu-panel-open .omu-hint,.omu-root[data-omu-layout="side"].omu-panel-open:not(.omu-hidden) .omu-toast{left:calc((100% - var(--omu-pw) - 2*var(--omu-m) - var(--omu-sr)) / 2);max-width:calc(100% - var(--omu-pw) - 4*var(--omu-m))}
 @media (max-width:1199.98px){.omu-root[data-omu-layout="side"].omu-panel-open .omu-hint .omu-opt{display:none}}
-.omu-toast{position:absolute;z-index:65;left:50%;bottom:calc(66px + var(--omu-sb));max-width:calc(100% - 32px);padding:8px 16px;border-radius:999px;background:var(--omu-g2);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--omu-ln2);box-shadow:0 10px 28px -14px rgba(0,0,0,.6);font-size:12.5px;line-height:18px;letter-spacing:.05em;color:var(--omu-t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none;opacity:0;visibility:hidden;transform:translate(-50%,8px);transition:opacity .2s ease,transform .2s ease,visibility 0s .2s}
+.omu-toast{position:absolute;z-index:65;left:50%;bottom:calc(66px + var(--omu-sb));max-width:calc(100% - 32px);padding:8px 16px;border-radius:18px;background:var(--omu-g2);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border:1px solid var(--omu-ln2);box-shadow:0 10px 28px -14px rgba(0,0,0,.6);font-size:12.5px;line-height:18px;letter-spacing:.05em;color:var(--omu-t1);width:max-content;overflow:hidden;text-align:center;pointer-events:none;opacity:0;visibility:hidden;transform:translate(-50%,8px);transition:opacity .2s ease,transform .2s ease,visibility 0s .2s}
 .omu-toast.omu-on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .2s ease,transform .2s ease}
 .omu-touch .omu-hint,.omu-touch .omu-toast{max-width:calc(100% - 440px - var(--omu-sl) - var(--omu-sr))}
-@media (max-width:679.98px){
+@media (max-width:679.98px){.omu-touch .omu-hint,.omu-touch .omu-toast{max-width:calc(100% - 360px - var(--omu-sl) - var(--omu-sr))}}
+/* upright phones: above the stick and the buttons; on their side the middle of the bottom edge is free */
+@media (max-width:559.98px),(max-width:679.98px) and (orientation:portrait){
 .omu-touch .omu-hint{bottom:calc(234px + var(--omu-sb));max-width:calc(100% - 32px)}
 .omu-touch .omu-toast{bottom:calc(276px + var(--omu-sb));max-width:calc(100% - 32px)}}
 
@@ -519,8 +521,10 @@ font:13px/1.45 ${FONT};color:var(--omu-t1);letter-spacing:.01em;
 .omu-bench>span{min-width:0;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
 .omu-bench .omu-btn{flex:none;height:30px;border-radius:999px}
 .omu-benching .omu-hint{display:none}
+.omu-benching::before{content:"";position:absolute;inset:0;z-index:5;pointer-events:auto;touch-action:none} /* over the scene and the HUD, under the pill: touches would spoil the run */
 .omu-touch .omu-bench{max-width:calc(100% - 440px - var(--omu-sl) - var(--omu-sr))}
-@media (max-width:679.98px){.omu-touch .omu-bench{bottom:calc(234px + var(--omu-sb));max-width:calc(100% - 32px)}}
+@media (max-width:679.98px){.omu-touch .omu-bench{max-width:calc(100% - 360px - var(--omu-sl) - var(--omu-sr))}}
+@media (max-width:559.98px),(max-width:679.98px) and (orientation:portrait){.omu-touch .omu-bench{bottom:calc(234px + var(--omu-sb));max-width:calc(100% - 32px)}}
 .omu-bres{position:absolute;inset:0;z-index:46;display:flex;align-items:center;justify-content:center;padding:calc(16px + var(--omu-st)) calc(16px + var(--omu-sr)) calc(16px + var(--omu-sb)) calc(16px + var(--omu-sl));background:rgba(5,9,13,.6);pointer-events:auto}
 .omu-bcard{display:flex;flex-direction:column;gap:12px;width:min(680px,100%);max-height:100%;padding:20px 22px;background:var(--omu-g2);animation:omu-in .3s cubic-bezier(.2,.8,.2,1) both}
 .omu-bcard h2{flex:1;font-size:18px;font-weight:600;letter-spacing:.24em}
@@ -724,10 +728,9 @@ export function createUI({ root, isTouch = false, lite = false, maps = [], initi
     h('span', null, '速度 ', sSpeed, ' m/s'),
     h('span', null, '海拔 ', sAlt, ' m'),
     h('span', null, '画质 ', sQuality));
-  modesEl.append(swimTag); // swimming is a state of the walk mode: it sits at the end of the chips
   const titleH = h('h1', { class: 'omu-th', text: cur ? cur.title : 'openmap' });
   const titleCard = h('div', { class: 'omu-title omu-glass omu-pe' },
-    h('div', { class: 'omu-trow' }, titleH, cur && cur.note ? h('span', { class: 'omu-badge', text: cur.note }) : null),
+    h('div', { class: 'omu-trow' }, titleH, cur && cur.note ? h('span', { class: 'omu-badge', text: cur.note }) : null, swimTag),
     cur && cur.subtitle ? h('p', { class: 'omu-sub', text: cur.subtitle, title: cur.subtitle }) : null,
     modesEl, statusEl);
   const perfEl = h('div', { class: 'omu-perf', 'aria-label': '性能信息', hidden: true });
@@ -1045,10 +1048,10 @@ export function createUI({ root, isTouch = false, lite = false, maps = [], initi
       [[gest('左侧拖动')], '移动（手指下出现摇杆）'],
       [[gest('右侧拖动')], '环顾四周'],
       [[gest('跳'), gest('跑')], '步行：跳跃 / 奔跑开关'],
-      [[gest('升'), gest('降')], '飞行：上升 / 下降'],
+      [[gest('升'), gest('降'), gest('快')], '飞行：上升 / 下降 / 四倍速开关'],
       [[gest('单指拖动')], '环绕：旋转视角'],
       [[gest('双指')], '环绕：张合缩放，平移移动'],
-      [[gest('右上 设置')], '时间、天气、视角、地图、画质；向下轻扫收起'],
+      [[gest('右上 设置')], '时间、天气、视角、地图、画质；向屏幕边缘轻扫标题栏，或点画面空白处收起'],
     ]],
   ];
   const helpCols = (list) => h('div', { class: 'omu-hcols' }, list.map(([title, rows]) => h('div', { class: 'omu-hcol' },

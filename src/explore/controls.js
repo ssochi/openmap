@@ -72,7 +72,7 @@ const CSS = `
 .omc-btn:focus-visible{outline:2px solid ${ACCENT};outline-offset:3px}
 .omc-btn.omc-active{transform:scale(.92);background:${ACCENT};border-color:${ACCENT};color:#1b1f24;text-shadow:none}
 .omc-btn[aria-pressed="true"]{background:${ACCENT};border-color:${ACCENT};color:#1b1f24;text-shadow:none}
-.omc-root[data-mode="walk"] .omc-jump,.omc-root[data-mode="walk"] .omc-run,
+.omc-root[data-mode="walk"] .omc-jump,.omc-root[data-mode="walk"] .omc-run,.omc-root[data-mode="fly"] .omc-run,
 .omc-root[data-mode="fly"] .omc-up,.omc-root[data-mode="fly"] .omc-down{display:flex}
 .omc-jump{right:0;bottom:0;width:78px;height:78px;font-size:27px}
 .omc-run{right:92px;bottom:7px}
@@ -280,13 +280,14 @@ export class PlayerControls {
     this._afterModeChange(prev);
   }
 
-  /** True while an overlay owns the input: keys are ignored and held ones released. */
+  /** True while an overlay or the bench owns the input: keys, pointers and touch buttons are ignored, held ones released. */
   get suspended() {
     return this._suspended;
   }
   set suspended(on) {
     this._suspended = !!on;
     if (on) this._releaseAll();
+    this.orbit.enabled = this._mode === 'orbit' && !on;
   }
 
   /**
@@ -461,6 +462,7 @@ export class PlayerControls {
     if (this._mode === prev) return;
     if (this._mode === 'orbit') this.unlockPointer();
     this._syncTouchMode();
+    this._setRun(false); // walking fast is no wish to fly at 100 m/s
     this._setCursor('grab');
     this._emit(this._mode);
   }
@@ -483,7 +485,7 @@ export class PlayerControls {
     o.target.set(tx, ty, tz);
     stopOrbitMotion(o);
     o.maxDistance = this._orbitReach();
-    o.enabled = true;
+    o.enabled = !this._suspended;
     o.update();
     this._panLift = null;
     this._orbitSpeed = 0;
@@ -630,8 +632,9 @@ export class PlayerControls {
     inp.forward = f;
     inp.right = r;
     inp.up = (k.has('Space') || k.has('KeyE') || this._holdUp ? 1 : 0) - (k.has('KeyQ') || k.has('KeyC') || this._holdDown ? 1 : 0);
-    inp.run = shift || this._runToggle || (this._stickId !== null && this._stick.run);
-    inp.boost = shift;
+    const toggled = this._runToggle && !auto; // a scripted walk keeps its own pace
+    inp.run = shift || toggled || (this._stickId !== null && this._stick.run);
+    inp.boost = shift || (mode === 'fly' && toggled);
     inp.yaw = this._yaw;
     inp.pitch = this._pitch;
     inp.speed = this.flySpeed;
@@ -725,7 +728,7 @@ export class PlayerControls {
     this._on(dom, 'wheel', (e) => {
       if (this._mode === 'orbit') return; // OrbitControls zooms
       e.preventDefault();
-      if (this._mode === 'fly') this.flySpeed = wheelFlySpeed(this.flySpeed, e.deltaY, e.deltaMode);
+      if (!this._suspended && this._mode === 'fly') this.flySpeed = wheelFlySpeed(this.flySpeed, e.deltaY, e.deltaMode);
     }, { passive: false });
     this._on(win, 'keydown', (e) => this._keyDown(e));
     this._on(win, 'keyup', (e) => {
@@ -759,7 +762,7 @@ export class PlayerControls {
 
   _pointerDown(e) {
     try { this.dom.focus({ preventScroll: true }); } catch { /* ignore */ }
-    if (this._mode === 'orbit' || this._locked) return;
+    if (this._suspended || this._mode === 'orbit' || this._locked) return;
     if (e.pointerType === 'touch' && this.touch) { this._touchStart(e); return; }
     if (e.pointerType !== 'touch' && e.button !== 0 && e.button !== 2) return;
     if (this._dragId !== null) return;
@@ -772,7 +775,7 @@ export class PlayerControls {
   }
 
   _pointerMove(e) {
-    if (this._mode === 'orbit') return;
+    if (this._suspended || this._mode === 'orbit') return;
     if (this._locked) {
       if (e.pointerType === 'touch') return;
       if (this._skipLockMove) { this._skipLockMove = false; return; }
@@ -869,6 +872,18 @@ export class PlayerControls {
     if (this._btn) for (const b of Object.values(this._btn)) b.classList.remove('omc-active');
   }
 
+  /** The 跑 / 快 button: running stays on until it is pressed again or the mode changes. */
+  _setRun(on) {
+    this._runToggle = on;
+    const b = this._btn?.run;
+    if (!b) return;
+    const fly = this._mode === 'fly';
+    b.textContent = fly ? '快' : '跑';
+    b.title = fly ? '四倍速（切换）' : '奔跑（切换）';
+    b.setAttribute('aria-label', b.title);
+    b.setAttribute('aria-pressed', String(on));
+  }
+
   _releaseAll() {
     this._keys.clear();
     this._jumpQueued = false;
@@ -917,6 +932,7 @@ export class PlayerControls {
     const press = (b, onDown, onUp) => {
       this._on(b, 'pointerdown', (e) => {
         e.preventDefault();
+        if (this._suspended) return;
         this._capture(b, e.pointerId);
         b.classList.add('omc-active');
         onDown?.();
@@ -931,16 +947,13 @@ export class PlayerControls {
       this._on(b, 'lostpointercapture', end);
       this._on(b, 'contextmenu', (e) => e.preventDefault());
     };
-    const toggleRun = () => {
-      this._runToggle = !this._runToggle;
-      run.setAttribute('aria-pressed', String(this._runToggle));
-    };
+    const toggleRun = () => { if (!this._suspended) this._setRun(!this._runToggle); };
     press(jump, () => { if (this._mode === 'walk') this._jumpQueued = true; });
     press(run, null, (e) => { if (e.type === 'pointerup') toggleRun(); });
     press(up, () => { this._holdUp = true; }, () => { this._holdUp = false; });
     press(down, () => { this._holdDown = true; }, () => { this._holdDown = false; });
     // Keyboard activation (Enter / Space on a focused button) arrives as a click with detail 0.
-    this._on(jump, 'click', (e) => { if (e.detail === 0 && this._mode === 'walk') this._jumpQueued = true; });
+    this._on(jump, 'click', (e) => { if (e.detail === 0 && this._mode === 'walk' && !this._suspended) this._jumpQueued = true; });
     this._on(run, 'click', (e) => { if (e.detail === 0) toggleRun(); });
   }
 

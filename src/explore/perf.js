@@ -144,6 +144,8 @@ export class SampleRing {
 
 // ------------------------------------------------------------------ frame pacing
 
+const SLOWEST_REFRESH = 1000 / 50; // ms
+
 /**
  * Caps the frame rate by rendering on every Nth display refresh: 60 / 90 / 120 Hz -> N = 2 / 3 / 4 for
  * 30 fps. The refresh period is measured from the requestAnimationFrame timestamps themselves (the
@@ -173,6 +175,24 @@ export class FramePacer {
   /** Display refresh rate estimate (Hz). */
   get refreshHz() {
     return 1000 / this.period;
+  }
+
+  /**
+   * Refresh period for deadlines (ms). When every frame keeps the page busy past several refreshes no short
+   * gap is left and `period` grows to the frame time; no display is that slow, so it counts as 50 Hz at most.
+   */
+  get refresh() {
+    return Math.min(this.period, SLOWEST_REFRESH);
+  }
+
+  /** Whether `period` can be a display's refresh period (see refresh). */
+  get measured() {
+    return this._n >= 4 && this.period <= SLOWEST_REFRESH * 1.05;
+  }
+
+  /** A rendered frame that came later than this after the previous one (ms) missed its slot. */
+  get deadline() {
+    return Math.max(this.enabled ? 1000 / this.fps : 0, this.every * this.refresh) + this.refresh / 2;
   }
 
   /** Feed every requestAnimationFrame timestamp (ms); true when this callback should render. */
@@ -268,21 +288,30 @@ export const DRS_DEFAULTS = Object.freeze({
   detailStep: 0.1,
   budget: 30, // ms: a p90 frame cost above this (or missed frames) steps down
   severe: 37.5, // ms: ... by the big step
-  up: 22, // ms: a p90 frame cost below this over the up window (and no missed frame) steps up
+  room: 29, // ms: a step up is tried when the cost expected after it stays below this
+  fixed: 0.3, // share of the cost that is assumed not to change with the scale / detail
+  idle: 18, // ms: a GPU that is done before this is not what makes a frame late
   evalEvery: 500, // ms between decisions
   downWindow: 1000, // ms of samples a down decision looks at
-  upWindow: 3000, // ms of good samples needed for a step up (doubles while it oscillates)
-  maxUpWindow: 24000,
-  calm: 30000, // ms without a step down that resets the up window
+  upWindow: 3000, // ms of good samples needed for a step up
   minGap: 2000, // ms between two changes (a failed step up is taken back after downWindow)
   missLimit: 2, // missed frames in the down window that count as an overload (4 = severe)
+  trial: 4000, // ms after a step up in which an overload means that the step failed
+  retry: 60000, // ms before a value that failed is tried again, doubling up to retryMax
+  retryMax: 600000,
 });
 
 /**
  * Dynamic-resolution controller. Feed it one sample per rendered frame (CPU ms of the frame and whether it
  * missed its deadline) plus GPU-busy samples when they arrive; update(t) returns a new { scale, detail }
- * when it decides to change something. Overload lowers the render scale to its floor first, then the
- * geometry detail; headroom restores detail first, then the scale (up to `max`).
+ * when it decides to change something.
+ *
+ * Down: an overloaded GPU lowers the render scale to its floor first, then the geometry detail. When only the
+ * CPU is over the budget fewer pixels should not help: the detail goes first, then the scale once as a test
+ * (drivers can hide GPU work in CPU time). A knob that brought nothing at its floor is put back.
+ * Up: detail back first, then the scale (up to `max`), as long as the next step is expected to fit. Fences tell
+ * the GPU time only to within a refresh, so some steps up are tries; one that fails is taken back exactly and
+ * its value is left alone for a minute, then two, four ... ten. That is what makes the controller settle.
  */
 export class DrsController {
   constructor(options = {}) {
@@ -292,16 +321,19 @@ export class DrsController {
     this.detail = 1;
     this.enabled = true;
     this.reason = '';
-    this._frames = new SampleRing(1024); // t, cost, missed
-    this._gpu = new SampleRing(1024); // t (frame timestamp), ms
+    this._frames = new SampleRing(1024); // t, cost, missed, missed although the frame before it was cheap for the CPU
+    this._gpu = new SampleRing(1024); // t (frame timestamp), ms, least ms
     this._tmp = [];
+    this._stats = { n: 0, cpu: NaN, gpu: NaN, gpuLeast: NaN, misses: 0 };
     this._lastEval = -Infinity;
     this._lastChange = -Infinity;
-    this._lastUp = -Infinity;
-    this._lastDown = -Infinity;
     this._holdUntil = -Infinity;
     this._start = null; // first sample: decisions need history from here on
-    this._upWindow = this.o.upWindow;
+    this._lastCpu = 0;
+    this._trial = null; // the last step up: { t, scale, detail } before it
+    this._failed = { scale: [], detail: [] }; // values that did not work: { value, t, until, wait }
+    this._cpuFrom = { scale: null, detail: null }; // { cpu, value } before a knob was lowered for the CPU's sake
+    this._useless = { scale: false, detail: false }; // it did not make the CPU faster
   }
 
   /** Ignore everything until t + ms (loading hitches, teleports, resizes). */
@@ -309,15 +341,25 @@ export class DrsController {
     this._holdUntil = Math.max(this._holdUntil, t + ms);
   }
 
+  /** Another view or window size: what failed before may work now. */
+  forget() {
+    this._failed.scale.length = this._failed.detail.length = 0;
+    this._trial = null;
+    this._cpuFrom.scale = this._cpuFrom.detail = null;
+    this._useless.scale = this._useless.detail = false;
+  }
+
   /** One rendered frame at time t (ms): cpu = JS ms of the frame, missed = it came later than the paced interval. */
   pushFrame(t, cpu, missed = false) {
     if (this._start === null) this._start = t;
-    this._frames.push(t, Number.isFinite(cpu) ? cpu : 0, missed ? 1 : 0);
+    const cost = Number.isFinite(cpu) ? cpu : 0;
+    this._frames.push(t, cost, missed ? 1 : 0, missed && this._lastCpu <= this.o.budget ? 1 : 0);
+    this._lastCpu = cost;
   }
 
-  /** GPU-busy ms of the frame rendered at time t (frame timestamp, not arrival time). */
-  pushGpu(t, ms) {
-    if (Number.isFinite(ms)) this._gpu.push(t, ms);
+  /** GPU-busy ms of the frame rendered at time t (frame timestamp, not arrival time); least = its lower bound. */
+  pushGpu(t, ms, least = ms) {
+    if (Number.isFinite(ms)) this._gpu.push(t, ms, least);
   }
 
   /** Set scale / detail from outside (debug); samples so far are dropped. */
@@ -327,18 +369,25 @@ export class DrsController {
     this._lastChange = t;
     this._frames.clear();
     this._gpu.clear();
+    this.forget();
   }
 
-  /** Frame-cost statistics of the samples in [from, now]: { n, p90, misses }. */
+  /**
+   * Statistics of the samples in [from, now]: { n, cpu, gpu (p90, ms; gpu NaN without samples), gpuLeast (p90 of
+   * the lower bounds), misses }. A late frame after a CPU hitch (streaming, garbage collection) is not counted as
+   * long as GPU samples show that the GPU is idle. The object is reused.
+   */
   stats(from) {
+    const s = this._stats;
     const cost = this._frames.sorted(from, 'a', this._tmp);
-    const n = cost.length;
-    let p90 = n ? percentileSorted(cost, 90) : NaN;
-    let misses = 0;
-    this._frames.forEach(from, (t, a, b) => { misses += b; });
-    const gpu = this._gpu.sorted(from, 'a', this._tmp);
-    if (gpu.length) p90 = Math.max(n ? p90 : 0, percentileSorted(gpu, 90));
-    return { n, p90, misses };
+    s.n = cost.length;
+    s.cpu = percentileSorted(cost, 90);
+    s.gpu = percentileSorted(this._gpu.sorted(from, 'a', this._tmp), 90);
+    s.gpuLeast = percentileSorted(this._gpu.sorted(from, 'b', this._tmp), 90);
+    const field = s.gpuLeast < this.o.idle ? 'c' : 'b';
+    s.misses = 0;
+    for (const m of this._frames.sorted(from, field, this._tmp)) s.misses += m;
+    return s;
   }
 
   /** Decide (at most every evalEvery ms). Returns { scale, detail, reason } after a change, else null. */
@@ -348,51 +397,105 @@ export class DrsController {
     this._lastEval = t;
     if (t < this._holdUntil || this._start === null) return null;
     const since = Math.max(this._lastChange, this._holdUntil, this._start);
+    const trial = this._trial && t - this._trial.t < o.trial ? this._trial : null;
 
-    // Overload: step down (scale to its floor, then detail).
-    const down = this.stats(Math.max(since, t - o.downWindow));
-    const enough = down.n >= 3 || (down.n >= 1 && t - since >= o.downWindow);
-    // A step up that did not work is taken back after one window; every other change waits minGap.
-    const gap = this._lastChange === this._lastUp ? o.downWindow : o.minGap;
-    if (enough && (down.p90 > o.budget || down.misses >= o.missLimit) && t - this._lastChange >= gap) {
-      const severe = down.p90 > o.severe || down.misses >= o.missLimit * 2;
-      let changed = false;
-      if (this.scale > o.min + 1e-6) {
-        this.scale = r2(Math.max(o.min, this.scale - (severe ? o.bigStep : o.step)));
-        changed = true;
-      } else if (this.detail > o.detailMin + 1e-6) {
-        this.detail = r2(Math.max(o.detailMin, this.detail - (severe ? 2 : 1) * o.detailStep));
-        changed = true;
-      }
-      if (changed) {
-        // Down soon after an up: it oscillates, wait longer before the next try.
-        if (t - this._lastUp < 4000) this._upWindow = Math.min(o.maxUpWindow, this._upWindow * 2);
-        this._lastDown = t;
-        return this._changed(t, severe ? 'down-severe' : 'down');
-      }
-      return null;
+    // Overload: step down.
+    const s = this.stats(Math.max(since, t - o.downWindow));
+    const enough = s.n >= 3 || (s.n >= 1 && t - since >= o.downWindow);
+    if (enough && this._over(s)) {
+      // A step up that did not work is taken back after one window; every other change waits minGap.
+      return t - this._lastChange >= (trial ? o.downWindow : o.minGap) ? this._down(t, s, trial) : null;
     }
+    if (t - since < Math.max(o.upWindow, o.minGap)) return null;
+    this._cpuFrom.scale = this._cpuFrom.detail = null;
+    return this._up(t, this.stats(Math.max(since, t - o.upWindow)));
+  }
 
-    // Headroom: step up (detail back to 1 first, then the scale up to max).
-    if (t - this._lastDown > o.calm) this._upWindow = o.upWindow;
-    if (t - since >= Math.max(this._upWindow, o.minGap)) {
-      const up = this.stats(Math.max(since, t - this._upWindow));
-      if (up.n >= 3 && up.p90 < o.up && up.misses === 0) {
-        let changed = false;
-        if (this.detail < 1 - 1e-6) {
-          this.detail = r2(Math.min(1, this.detail + o.detailStep));
-          changed = true;
-        } else if (this.scale < this.max - 1e-6) {
-          this.scale = r2(Math.min(this.max, this.scale + o.step));
-          changed = true;
-        }
-        if (changed) {
-          this._lastUp = t;
-          return this._changed(t, 'up');
-        }
+  /** Overloaded? A fence that may have finished in time counts only when a frame was late as well. */
+  _over(s) {
+    const { budget, missLimit } = this.o;
+    return s.cpu > budget || s.gpuLeast > budget || (s.gpu > budget && s.misses > 0) || s.misses >= missLimit;
+  }
+
+  _down(t, s, trial) {
+    const o = this.o, { scale, detail } = this;
+    const severe = Math.max(s.cpu, Number.isFinite(s.gpuLeast) ? s.gpuLeast : 0) > o.severe || s.misses >= o.missLimit * 2;
+    let reason = severe ? 'down-severe' : 'down';
+    if (trial) {
+      this.scale = trial.scale;
+      this.detail = trial.detail;
+      reason = 'back';
+    } else if (s.cpu > o.budget && s.gpuLeast < o.idle) {
+      this._cpuDown(s, severe);
+      reason = 'cpu';
+    } else if (scale > o.min + 1e-6) this.scale = r2(Math.max(o.min, scale - (severe ? o.bigStep : o.step)));
+    else this.detail = r2(Math.max(o.detailMin, detail - (severe ? 2 : 1) * o.detailStep));
+    if (this.scale === scale && this.detail === detail) return null;
+    if (this.scale < scale) this._fail(t, 'scale', scale, !!trial);
+    if (this.detail < detail) this._fail(t, 'detail', detail, !!trial);
+    this._trial = null;
+    return this._changed(t, reason);
+  }
+
+  /** The CPU is over the budget and the GPU, as far as is known, is not. */
+  _cpuDown(s, severe) {
+    const o = this.o;
+    for (const knob of ['detail', 'scale']) {
+      if (this._useless[knob]) continue;
+      const value = this[knob], floor = knob === 'detail' ? o.detailMin : o.min, from = this._cpuFrom[knob];
+      if (value > floor + 1e-6) {
+        this._cpuFrom[knob] = from || { cpu: s.cpu, value };
+        this[knob] = knob === 'scale' ? floor : r2(Math.max(floor, value - (severe ? 2 : 1) * o.detailStep));
+        return;
+      }
+      if (from && s.cpu > from.cpu * 0.95) {
+        this._useless[knob] = true;
+        this[knob] = from.value;
       }
     }
-    return null;
+  }
+
+  /** Remember a value that was too much. Outside a trial (another view, a walk) only when it happens again soon. */
+  _fail(t, knob, value, sure) {
+    const list = this._failed[knob], old = list.find((f) => Math.abs(f.value - value) < 1e-6);
+    if (!old) {
+      const wait = sure ? this.o.retry : 0;
+      list.push({ value, t, until: t + wait, wait });
+      return;
+    }
+    if (sure || t - old.t < Math.max(this.o.retry, old.wait) * 2) old.wait = Math.min(this.o.retryMax, Math.max(this.o.retry, old.wait * 2));
+    else old.wait = 0;
+    old.t = t;
+    old.until = t + old.wait;
+  }
+
+  _blocked(t, knob, value) {
+    for (const f of this._failed[knob]) if (value >= f.value - 1e-6 && t < f.until) return true;
+    return false;
+  }
+
+  /** Is a cost expected to stay below `room` when the pixels / objects grow by `ratio`? */
+  _fits(cost, ratio) {
+    return !(cost * (this.o.fixed + (1 - this.o.fixed) * ratio) >= this.o.room);
+  }
+
+  _up(t, s) {
+    const o = this.o;
+    if (s.n < 3 || s.misses) return null;
+    const timed = Number.isFinite(s.gpu);
+    const gpu = timed ? (s.gpu + s.gpuLeast) / 2 : 0; // fences: optimistic, a wrong guess is taken back
+    const detail = r2(Math.min(1, this.detail + o.detailStep));
+    const scale = r2(Math.min(this.max, this.scale + o.step));
+    const before = { t, scale: this.scale, detail: this.detail };
+    const more = detail / this.detail, pixels = (scale / this.scale) ** 2;
+    if (detail > this.detail + 1e-6 && this._fits(s.cpu, more) && this._fits(gpu, more) && !this._blocked(t, 'detail', detail)) {
+      this.detail = detail;
+    } else if (scale > this.scale + 1e-6 && (timed || (this.detail === 1 && this._fits(s.cpu, pixels)))
+      && this._fits(gpu, pixels) && !this._blocked(t, 'scale', scale)) {
+      this.scale = scale;
+    } else return null;
+    this._trial = before;
+    return this._changed(t, 'up');
   }
 
   _changed(t, reason) {
@@ -404,13 +507,15 @@ export class DrsController {
 
 // ------------------------------------------------------------------ GPU timing
 
+const STUCK = 3000; // ms
+
 /**
  * GPU-busy time per frame. With EXT_disjoint_timer_query_webgl2 (rare on phones): the GPU time of the
  * frame. Otherwise a fence after each frame, polled on every animation frame: completion is known to
- * within one refresh, and the sample is the midpoint estimate (submit -> completion).
+ * within one refresh, and the sample is the midpoint estimate (submit -> completion) plus its lower bound.
  *
  *   timer.begin(t); renderer.render(...); timer.end(t);   // t = the frame's rAF timestamp
- *   timer.poll((t, ms) => ...);                          // every rAF callback, rendered or not
+ *   timer.poll((t, ms, least) => ...);                   // every rAF callback, rendered or not
  */
 export class GpuTimer {
   constructor(gl, { now = () => performance.now(), timerQuery = true } = {}) {
@@ -433,7 +538,7 @@ export class GpuTimer {
     const q = gl.createQuery();
     if (!q) return;
     gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q);
-    this._active = { q, t };
+    this._active = { q, t, at: this.now() };
   }
 
   end(t) {
@@ -445,40 +550,44 @@ export class GpuTimer {
       this._active = null;
     } else if (this.mode === 'fence' && this._pending.length < 6) {
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      if (sync) this._pending.push({ sync, t, submit: this.now() });
+      if (sync) this._pending.push({ sync, t, at: this.now() });
     }
   }
 
-  /** Report finished frames: onSample(frameTimestamp, gpuMs). Call on every animation frame. */
+  /** Report finished frames: onSample(frameTimestamp, gpuMs, leastMs). Call on every animation frame. */
   poll(onSample) {
     const gl = this.gl, now = this.now();
     const p = this._pending;
+    // A query or fence that never finishes (lost context, driver) must not block the ones behind it.
+    while (p.length && now - p[0].at > STUCK) this._drop(p.shift());
     if (this.mode === 'timer') {
       const disjoint = gl.getParameter(this.ext.GPU_DISJOINT_EXT);
       while (p.length && gl.getQueryParameter(p[0].q, gl.QUERY_RESULT_AVAILABLE)) {
         const { q, t } = p.shift();
         const ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
         gl.deleteQuery(q);
-        if (!disjoint) onSample(t, ns / 1e6);
+        if (!disjoint) onSample(t, ns / 1e6, ns / 1e6);
       }
     } else if (this.mode === 'fence') {
       while (p.length && gl.getSyncParameter(p[0].sync, gl.SYNC_STATUS) === gl.SIGNALED) {
-        const { sync, t, submit } = p.shift();
+        const { sync, t, at: submit } = p.shift();
         gl.deleteSync(sync);
         // Done somewhere between the previous poll (or the submission) and now.
         const lo = Math.max(submit, this._lastPoll);
-        onSample(t, Math.max(0, (lo + now) / 2 - submit));
+        onSample(t, Math.max(0, (lo + now) / 2 - submit), lo - submit);
       }
     }
     this._lastPoll = now;
   }
 
+  _drop({ q, sync }) {
+    if (q) this.gl.deleteQuery(q);
+    if (sync) this.gl.deleteSync(sync);
+  }
+
   dispose() {
     const gl = this.gl;
-    for (const x of this._pending) {
-      if (x.q) gl.deleteQuery(x.q);
-      if (x.sync) gl.deleteSync(x.sync);
-    }
+    for (const x of this._pending) this._drop(x);
     if (this._active) {
       gl.endQuery(this.ext.TIME_ELAPSED_EXT);
       gl.deleteQuery(this._active.q);
@@ -542,6 +651,38 @@ export function benchSegments(viewpoints, seconds) {
 }
 
 /**
+ * Clock of a bench run. A gap without frames that the page did not cause itself (the screen went off, the app
+ * was in the background) is taken out of the run and counted, so every part of the route is still measured.
+ */
+export class BenchClock {
+  constructor({ settle = 2000, gap = 1000 } = {}) {
+    this.gap = gap;
+    this.settle = settle;
+    this.interruptions = 0;
+    this._start = null;
+    this._last = null;
+    this._usual = 0; // recent interval between frames (ms)
+  }
+  /** Next frame at time t (ms); busy = JS ms of the previous one. True after an interruption. */
+  step(t, busy = 0) {
+    const gap = this._last === null ? 0 : t - this._last;
+    this._last = t;
+    if (this._start === null) this._start = t + this.settle;
+    // A machine that is slow all the time, or one long frame, is part of the measurement.
+    if (gap > this.gap && gap > this._usual * 4 && busy < gap / 2) {
+      this._start += gap;
+      this._usual = this._usual ? this._usual * 1.5 : this.gap; // should every frame be like this, it is not a gap
+      this.interruptions++;
+      return true;
+    }
+    if (gap > 0) this._usual = this._usual ? this._usual + (gap - this._usual) * 0.2 : gap;
+    return false;
+  }
+  /** Seconds into the run (negative while the page settles). */
+  get seconds() { return this._start === null ? -this.settle / 1000 : (this._last - this._start) / 1000; }
+}
+
+/**
  * Summary of one bench run. frames: [{ interval, cpu, scale, detail, draws, triangles }] (rendered frames
  * after warm-up), gpu: [ms]. A frame is "over 33 ms" when it came at least half a refresh later than the
  * 30 fps frame time (on a 60 Hz screen: > 41.7 ms), i.e. it missed the 30 fps deadline.
@@ -585,17 +726,23 @@ export function summarizeRun({ frames = [], gpu = [], seconds = 0, target = 1000
   };
 }
 
-/** Overall frame-time figures of a whole bench: intervalLists = the frame intervals (ms) of every map. */
+/**
+ * Overall frame-time figures of a whole bench: intervalLists = the frame intervals (ms) of every map,
+ * vsync = the refresh period, one number or one per map (each map is a page load that measures its own).
+ */
 export function summarizeIntervals(intervalLists, { target = 1000 / 30, vsync = 1000 / 60 } = {}) {
-  const iv = Float64Array.from(intervalLists.flat().filter(Number.isFinite)).sort();
+  const lists = intervalLists.map((list) => list.filter(Number.isFinite));
+  const iv = Float64Array.from(lists.flat()).sort();
   const n = iv.length;
-  const late = target + vsync / 2;
   let over = 0, over50 = 0, total = 0;
-  for (const v of iv) {
-    if (v > late) over++;
-    if (v > 50) over50++;
-    total += v;
-  }
+  lists.forEach((list, i) => {
+    const late = target + ((Array.isArray(vsync) ? vsync[i] : vsync) ?? 1000 / 60) / 2;
+    for (const v of list) {
+      if (v > late) over++;
+      if (v > 50) over50++;
+      total += v;
+    }
+  });
   const q = (p) => r1(percentileSorted(iv, p));
   return {
     frames: n,
@@ -609,6 +756,12 @@ export function summarizeIntervals(intervalLists, { target = 1000 / 30, vsync = 
 // ------------------------------------------------------------------ reload hand-off (window.name)
 
 const KEY = 'openmap';
+
+/**
+ * Was a hand-off written at most `limit` ms before this page load began? now = Date.now(), loading = ms since the
+ * navigation (performance.now()): a slow download of the page's own files does not count.
+ */
+export const isFresh = (state, limit, now, loading) => !!state && now - loading - state.at < limit;
 
 /**
  * Reads our hand-off from a window.name value: { state, host }. state = what writeSession stored (null if
