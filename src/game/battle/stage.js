@@ -170,21 +170,27 @@ export class BattleStage {
       pitches = [9, 16, 28]; rect = tall ? [-0.6, 0.6, 0, 0.6] : kind === 'pact' ? [-0.72, 0, -0.3, 0.55] : [-0.4, 0.4, -0.3, 0.55]; // the paper lies on the right, on phones below
     }
     for (const b of kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero] : [kind === 'me' ? me : kind === 'hero' ? hero : foe]) see.push([b.home.x, floor(b) + b.h * 0.8, b.home.z]);
-    const views = [];
-    for (const p of pitches) for (const t of turns) {
-      const o = { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 };
-      let v = frame(pts, o);
-      if (!tall && (kind === 'fight' || kind === 'wide')) { // the plate of the foe lies in the upper left corner: whoever would stand there stands lower
-        const [x, y] = inPicture(v, [foe.home.x, floor(foe) + foe.h, foe.home.z], tanV, aspect);
-        if (x < -0.28 && y > PLATE) v = frame(pts, { ...o, rect: [rect[0], rect[1], rect[2], PLATE] });
-      }
-      views.push(v);
-    }
-    // Neither the hero nor an onlooker may stand in front of the ones the picture is about.
-    const seen = kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero, me] : [kind === 'me' ? me : kind === 'hero' ? hero : foe], stars = seen.filter(Boolean).map((b) => ({ x: b.home.x, z: b.home.z, r: b.r }));
     const people = this.onlookers(), spread = tanV * aspect, self = kind === 'fight' ? [{ x: hero.home.x, z: hero.home.z, r: 0.3 }] : [];
-    const past = (list) => views.filter((v) => !inTheWay(v, stars, list, spread).length), both = past([...people, ...self]), free = both.length ? both : past(self); // onlookers can leave the picture, the hero cannot
-    const v = pickView(this.game.ground, free.length ? free : views, see, this.soft);
+    // Neither the hero nor an onlooker may stand in front of the ones the picture is about; an onlooker can leave it, the hero cannot.
+    const seen = kind === 'fight' || kind === 'wide' ? [me, foe] : kind === 'win' || kind === 'lost' ? [hero, me] : [kind === 'me' ? me : kind === 'hero' ? hero : foe], stars = seen.filter(Boolean).map((b) => ({ x: b.home.x, z: b.home.z, r: b.r }));
+    const best = (turns, plate) => {
+      const views = [];
+      for (const p of pitches) for (const t of turns) {
+        const o = { yaw: yaw + face + side * t * RAD, pitch: p * RAD, tanV, aspect, rect, near: kind === 'fight' ? (tall ? 3.2 : 2.9) : 1.8 };
+        let v = frame(pts, o);
+        if (plate) { // the plate of the foe lies in the upper left corner: whoever would stand there stands lower
+          const [x, y] = inPicture(v, [foe.home.x, floor(foe) + foe.h, foe.home.z], tanV, aspect);
+          if (x < -0.28 && y > PLATE) v = frame(pts, { ...o, rect: [rect[0], rect[1], rect[2], PLATE] });
+        }
+        views.push(v);
+      }
+      const past = (list) => views.filter((v) => !inTheWay(v, stars, list, spread).length), both = past([...people, ...self]), free = both.length ? both : past(self);
+      return pickView(this.game.ground, free.length ? free : views, see, this.soft);
+    };
+    const both = kind === 'fight' || kind === 'wide';
+    let v = best(turns, !tall && both);
+    // Nothing is clear, among bamboo for one: nearer although the plate is in the way, then from further round.
+    if (v.clear < 0.9 && both) for (const w of [tall ? null : best(turns, false), best([60, -60, 85, -85], false)]) if (w && w.clear > v.clear + 0.05) v = w;
     v.hide = inTheWay(v, stars, people, spread).map((p) => p.actor);
     return { from: v.from, at: v.at, fov, clear: v.clear, hide: v.hide };
   }

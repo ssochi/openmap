@@ -335,7 +335,7 @@ export class BattleUI {
         const span = steps.to.level - steps.from.level + steps.to.k - steps.from.k;
         const learned = (line.learned ?? []).map((id) => move(id).name);
         const up = steps.to.level > steps.from.level && h('b', { text: '升级！', style: 'visibility:hidden' });
-        return { el: h('div.gain', {}, h('span', { html: face(y?.id) }), h('div.grow', {}, h('div.nm', {}, h('span', { text: y ? yaoName(y) : '' }), up, h('span', {}, lv, h('small', { text: `　+${Math.round(line.gained ?? 0)}` }))), b.el, learned.length > 0 && h('p', { text: `学会了：${learned.join('、')}` }))),
+        return { el: h('div.gain', {}, h('span', { html: face(y?.id) }), h('div.grow', {}, h('div.nm', {}, h('span', { text: y ? yaoName(y) : '' }), up, h('span', {}, lv, h('small', { text: ` +${Math.round(line.gained ?? 0)}` }))), b.el, learned.length > 0 && h('p', { text: `学会了：${learned.join('、')}` }))),
           at: (k) => { const p = steps.from.level + steps.from.k + span * k, level = k >= 1 ? steps.to.level : Math.floor(p + 1e-6); put(level, k >= 1 ? steps.to.k : p - level); if (up && level > steps.from.level && up.style.visibility) { up.style.visibility = ''; ctx.sfx('levelup'); } } };
       });
       const title = outcome === 'lost' ? '累了，歇一歇' : yao ? '立约成了' : '赢了';
