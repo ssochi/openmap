@@ -30,7 +30,7 @@ function extent(a, { mesh, rig }) {
 test('every yaoguai exists, keeps its budgets and shares one rig between its levels', () => {
   for (const id of KINDS) {
     const tris = models[id].map(({ mesh }) => creatureGeometry(mesh).index.count / 3);
-    assert.ok(tris[0] <= 4800 && tris[1] <= 1500 && tris[2] <= 450, `${id}: ${tris}`);
+    assert.ok(tris[0] <= 11000 && tris[1] <= 2700 && tris[2] <= 550, `${id}: ${tris}`);
     assert.ok(tris[1] < tris[0] * 0.5 && tris[2] < tris[1] * 0.5, `${id}: ${tris}`);
     for (const { rig } of models[id]) {
       assert.ok(rig.bones.length <= MAX_BONES, `${id}: ${rig.bones.length} bones`);

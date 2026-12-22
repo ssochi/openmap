@@ -10,7 +10,7 @@ test('surfaces have numbers, unknown names are refused', () => {
   assert.equal(surfaceId(undefined), 0);
   assert.equal(SURFACE_NAMES[surfaceId('enamel')], 'enamel');
   assert.throws(() => surfaceId('velvetine'), /unknown surface/);
-  assert.equal(surfaceUniforms.uOmSurfaces.value.length, 72);
+  assert.equal(surfaceUniforms.uOmSurfaces.value.length, 96);
   assert.equal(surfaceUniforms.uOmSurfaces.value[surfaceId('iron') * 3].x, SURFACES.iron.spec);
 });
 

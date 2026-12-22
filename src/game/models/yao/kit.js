@@ -243,7 +243,7 @@ export function faceBones(parent, { eyes, mouth }) {
  *   white: ring of white round the iris (0 = none); smile: [half width, depth] of the resting mouth, home: bone of what never hides
  */
 export function face(level, { eyes, mouth, rx, ry, iris, home, ink = INK, white = 0, smile = [0.03, 0.012], open = [0.03, 0.03], tongue = '#e2685c', brow = 1, browCol = ink, tilt = 0, lift = 0.004 }) {
-  const out = [], [L, R] = eyes, rich = level === 0, n = [13, 9, 6][level];
+  const out = [], [L, R] = eyes, rich = level === 0, n = [26, 12, 6][level];
   [[L, 1, 'eyeL'], [R, -1, 'eyeR']].forEach(([put, s, bone]) => {
     if (white) out.push([disc(put, { rx: rx * (1 + white), ry: ry * (1 + white * 0.8), tilt: tilt * s, lift: lift * 0.6, bulge: rx * 0.1, rings: 1, sides: n, paint: '#fffaf0' }), bone]);
     out.push([disc(put, {
@@ -251,8 +251,8 @@ export function face(level, { eyes, mouth, rx, ry, iris, home, ink = INK, white 
       paint: (r, x, y) => (r > 0.99 ? ink : mix(ink, iris, smoothstep(0.25, -0.75, y) * (r > 0.6 ? 0.75 : 1) * 0.95)),
     }), bone]);
     // Highlights sit on the same side of both eyes, as one lamp would make them.
-    out.push([disc(put, { x: rx * 0.3, y: ry * 0.4, rx: rx * 0.36, ry: ry * 0.33, lift: lift + rx * 0.24, rings: 1, sides: [10, 7, 4][level], paint: '#ffffff' }), bone]);
-    if (level < 2) out.push([disc(put, { x: -rx * 0.36, y: -ry * 0.42, rx: rx * 0.17, ry: ry * 0.15, lift: lift + rx * 0.22, rings: 1, sides: 5, paint: '#fff2dc' }), bone]);
+    out.push([disc(put, { x: rx * 0.3, y: ry * 0.4, rx: rx * 0.36, ry: ry * 0.33, lift: lift + rx * 0.24, rings: 1, sides: [16, 7, 4][level], paint: '#ffffff' }), bone]);
+    if (level < 2) out.push([disc(put, { x: -rx * 0.36, y: -ry * 0.42, rx: rx * 0.17, ry: ry * 0.15, lift: lift + rx * 0.22, rings: 1, sides: rich ? 10 : 5, paint: '#fff2dc' }), bone]);
     const w = rx * 1.12, h = ry * 0.42, t = Math.max(rx * 0.34, 0.012), up = lift + 0.003, steps = [5, 4, 2][level];
     if (level < 2) out.push([stroke(put, [[-w, h * 0.25], [-w * 0.5, -h * 0.55], [0, -h * 0.8], [w * 0.5, -h * 0.55], [w, h * 0.25]], t, ink, { lift: up, steps }), 'shut']);
     if (level < 2) {
@@ -274,4 +274,27 @@ export function face(level, { eyes, mouth, rx, ry, iris, home, ink = INK, white 
 /** Cheeks: soft painted blush that fades into the skin colour `base(p)`, the paint of the body. */
 export function cheek(put, r, col, base, level, k = 0.85) {
   return disc(put, { rx: r, ry: r * 0.72, lift: 0.0025, rings: 2, sides: lod(level, 10, 6), paint: (q, x, y, p) => mix(col, base(p), 1 - k * (1 - smoothstep(0.2, 1, q))) });
+}
+
+/**
+ * Locks of hair, as shapes: flat, tapered leaves that grow out of the skin at p and lie along dir.
+ *   list    [{ p: [x, y, z], n: [x, y, z] outwards, dir: [x, y, z], len, w, lift, curl, tone }, ...]
+ *   paint   (t, tone, side) colour along a lock, root to tip
+ * Their light is mostly that of the skin below (soft): a mane is one soft mass with a ragged edge, not a pile of cones.
+ */
+export function locks(level, list, paint, soft = 0.6) {
+  const N = new Vector3(), D = new Vector3(), P = new Vector3();
+  return list.map(({ p, n, dir, len, w, lift = 0.25, curl = 0.35, side = 0, tone = 0 }) => {
+    N.set(...n).normalize(); D.set(...dir).addScaledVector(N, -D.set(...dir).dot(N)).normalize();
+    // Out of the skin, along it, and the tip away from it again.
+    const rows = [[0, -0.42, 0.75], [0.3, lift * 0.2, 1], [0.68, lift * 0.8, 0.74], [1, lift * (0.8 + curl), 0.06]].map(([u, h, r]) => {
+      P.set(...p).addScaledVector(D, u * len).addScaledVector(N, h * w * 1.6);
+      if (side) P.addScaledVector(S.crossVectors(N, D), side * len * u * u * 0.3);
+      return [P.x, P.y, P.z, r * w];
+    });
+    const m = limb(rows, { sides: [5, 4, 3][level], rings: [4, 2, 1][level], caps: 1, end: 0.6, flat: 0.42, face: N.toArray(), paint: (t, q, c) => paint(t, tone, c) });
+    const own = m.vertexNormals();
+    for (const v of m.verts()) v.n = new Vector3().copy(own.get?.(v) ?? own[v.i]).lerp(N, soft).normalize();
+    return m;
+  });
 }

@@ -20,7 +20,8 @@ const PATTERNS = { none: 0, fur: 1, weave: 2, clay: 3, metal: 4, glaze: 5, feath
 
 export const SURFACES = {
   plain: {},
-  fur: { soft: 0.24, fuzz: 0.85, sub: 0.25, pattern: 'fur', size: 0.03, paint: 0.34, relief: 0.004 },
+  fur: { soft: 0.3, fuzz: 0.7, sub: 0.3, pattern: 'fur', size: 0.05, paint: 0.13 },
+  velvet: { soft: 0.3, fuzz: 0.55, sub: 0.4 }, // short coats, muzzles, ears: no pattern, only light
   feather: { soft: 0.18, fuzz: 0.5, sub: 0.15, spec: 0.12, gloss: 14, pattern: 'feather', size: 0.055, paint: 0.24, relief: 0.004 },
   skin: { soft: 0.14, sub: 0.6, spec: 0.1, gloss: 18, pattern: 'skin', size: 0.05, paint: 0.1 },
   hair: { soft: 0.16, fuzz: 0.2, spec: 0.75, gloss: 26, hair: 1, pattern: 'hair', size: 0.012, paint: 0.26, relief: 0.0014 },
@@ -30,8 +31,8 @@ export const SURFACES = {
   iron: { spec: 0.9, gloss: 22, sky: 0.45, metal: 0.55, pattern: 'metal', size: 0.05, paint: 0.24, relief: 0.0022 },
   brass: { spec: 1.6, gloss: 40, sky: 0.7, metal: 0.9, pattern: 'metal', size: 0.07, paint: 0.12, relief: 0.0008 },
   enamel: { spec: 1.7, gloss: 90, sky: 0.42, pattern: 'glaze', size: 0.09, paint: 0.05, relief: 0.0006 },
-  clay: { soft: 0.14, fuzz: 0.12, pattern: 'clay', size: 0.03, paint: 0.26, relief: 0.0022 },
-  horn: { spec: 0.6, gloss: 28, sky: 0.12, sub: 0.25, pattern: 'grain', size: 0.016, paint: 0.2, relief: 0.0008 },
+  clay: { soft: 0.14, fuzz: 0.12, spec: 0.12, gloss: 12, pattern: 'clay', size: 0.12, paint: 0.13 },
+  horn: { soft: 0.12, spec: 0.45, gloss: 26, sky: 0.1, sub: 0.3 },
   shell: { spec: 1.0, gloss: 46, sky: 0.22, sub: 0.15, pattern: 'clay', size: 0.04, paint: 0.16, relief: 0.0012 },
   leaf: { soft: 0.2, spec: 0.35, gloss: 14, sub: 0.7, pattern: 'grain', size: 0.02, paint: 0.16, relief: 0.0008 },
   wood: { soft: 0.12, spec: 0.12, gloss: 14, pattern: 'grain', size: 0.026, paint: 0.3, relief: 0.0016 },
@@ -45,7 +46,7 @@ export const SURFACES = {
   glass: { spec: 2.2, gloss: 140, sky: 0.85 },
 };
 export const SURFACE_NAMES = Object.keys(SURFACES);
-if (SURFACE_NAMES.length > 24) throw new Error('surfaces: raise OM_SURFACES');
+if (SURFACE_NAMES.length > 32) throw new Error('surfaces: raise OM_SURFACES');
 
 /** Number of a surface in the table; undefined is 0 (plain: exactly the lighting without a surface). */
 export function surfaceId(name) {
@@ -56,7 +57,7 @@ export function surfaceId(name) {
 }
 
 const table = [];
-for (let i = 0; i < 24; i++) {
+for (let i = 0; i < 32; i++) {
   const s = SURFACES[SURFACE_NAMES[i]] ?? {};
   table.push(
     new Vector4(s.spec ?? 0, s.gloss ?? 24, s.sky ?? 0, s.metal ?? 0),
@@ -78,18 +79,15 @@ export const surfaceVertex = (perVertex) => (perVertex ? 'vOmSurface = int(aRig.
 export const SURFACE_PARS = /* glsl */ `
 flat varying int vOmSurface;
 varying float vOmAo;
-uniform vec4 uOmSurfaces[72];
+uniform vec4 uOmSurfaces[96];
 vec4 olSurfA, olSurfB, olSurfC;
 
 /** Pattern of a surface: x = tone -1..1, y = height 0..1. p in metres on the resting model, n its geometric normal. */
 vec2 olPattern(int kind, vec3 p, vec3 n) {
-  if (kind == 1) { // fur: clumps of strokes that hang down and to the back, each clump with its own tone
-    vec3 q = vec3(p.x, p.y * 0.34 + p.z * 0.16, p.z * 0.75);
-    float wob = olNoise3(p * 0.35);
-    float clump = olNoise3(vec3(q.x, q.y, q.z) * 0.8 + wob * 1.6);
-    float s = olNoise3(vec3(q.x * 2.4 + wob * 2.0, q.y * 1.5, q.z * 2.4));
-    float h = smoothstep(0.2, 0.8, s) * 0.6 + clump * 0.4;
-    return vec2((h - 0.5) * 1.5 + (wob - 0.5) * 0.5, h);
+  if (kind == 1) { // fur: a smooth coat with broad soft tones; a few short brush dabs, only here and there
+    float tone = olNoise3(p * 0.22), where = smoothstep(0.52, 0.72, olNoise3(p * 0.4 + 11.0));
+    float dab = smoothstep(0.6, 0.78, olNoise3(vec3(p.x * 1.7 + tone, p.y * 0.75, p.z * 1.7 - tone)));
+    return vec2((tone - 0.5) * 1.6 - dab * where * 0.9, 0.0);
   }
   if (kind == 2) { // weave: over and under, with slubs
     vec3 a = abs(n);
