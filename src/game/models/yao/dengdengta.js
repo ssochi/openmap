@@ -3,7 +3,7 @@
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { PAIR, blob, cheek, clamp, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, stroke, tufts, turned, twice, visage } from './kit.js';
+import { PAIR, blob, blush, clamp, clumps, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, stroke, turned, twice, visage } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
 const FUR = '#7fb0b0', DARK = '#3f6f80', DEEP = '#2c5063', CREAM = '#ffe8c4', LEAF = '#62b552', VEIN = '#c4ea96', EDGE = '#2f8450', UNDER = '#a5d987', PINK = '#ff9fae', PAW = '#d9a888';
@@ -36,7 +36,7 @@ function build(level) {
     return mix(mix(c, '#f3cf9e', belly * 0.92), CREAM, jaw);
   };
   const body = turned([[0, 0.045], [0.1, 0.05], [0.158, 0.12], [0.156, 0.21], [0.128, 0.3], [0.122, 0.365], [0.162, 0.45], [0.18, 0.54], [0.158, 0.625], [0.1, 0.673], [0.045, 0.685], [0, 0.687]], {
-    sides: [30, 17, 8][level], rings: [19, 13, 7][level], sz: 0.95, paint: coat,
+    sides: [28, 17, 8][level], rings: [18, 13, 7][level], sz: 0.95, paint: coat,
     // Full cheeks, a soft belly.
     shape: (p) => { const c = smoothstep(0.08, 0, Math.abs(p.y - 0.485)) * smoothstep(0.05, 0.14, Math.abs(p.x)); p.x *= 1 + 0.08 * c; if (p.z > 0) p.z += 0.016 * smoothstep(0.1, 0, Math.abs(p.y - 0.17)); },
   });
@@ -62,9 +62,9 @@ function build(level) {
   // Cape: a leaf with a hole for the neck, falling in folds to a rolled hem.
   const fold = (a, k) => k * (Math.cos(a * 7 + 0.4) + 0.35 * Math.cos(a * 4 + 1));
   add(WAX, leafSkin(level, {
-    veins: 14, sides: [49, 20, 9][level],
+    veins: 14, sides: [56, 21, 9][level],
     rows: [[[0.0, 0, 1], [0.1, 0.007, 1], [0.35, 0, 1], [0.7, 0, 1], [0.96, 0.003, 1], [1, -0.006, 1], [0.95, -0.012, -1], [0.6, -0.011, -1]], [[0, 0, 1], [0.35, 0, 1], [0.95, 0, 1], [0.9, -0.012, -1]], [[0, 0, 1], [1, 0, 1]]][level],
-    place: (a, q, v) => [0.114 + 0.097 * q ** 0.85 + fold(a, 0.011 * q * q) + 0.0015 * v, 0.418 - 0.125 * q ** 1.35 - 0.05 * q * q * (0.5 - 0.5 * Math.cos(a * 7 + 0.4)) * 0.6 - 0.012 * Math.cos(a) * q],
+    place: (a, q, v) => [0.114 + 0.097 * q ** 0.85 + fold(a, 0.015 * q * q) + 0.0015 * v, 0.418 - 0.125 * q ** 1.35 - 0.05 * q * q * (0.5 - 0.5 * Math.cos(a * 7 + 0.4)) * 0.6 - 0.012 * Math.cos(a) * q],
   }), 'torso');
 
   // Umbrella: a big leaf on its own stem, with a dimple over the stem.
@@ -72,7 +72,7 @@ function build(level) {
   const rise = (a, q) => 0.088 * (1 - q ** 2.1) - 0.022 * Math.exp(-((q / 0.13) ** 2)) + 0.022 * q ** 4 * Math.sin(a * 5 + 0.5) + 0.012 * q ** 5 * Math.sin(a * 3 + 2);
   const wide = (a, q) => R * q * (1 + q * q * (0.035 * Math.cos(a * 5) + 0.02 * Math.cos(a * 9 + 1) - 0.15 * Math.exp(-((Math.atan2(Math.sin(a - 0.5), Math.cos(a - 0.5)) / 0.16) ** 2))));
   add(WAX, place(leafSkin(level, {
-    veins: 13, sides: [52, 22, 9][level],
+    veins: 13, sides: [48, 22, 9][level],
     rows: [[[0, -0.012, -1], [0.55, -0.01, -1], [0.96, -0.009, -1], [1, 0.002, 1], [0.965, 0.011, 1], [0.88, 0.003, 1], [0.6, 0, 1], [0.24, 0, 1], [0.08, 0, 1], [0, 0, 1]], [[0, -0.012, -1], [0.7, -0.01, -1], [1, 0, 1], [0.86, 0.004, 1], [0.45, 0, 1], [0, 0, 1]], [[1, 0, 1], [0.55, 0, 1], [0, 0, 1]]][level],
     place: (a, q, v) => [Math.max(1e-4, wide(a, q)), rise(a, q) + 0.003 * v * smoothstep(0.02, 0.2, q) * (1 - q)],
   })), 'leaf');
@@ -86,12 +86,12 @@ function build(level) {
   else for (const s of [1, -1]) add('velvet', graft(blob([s * 0.03, 0.488, 0.158], [0.043, 0.035, 0.037], { sides: level ? 8 : 15, rings: level ? 5 : 8, paint: lip }), body, 0.014), 'head');
   add('wet', blob([0, 0.519, 0.19], [0.029, 0.019, 0.017], { sides: [16, 7, 4][level], rings: [9, 4, 2][level], paint: (p) => mix('#33222c', '#7d5a64', smoothstep(-0.004, 0.018, p.y)), shape: (p) => { p.x *= 1 + 0.25 * smoothstep(-0.01, 0.012, p.y); } }), 'head');
   for (const [n, s] of PAIR) {
-    if (level === 0) for (const k of [0, 1, 2]) add('hair', limb([[s * 0.052, 0.496 - k * 0.012, 0.178, 0.002], [s * 0.105, 0.502 - k * 0.022, 0.178, 0.0017], [s * 0.15, 0.49 - k * 0.032, 0.155, 0.0006]], { sides: 3, rings: 5, caps: 1, paint: '#f3e6cc' }), 'head');
+    if (level === 0) for (const k of [0, 1, 2]) add('hair', limb([[s * 0.052, 0.496 - k * 0.012, 0.178, 0.002], [s * 0.105, 0.502 - k * 0.022, 0.178, 0.0017], [s * 0.15, 0.49 - k * 0.032, 0.155, 0.0006]], { sides: 3, rings: 3, caps: 1, paint: '#f3e6cc' }), 'head');
     add('velvet', graft(blob([s * 0.135, 0.632, -0.02], [0.041, 0.041, 0.026], { sides: [11, 7, 4][level], rings: [7, 5, 3][level], paint: (p) => mix(DARK, PINK, smoothstep(0.006, 0.02, p.z) * smoothstep(0.031, 0.02, Math.hypot(p.x, p.y))), shape: (p) => { if (level < 2 && p.z > 0) p.z -= 0.02 * smoothstep(0.03, 0.0, Math.hypot(p.x, p.y)); } }), body, 0.014), 'ear');
     // Webbed feet: a sole with three round toes.
-    add(SLEEK, graft(limb([[s * 0.075, 0.075, -0.035, 0.056], [s * 0.088, 0.045, 0.005, 0.05], [s * 0.096, 0.034, 0.06, 0.047], [s * 0.1, 0.03, 0.105, 0.044]], { sides: [13, 7, 4][level], rings: [7, 3, 1][level], caps: [2, 1, 1][level], both: true, flat: 0.72, face: [0, 1, 0], paint: (t) => mix(DARK, PAW, smoothstep(0.4, 0.8, t)) }), body, 0.03), `foot${n}`);
+    add(SLEEK, graft(limb([[s * 0.075, 0.075, -0.035, 0.056], [s * 0.088, 0.045, 0.005, 0.05], [s * 0.096, 0.034, 0.06, 0.047], [s * 0.1, 0.03, 0.105, 0.044]], { sides: [12, 7, 4][level], rings: [5, 3, 1][level], caps: [2, 1, 1][level], both: true, flat: 0.72, face: [0, 1, 0], paint: (t) => mix(DARK, PAW, smoothstep(0.4, 0.8, t)) }), body, 0.03), `foot${n}`);
     if (level === 0) for (const k of [-1, 0, 1]) add(SLEEK, limb([[s * 0.1 + k * 0.022, 0.032, 0.1, 0.02], [s * 0.101 + k * 0.032, 0.025, 0.143 - Math.abs(k) * 0.008, 0.0175]], { sides: 7, rings: 1, caps: 2, both: true, paint: (t) => mix(PAW, '#f0c4a4', t) }), `foot${n}`);
-    if (level < 2) add('velvet', cheek(spot(hit, { yaw: s * 50, y: 0.485 }), 0.032, '#ff9a86', coat, level, 0.8), 'head');
+    if (level < 2) add('velvet', blush(level, spot(hit, { yaw: s * 49, y: 0.487 }), 0.042, '#ff8a74', coat, 0.75), 'head');
   }
   // Arms with a wrist and stubby fingers.
   const arm = (rows, bone, tips) => {
@@ -100,14 +100,14 @@ function build(level) {
   };
   arm([[0.085, 0.355, 0.015, 0.05], [0.148, 0.335, 0.035, 0.042], [0.198, 0.297, 0.062, 0.036], [0.237, 0.25, 0.09, 0.042]], 'armL', [[[0.225, 0.235, 0.115], [0.228, 0.205, 0.13]], [[0.25, 0.23, 0.105], [0.259, 0.2, 0.116]], [[0.213, 0.255, 0.115], [0.198, 0.245, 0.142]]]);
   arm([[-0.085, 0.355, 0.015, 0.05], [-0.15, 0.352, 0.04, 0.042], [-0.205, 0.385, 0.08, 0.037], [hand[0], hand[1] - 0.02, hand[2], 0.042]], 'armR', [[[hand[0] - 0.022, 0.45, 0.13], [hand[0] + 0.004, 0.452, 0.15]], [[hand[0] - 0.022, 0.478, 0.127], [hand[0] + 0.004, 0.482, 0.147]], [[hand[0] + 0.028, 0.468, 0.113], [hand[0] + 0.018, 0.478, 0.14]]]);
-  add(SLEEK, graft(limb([[0, 0.15, -0.07, 0.1], [0, 0.105, -0.15, 0.082], [0, 0.066, -0.24, 0.064], [0.004, 0.053, -0.33, 0.049], [0.01, 0.07, -0.41, 0.03], [0.014, 0.092, -0.45, 0.013]], { sides: [15, 8, 4][level], rings: [10, 6, 2][level], caps: level ? 1 : 2, flat: 0.72, face: [0, 1, 0], paint: (t, p, c) => mix(mix(DARK, DEEP, smoothstep(0.2, 1, t)), '#5c93a0', 0.3 * smoothstep(0.2, 1, c)) }), body, 0.05), 'tail');
+  add(SLEEK, graft(limb([[0, 0.15, -0.07, 0.1], [0, 0.105, -0.15, 0.082], [0, 0.066, -0.24, 0.064], [0.004, 0.053, -0.33, 0.049], [0.01, 0.07, -0.41, 0.03], [0.014, 0.092, -0.45, 0.013]], { sides: [14, 8, 4][level], rings: [8, 6, 2][level], caps: level ? 1 : 2, flat: 0.72, face: [0, 1, 0], paint: (t, p, c) => mix(mix(DARK, DEEP, smoothstep(0.2, 1, t)), '#5c93a0', 0.3 * smoothstep(0.2, 1, c)) }), body, 0.05), 'tail');
 
   if (level < 2) {
-    // Fur that the rain has gathered into points: the crown, the cheeks, the rump, the tip of the tail.
-    const wetFur = [], tuft = (yaw, y, dir, len, w, more = {}) => { const at = onSkin(hit, yaw, y); if (at) wetFur.push({ ...at, dir, len: len * r.range(0.9, 1.1), w: w * (level ? 1.35 : 1), lift: 0.2, fall: 0.1, tone: r(), ...more }); };
-    for (const [yaw, y, len, lean] of level ? [[0, 0.65, 0.13, 0.5]] : [[-24, 0.628, 0.1, 0.1], [22, 0.62, 0.115, 0.95], [-8, 0.635, 0.14, 0.4], [8, 0.63, 0.15, 0.7]]) tuft(yaw, y, [lean * 0.7, 1, 0], len, 0.036, { lift: 0.42, fall: -0.1, side: lean * 0.8, rise: 0.5 });
-    for (const s of [1, -1]) for (const [yaw, y, len] of level ? [[72, 0.475, 0.1]] : [[66, 0.505, 0.08], [71, 0.475, 0.1], [76, 0.445, 0.08]]) tuft(s * yaw, y, [s * 0.4, -0.6, -0.8], len, 0.028, { lift: 0.3, side: s * 0.2 });
-    for (const m of tufts(level, hit, wetFur, (t, tone, p) => mix(coat(p), p.y > 0.58 ? DARK : FUR, smoothstep(0.1, 1, t) * (0.5 + 0.4 * tone)), { soft: 0.6, flat: 0.6 })) add(SLEEK, m, 'head');
+    // Fur that the rain has gathered into points: a cowlick on the crown, the cheeks.
+    const wetFur = [], tuft = (yaw, y, dir, len, w, more = {}) => { const at = onSkin(hit, yaw, y); if (at) wetFur.push({ ...at, dir, len: len * r.range(0.92, 1.08), w: w * (level ? 1.3 : 1), thick: 0.65, sink: 0.35, lift: 0.2, fall: 0, tone: r(), ...more }); };
+    for (const [yaw, y, len, lean, w] of level ? [[0, 0.65, 0.13, 0.5, 0.03]] : [[-16, 0.645, 0.1, 0.1, 0.026], [16, 0.64, 0.12, 1.1, 0.028], [1, 0.65, 0.15, 0.55, 0.032]]) tuft(yaw, y, [lean * 0.7, 1, 0], len, w, { lift: 0.3, side: -0.35, curl: -1.3, sink: 0.45 });
+    for (const s of [1, -1]) for (const [yaw, y, len] of level ? [[74, 0.47, 0.095]] : [[72, 0.49, 0.085], [78, 0.455, 0.09]]) tuft(s * yaw, y, [s * 0.3, -0.7, -0.8], len, 0.029, { lift: 0.24, side: s * 0.2, curl: s * 0.6 });
+    for (const m of clumps(level, hit, wetFur, (t, tone, p, c) => mix(coat(p), p.y > 0.58 ? mix(DEEP, DARK, 0.5 + 0.5 * c) : FUR, smoothstep(0.05, 0.8, t) * (0.6 + 0.3 * tone)), { sides: [6, 4, 3] })) add(SLEEK, m, 'head');
   }
   if (level < 2) {
     const line = (points) => parts.push([stroke(mouth, points, 0.008, '#3a2024', { lift: 0.004, steps: level ? 3 : 7 }), 'head']);

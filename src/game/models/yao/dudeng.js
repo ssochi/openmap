@@ -2,7 +2,7 @@
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { DEG, FEATHER, PAIR, blob, cheek, clamp, faceBones, graft, limb, made, mix, onSkin, plump, skin, smoothstep, spot, tufts, turned, twice, visage } from './kit.js';
+import { DEG, FEATHER, PAIR, blob, blush, clamp, cuff, faceBones, graft, limb, made, mix, plump, skin, smoothstep, spot, tufts, turned, twice, visage } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
 const TEAL = '#2b8fab', NIGHT = '#1d5680', SKY = '#86d3d8', RED = '#e2492f', WINE = '#a92a26', AMBER = '#ffb84a', GLOW = '#fff0b0', DOWN = '#ffe2a6', LEG = '#dd7838', BRASS = '#f0bd4c';
@@ -70,7 +70,6 @@ function build(level) {
   // White beak, a groove along the bill.
   add('horn', graft(limb([[0, 0.394, 0.095, 0.031], [0, 0.392, 0.132, 0.026], [0, 0.383, 0.165, 0.0175], [0, 0.367, 0.186, 0.007]], { sides: [14, 7, 4][level], rings: [9, 3, 1][level], caps: level ? 1 : 2, flat: 0.9, face: [0, 1, 0], paint: (t, p, c) => mix(mix('#e2c79c', '#fffaf0', smoothstep(-0.5, 0.2, c)), '#f0b065', 0.5 * smoothstep(0.75, 1, t)) }), head, 0.006, { light: 0.4, tint: 0.3 }), 'head');
 
-  const side = skin(body);
   // One leg like a lamp stand: feather trousers, a ringed shank, three long toes and a spur with claws.
   add('horn', limb([[0, 0.2, 0, 0.036], [0, 0.15, 0, 0.023], [0, 0.09, 0, 0.0185], [0, 0.045, 0, 0.021], [0, 0.022, 0, 0.029]], { sides: [12, 7, 4][level], rings: [12, 4, 2][level], caps: 1, end: 0.4, paint: (t) => mix(mix(LEG, '#b9552a', level ? 0 : 0.45 * smoothstep(0.2, 1, Math.cos(t * 52)) * smoothstep(0.35, 0.5, t) * smoothstep(0.95, 0.85, t)), '#ffb060', 0.4 * smoothstep(0.75, 1, t)) }), 'leg');
   for (const [x, len] of level === 2 ? [[0, 0.115], [Math.PI, 0.07]] : [[-0.72, 0.1], [0, 0.112], [0.72, 0.1], [Math.PI, 0.068]]) {
@@ -97,7 +96,7 @@ function build(level) {
         put(0.333, -0.026, -0.55, 0.062, 0.028, 2); put(0.332, 0.004, -0.35, 0.064, 0.029, 2);
       }
       for (const m of tufts(level, null, quills, (t, tone) => (tone === 0 ? mix(mix('#2f8fae', SKY, smoothstep(0.1, 0.6, t)), RED, smoothstep(0.7, 0.84, t)) : tone === 1 ? mix('#2a86a6', '#5dbac8', smoothstep(0.2, 1, t)) : mix(TEAL, '#3fa3ba', smoothstep(0.2, 1, t))), { shape: FEATHER, soft: 0.5, flat: 0.3 })) add('velvet', m, `wing${n}`);
-      add('glow', cheek(spot(hit, { yaw: s * 50, y: 0.372 }), 0.027, '#ff8a5a', bulb, level, 0.8), 'head');
+      add('glow', blush(level, spot(hit, { yaw: s * 50, y: 0.375 }), 0.036, '#ff7a4a', bulb, 0.75), 'head');
     }
   }
   // Tail: five long feathers in a raised fan.
@@ -105,14 +104,11 @@ function build(level) {
   for (const m of tufts(level, null, plumes, (t, tone) => mix(mix(NIGHT, mix(TEAL, SKY, 0.35), smoothstep(0.1, 0.65, t)), mix(RED, WINE, tone * 0.5), smoothstep(0.7, 0.82, t)), { shape: FEATHER, soft: 0.35, flat: 0.3 })) add('velvet', m, 'tail');
   add('velvet', graft(limb([[0, 0.265, -0.095, 0.052], [0, 0.272, -0.145, 0.034], [0, 0.29, -0.178, 0.012]], { sides: [12, 6, 3][level], rings: [6, 2, 1][level], caps: 1, flat: 0.75, face: [0, 1, 0], paint: NIGHT }), body, 0.03), 'tail');
 
-  if (level < 2) {
-    // Down where the bright breast meets the blue, a small ruff under the chin; a few feathers dipped in red.
-    const down = [], put = (yaw, y, dir, len, w, more) => { const at = onSkin(side, yaw, y); if (at) down.push({ ...at, dir, len, w: w * (level ? 1.4 : 1), lift: 0.12, fall: 0.2, rise: 0.35, side: 0, tone: r(), ...more }); };
-    for (const yaw of level ? [-24, 24] : [-52, -31, -10, 10, 31, 52]) put(yaw, 0.352, [yaw * 0.008, -1, 0], 0.062, 0.027, { gold: 0.35 });
-    for (const yaw of level ? [] : [-42, -21, 0, 21, 42]) put(yaw, 0.318, [yaw * 0.01, -1, 0], 0.058, 0.026, { gold: 0.5, rise: 0.22 });
-    for (const [yaw, y] of level ? [[150, 0.31], [-150, 0.31]] : [[132, 0.325], [-132, 0.325], [156, 0.285], [-156, 0.285], [180, 0.34]]) put(yaw, y, [0, -1, 0], 0.05, 0.019, { red: 1, rise: 0.25 });
-    down.forEach((d) => { for (const m of tufts(level, side, [d], (t, tone, p) => (d.gold ? mix(coat(p), '#fff0c8', smoothstep(0.2, 1, t) * d.gold * (Math.abs(p.x) < 0.09 ? 1 - Math.abs(p.x) / 0.1 : 0.1)) : mix(coat(p), RED, 0.85 * smoothstep(0.4, 0.95, t))), { shape: FEATHER, soft: 0.7, flat: 0.35, rings: [7, 5] })) add('velvet', m, 'body'); });
-  }
+  // A ruff of down closes the neck: bright over the breast, blue behind.
+  add('velvet', cuff(level, {
+    lobes: [13, 9, 6][level], hang: 0.028, sz: 1.06, seed: 3, twist: 0.12, rows: [[0.088, 0.38, 0], [0.112, 0.374, 0.15], [0.134, 0.352, 0.6], [0.144, 0.328, 1], [0.122, 0.326, 0.9]],
+    paint: (p, { t, ridge }) => { const f = smoothstep(0.03, 0.1, p.z) * smoothstep(0.125, 0.06, Math.abs(p.x)); return t === 1 ? NIGHT : mix(mix(mix(NIGHT, TEAL, 0.55 + 0.45 * ridge), '#4fb0c4', smoothstep(0.4, 1, t) * ridge * 0.6), mix('#f2c078', '#fff0cc', ridge), f); },
+  }), 'body');
   parts.push(...visage(level, { eyes, mouth, rx: 0.037, ry: 0.047, iris: '#c8661c', home: 'head', smile: [0, 0], open: [0.019, 0.019] }));
   return { rig, parts };
 }

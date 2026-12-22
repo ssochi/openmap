@@ -7,6 +7,7 @@ import { Vector3 } from 'three';
 import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { TAU, clamp, color, lerp, smoothstep } from '../../../modeler/math.js';
 import { bead, onBone } from '../../../assets/animals-kit.js';
+import { SURFACE_NAMES } from '../../../render/surfaces.js';
 
 export { TAU, clamp, color, lerp, smoothstep, bead, onBone };
 export const DEG = Math.PI / 180;
@@ -475,3 +476,87 @@ export function plump(level, mesh, k = 0.045) {
   mesh.verts().forEach((v, i) => { v.p.x += n[i].x * d; v.p.z += n[i].z * d; if (level === 1) v.p.y += n[i].y * d; });
   return mesh;
 }
+
+/** Name of a surface, or what comes nearest to it where the table does not have it yet. */
+export const surfaceOr = (name, other) => (SURFACE_NAMES.includes(name) ? name : other);
+
+const CLUMP = [[0.3], [0.72], [0.96], [1], [0.88], [0.66], [0.38], [0]];
+/**
+ * Combed hair as a sculptor makes it: full, rounded locks with a soft blunt point that press against each other.
+ * Closed bodies, so creases between them are clean and their tips are round from every side.
+ *   hit    ray caster of the skin they lie on, null: they hang free
+ *   list   [{ p, n, dir, len (or to: the height at which it ends, len is then the longest), w: half width, thick: height / width,
+ *            sink: how deep it lies in the skin (0..1 of its height), lift: the tip leaves the skin (lengths), side: turns sideways (radians), curl: and
+ *            back again towards the tip, fall: pull of its weight, tone }, ...]
+ *   paint  (t, tone, p, c) colour from root to tip, c = 1 on the ridge, 0 at the edges, -1 below
+ */
+export function clumps(level, hit, list, paint, { soft = 0.45, sides = [7, 4, 3], rings = [7, 3, 1], shape = CLUMP } = {}) {
+  const N = new Vector3(), D = new Vector3(), P = new Vector3(), X = new Vector3(), O = new Vector3(), B = new Vector3(), n = sides[level], steps = 12;
+  // The middle level casts the shadow of the full one: a little leaner, it stays inside.
+  const slim = level === 1 ? 0.86 : 1;
+  const walk = (o, step, count, to) => {
+    const rows = [], { w, thick = 0.62, sink = 0.35, lift = 0.05, side = 0, curl = 0, fall = 0.3 } = o;
+    N.set(...o.n).normalize(); P.set(...o.p); D.set(...o.dir); D.addScaledVector(N, -D.dot(N)).normalize();
+    for (let i = 0; i <= count; i++) {
+      const u = i / count, len = step * count, h = lerp(-1, 1 - 2 * sink, smoothstep(0, 0.4, u)) * w * thick + lift * len * u * u;
+      rows.push([P.x + N.x * h, P.y + N.y * h, P.z + N.z * h, N.x, N.y, N.z]);
+      if (to !== undefined && P.y <= to) break;
+      X.crossVectors(N, D);
+      D.addScaledVector(X, (side * (1 - u) - curl * u) * 2 * (step / len)); D.y -= fall * 2 * (step / len); D.normalize();
+      P.addScaledVector(D, step);
+      B.copy(N).negate();
+      const at = hit?.(O.copy(P).addScaledVector(N, 0.12), B);
+      if (at && at.p.distanceTo(P) < step * 1.5 + 0.01 && at.n.dot(N) > 0.2) { P.copy(at.p); N.lerp(at.n, 0.6).normalize(); D.addScaledVector(N, -D.dot(N)).normalize(); }
+    }
+    return rows;
+  };
+  return list.map((o) => {
+    const { w, thick = 0.62, tone = 0 } = o, len = o.to === undefined ? o.len : Math.max(w * 1.5, (Math.min(o.len / 0.02, walk(o, 0.02, Math.ceil(o.len / 0.02), o.to).length)) * 0.02);
+    const rows = walk(o, len / steps, steps);
+    for (let pass = 0; pass < 5; pass++) for (let i = 1; i < steps; i++) for (let k = 0; k < 6; k++) rows[i][k] = rows[i][k] * 0.4 + (rows[i - 1][k] + rows[i + 1][k]) * 0.3;
+    const m = new PolyMesh();
+    let last = null;
+    for (let i = 0; i <= rings[level]; i++) {
+      // Rings crowd towards the tip, where the outline turns.
+      const u = 1 - (1 - i / rings[level]) ** 1.25, q = spline(rows, u), e = spline(rows, Math.min(1, u + 0.05)), f = spline(rows, Math.max(0, u - 0.05)), r = w * slim * Math.max(0, spline(shape, u)[0]);
+      D.set(e[0] - f[0], e[1] - f[1], e[2] - f[2]).normalize(); N.set(q[3], q[4], q[5]).normalize(); X.crossVectors(N, D).normalize(); B.crossVectors(D, X).normalize();
+      const tip = i === rings[level];
+      let ring = Array.from({ length: tip ? 1 : n }, (_, k) => {
+        const a = (k / n) * TAU, x = Math.sin(a), y = Math.cos(a), v = new Vert(new Vector3(q[0], q[1], q[2]).addScaledVector(X, x * r).addScaledVector(B, y * r * thick * (y < 0 ? 0.55 : 1)));
+        v.n = (tip ? D.clone().multiplyScalar(0.7).add(B) : X.clone().multiplyScalar(x * thick).addScaledVector(B, y).addScaledVector(D, 0.5 * smoothstep(0.6, 1, u))).normalize().lerp(N, soft * (1 - 0.45 * u)).normalize();
+        v.col = color(paint(u, tone, v.p, tip ? 0.6 : y)).clone();
+        return v;
+      });
+      if (tip) ring = Array(n).fill(ring[0]);
+      if (last) quads(m, last, ring);
+      last = ring;
+    }
+    return outward(m);
+  });
+}
+
+/**
+ * A cuff of fur round an upright limb (or a neck): one soft skin whose hem hangs in uneven tongues.
+ *   rows   [[radius, y, tongue: how much of the hang it takes, out], ...] from the top to the hem and back under it
+ *   lobes  number of tongues;  hang  their length;  paint(p, { t, ridge 0..1 })
+ */
+export function cuff(level, { at = [0, 0, 0], rows, lobes, hang, twist = 0.25, sx = 1, sz = 1, seed = 1, paint }) {
+  const per = [4, 3, 2][level], n = lobes * per, own = Array.from({ length: lobes }, (_, i) => 0.8 + 0.4 * (0.5 + 0.5 * Math.sin(i * 2.4 + seed * 1.7)));
+  const list = level ? rows.filter((_, i) => i === 0 || i >= rows.length - 2) : rows, info = {};
+  return turned(list.map((_, i) => [1, i]), {
+    sides: n, rings: 0, at,
+    shape: (p, { a, t }) => {
+      const [r, y, k] = list[Math.round(t * (list.length - 1))], u = ((a < 0 ? a + TAU : a) / TAU) * lobes, i = Math.floor(u + 1e-6) % lobes, f = u + 1e-6 - Math.floor(u + 1e-6), ridge = 1 - Math.abs(2 * f - 1) ** 1.9;
+      const b = a + (0.3 / lobes) * TAU * Math.sin(a * 2 + seed) * 0.5 + (k * twist * TAU) / lobes, w = r * (1 + 0.1 * k * (ridge - 0.4)) * (level === 1 ? 0.96 : 1);
+      p.set(Math.sin(b) * w * sx, y - hang * k * ridge * own[i], Math.cos(b) * w * sz);
+      info.ridge = ridge * k; info.t = t;
+    },
+    paint: (p) => paint(p, info),
+  });
+}
+
+/** Blush that has no edge: a breath of colour on the cheek. base(p) is the paint of the body below. */
+export const blush = (level, put, r, col, base, k = 0.6) => relief(put, {
+  rx: r, ry: r * 0.74, sides: [18, 8, 5][level], rows: (level ? [0, 0.5, 1] : [0, 0.28, 0.55, 0.8, 1]).map((q) => [q, 0.0028 - 0.0016 * q]),
+  paint: (q, x, y, p) => mix(base(p), col, k * (1 - smoothstep(0, 1, q))),
+});

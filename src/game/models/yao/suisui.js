@@ -4,7 +4,7 @@ import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { makeRig } from '../../../assets/animals-kit.js';
 import { rng } from '../../../modeler/math.js';
 import { defineYao } from './define.js';
-import { PAIR, blob, cheek, clamp, faceBones, graft, hoof, limb, made, mix, nostril, plump, relief, skin, smoothstep, spline, spot, tufts, turned, twice, visage } from './kit.js';
+import { PAIR, blob, blush, clamp, clumps, faceBones, graft, hoof, limb, made, mix, nostril, plump, relief, skin, smoothstep, spline, spot, turned, twice, visage } from './kit.js';
 import { bump, habit, hold, max, wave } from './motion.js';
 
 const PIG = '#fcbc82', LOW = '#d98556', CREAM = '#ffe6bf', SNOUT = '#f79a84', PINK = '#f48f7f', SOIL = '#6a4230', SOIL2 = '#a06c48', SPROUT = '#a2d957', STEM = '#56a546', TIP = '#dfe98a', GRAIN = '#ffd257';
@@ -33,7 +33,9 @@ function blade(level, [x0, y0, z0], [x, z], tall, reach, droop, w, tone) {
 
 function build(level) {
   const parts = [], add = (surface, mesh, bone) => { parts.push([made(surface, mesh), bone]); return mesh; }, r = rng(21);
-  const coat = (p) => mix(mix(mix(LOW, PIG, smoothstep(0.12, 0.38, p.y)), '#f3a673', 0.5 * smoothstep(0.1, -0.35, p.z)), CREAM, 0.9 * smoothstep(1.15, 0.5, Math.hypot(p.x / 0.21, (p.y - 0.3) / 0.17)) * smoothstep(0.05, 0.28, p.z));
+  // One big caramel patch over its left hip.
+  const patch = (p) => smoothstep(1.15, 0.7, Math.hypot((p.x - 0.24) / 0.2, (p.y - 0.47) / 0.17, (p.z + 0.17) / 0.19) + 0.07 * Math.sin(p.z * 26) + 0.05 * Math.sin(p.y * 31));
+  const coat = (p) => mix(mix(mix(mix(LOW, PIG, smoothstep(0.12, 0.38, p.y)), '#f3a673', 0.5 * smoothstep(0.1, -0.35, p.z)), '#d08648', 0.75 * patch(p)), CREAM, 0.9 * smoothstep(1.15, 0.5, Math.hypot(p.x / 0.21, (p.y - 0.3) / 0.17)) * smoothstep(0.05, 0.28, p.z));
   const body = turned([[0, 0.118], [0.1, 0.12], [0.2, 0.146], [0.285, 0.23], [0.325, 0.37], [0.292, 0.51], [0.2, 0.6], [0.09, 0.638], [0, 0.642]], {
     sides: [32, 18, 8][level], rings: [14, 9, 4][level], sx: 0.98, sz: 1.14, paint: coat,
     // Round jowls beside the snout.
@@ -67,9 +69,9 @@ function build(level) {
     add('clay', blob([x, at.p.y + q * 0.35, z], [q, q * 0.8, q * 1.1], { sides: 7, rings: 4, paint: (p) => mix(SOIL, SOIL2, 0.8 * smoothstep(-0.4, 0.9, p.y / q)) }), 'body');
   }
   // Rice: clumps of blades that lean on each other, tall in the middle, tips hanging.
-  const clumps = level === 2 ? [0.13, -0.05, -0.23] : [0.15, 0.05, -0.06, -0.17, -0.27];
-  clumps.forEach((z, i) => {
-    const y = back(z) + 0.035, tall = 0.285 + 0.035 * Math.sin(1 + i * 1.5) - (i === clumps.length - 1 ? 0.03 : 0), blades = [7, 4, 3][level] - (level === 2 ? 0 : i % 2);
+  const rice = level === 2 ? [0.13, -0.05, -0.23] : [0.15, 0.05, -0.06, -0.17, -0.27];
+  rice.forEach((z, i) => {
+    const y = back(z) + 0.035, tall = 0.285 + 0.035 * Math.sin(1 + i * 1.5) - (i === rice.length - 1 ? 0.03 : 0), blades = [7, 4, 3][level] - (level === 2 ? 0 : i % 2);
     for (let b = 0; b < blades; b++) {
       const a = (b / blades) * Math.PI * 2 + i * 0.9 + r() * 0.5, x = Math.sin(a), d = Math.cos(a), first = b === 0, h = tall * (first ? 1.08 : r.range(0.72, 1));
       add('skin', blade(level, [x * 0.02, y - 0.02, z + d * 0.02], [x, d * 0.75], h * (level === 2 ? 1 : 1.12), (first ? 0.06 : r.range(0.1, 0.17)) * (level === 2 ? 0.8 : 1), first ? 0.05 : r.range(0.12, 0.34), [0.0165, 0.022, 0.036][level], r()), 'crop');
@@ -96,23 +98,26 @@ function build(level) {
     add('horn', limb([[s * 0.074, 0.258, 0.31, 0.012], [s * 0.081, 0.288, 0.342, 0.0195], [s * 0.088, 0.318, 0.352, 0.014], [s * 0.091, 0.333, 0.352, 0.006]], { sides: [11, 6, 4][level], rings: [8, 3, 2][level], caps: [2, 1, 1][level], paint: (t) => mix('#f1d59a', '#fffdf2', smoothstep(0, 0.5, t)) }), 'body');
     // Ears: broad leaves that fold over, soft and hollow.
     const face = new Vector3(s * 0.2, 0.5, 1).normalize();
-    add('velvet', graft(limb([[s * 0.125, 0.555, 0.115, 0.045], [s * 0.18, 0.6, 0.145, 0.074], [s * 0.245, 0.592, 0.185, 0.08], [s * 0.297, 0.53, 0.222, 0.06], [s * 0.318, 0.462, 0.242, 0.03], [s * 0.321, 0.432, 0.246, 0.01]], {
-      sides: [12, 7, 4][level], rings: [11, 5, 2][level], caps: 1, flat: 0.32, face: face.toArray(),
+    add('velvet', graft(limb([[s * 0.125, 0.555, 0.115, 0.045], [s * 0.185, 0.6, 0.147, 0.076], [s * 0.25, 0.585, 0.19, 0.08], [s * 0.298, 0.52, 0.226, 0.06], [s * 0.315, 0.455, 0.244, 0.034], [s * 0.318, 0.425, 0.248, 0.014]], {
+      sides: [13, 7, 4][level], rings: [14, 5, 2][level], caps: level ? 1 : 2, flat: level === 1 ? 0.22 : 0.34, face: face.toArray(),
       paint: (t, p, c) => { const inner = smoothstep(0.3, 0.85, c) * smoothstep(0.1, 0.3, t) * smoothstep(1, 0.8, t); if (level < 2) p.addScaledVector(face, -0.008 * inner); return mix(mix(PIG, LOW, 0.75 * smoothstep(0.4, 1, t)), PINK, 0.85 * inner); },
     }), body, 0.035), `ear${n}`);
     for (const [bone, z] of [['front', 0.17], ['back', -0.18]]) {
-      const leg = limb([[s * 0.115, 0.355, z * 0.8, 0.095], [s * 0.145, 0.255, z * 0.95, 0.098], [s * 0.16, 0.175, z, 0.082], [s * 0.166, 0.11, z + 0.006, 0.069], [s * 0.168, 0.055, z + 0.01, 0.068]], { sides: [14, 9, 4][level], rings: [7, 4, 1][level], caps: 1, end: 0.05, paint: (t, p) => mix(PIG, LOW, smoothstep(0.24, 0.07, p.y)) });
+      // Trotters stand under a soft fold; the paddy has left its mud on them.
+      const leg = limb([[s * 0.115, 0.355, z * 0.8, 0.098], [s * 0.145, 0.255, z * 0.95, 0.102], [s * 0.16, 0.175, z, 0.08], [s * 0.166, 0.115, z + 0.006, 0.069], [s * 0.168, 0.062, z + 0.012, 0.08]], { sides: [16, 9, 4][level], rings: [7, 4, 1][level], caps: level ? 1 : 2, end: 0.12, paint: (t, p) => mix(mix(PIG, LOW, smoothstep(0.26, 0.1, p.y)), '#9c6242', 0.55 * smoothstep(0.125, 0.06, p.y)) });
       add('velvet', graft(leg, body, 0.045), `${bone}${n}`);
-      parts.push([hoof(level, [s * 0.168, 0, z + 0.013], 0.079, 0.066, ['#5d3230', '#a1655a']), `${bone}${n}`]);
+      parts.push([hoof(level, [s * 0.168, 0, z + 0.013], 0.082, 0.066, ['#5d3230', '#a1655a']), `${bone}${n}`]);
     }
-    if (level < 2) add('velvet', cheek(spot(hit, { yaw: s * 46, y: 0.345 }), 0.058, '#ff7f6c', coat, level, 0.8), 'body');
+    if (level < 2) add('velvet', blush(level, spot(hit, { yaw: s * 47, y: 0.345 }), 0.075, '#ff7762', coat, 0.75), 'body');
   }
   if (level < 2) {
     // A curl of a tail, a soft little beard.
-    add('velvet', graft(limb(Array.from({ length: 10 }, (_, i) => { const k = i / 9, q = k * 8.6; return [0.036 * Math.sin(q) * Math.min(1, k * 3), 0.4 + 0.036 * (1 - Math.cos(q)) + 0.015 * k, -0.33 - 0.15 * k, 0.029 - 0.017 * k]; }), { sides: level ? 4 : 7, rings: level ? 7 : 15, caps: level ? 1 : 2, paint: (t) => mix(PIG, SNOUT, t) }), body, 0.03), 'body');
-    const fur = [];
-    for (const [x, len] of level ? [[0, 0.11]] : [[-0.085, 0.06], [0.085, 0.06], [-0.045, 0.08], [0.045, 0.08], [0, 0.09]]) { const at = hit(new Vector3(x, 0.215, 2), new Vector3(0, 0, -1)); fur.push({ p: at.p.toArray(), n: at.n.toArray(), dir: [x * 3, -1, 0], len, w: 0.032, lift: 0.24, fall: 0.2, rise: 0.4, side: x * 6, tone: 0.6 }); }
-    for (const m of tufts(level, hit, fur, (t, tone, p) => mix(coat(p), CREAM, smoothstep(0.2, 1, t) * (0.3 + 0.3 * tone)), { soft: 0.68, flat: 0.55 })) add('velvet', m, 'body');
+    add('velvet', graft(limb(Array.from({ length: 10 }, (_, i) => { const k = i / 9, q = k * 8.6; return [0.036 * Math.sin(q) * Math.min(1, k * 3), 0.4 + 0.036 * (1 - Math.cos(q)) + 0.015 * k, -0.325 - 0.155 * k, 0.03 - 0.017 * k - 0.004 * Math.min(1, k * 6)]; }), { sides: level ? 4 : 7, rings: level ? 7 : 15, caps: level ? 1 : 2, paint: (t) => mix(PIG, SNOUT, t) }), body, 0.03), 'body');
+    const fur = [], tuft = (at, dir, len, w, more) => fur.push({ p: at.p.toArray(), n: at.n.toArray(), dir, len, w: w * (level ? 1.4 : 1), thick: 0.62, sink: 0.35, lift: 0.18, fall: 0.2, tone: r(), ...more });
+    for (const [x, len] of level ? [[0, 0.1]] : [[-0.06, 0.075], [0.06, 0.075], [0, 0.1]]) tuft(hit(new Vector3(x, 0.222, 2), new Vector3(0, 0, -1)), [x * 4, -1, 0], len, 0.034, { side: -x * 8, curl: x * 12 });
+    // Baby hair on the brow, in front of the furrow.
+    for (const [x, len, lean] of level ? [[0, 0.1, 0.4]] : [[-0.035, 0.075, -0.8], [0.035, 0.085, 1.1], [0.0, 0.105, 0.35]]) tuft(hit(new Vector3(x, 0.56, 2), new Vector3(0, 0, -1)), [lean, 0.9, 0], len, 0.026, { lift: 0.42, fall: -0.1, side: -0.2, curl: -1.1, brow: 1, sink: 0.5 });
+    for (const m of clumps(level, hit, fur, (t, tone, p, c) => mix(mix(coat(p), LOW, 0.3 * smoothstep(0.4, -0.5, c)), p.y > 0.4 ? '#e59a5e' : CREAM, smoothstep(0.1, 0.8, t) * smoothstep(-0.6, 0.6, c) * (p.y > 0.4 ? 0.8 : 0.7)))) add('velvet', m, 'body');
   }
   parts.push(...visage(level, { eyes, mouth, rx: 0.047, ry: 0.062, iris: '#7c4f22', home: 'body', smile: [0.03, 0.012], open: [0.036, 0.034], tilt: -6 }));
   return { rig, parts };
