@@ -4,51 +4,66 @@ import { Vector3 } from 'three';
 import { PolyMesh, Vert } from '../../../modeler/index.js';
 import { makeRig } from '../../../assets/animals-kit.js';
 import { defineYao } from './define.js';
-import { DEG, PAIR, blob, blush, clamp, disc, faceBones, gaze, girth, limb, locks, lod, made, mix, skin, smoothstep, spline, spot, stroke, turn, turned, twice } from './kit.js';
+import { DEG, PAIR, blob, blush, clamp, faceBones, gaze, girth, limb, lod, made, mix, skin, smoothstep, spline, spot, stroke, turn, turned, twice } from './kit.js';
 import { bump, habit, hold, key, lerp, max, wave } from './motion.js';
 
-const STONE = '#b9c3d2', SHADE = '#7f8ba6', LIGHT = '#eef3f6', GOLD = '#e9ae3c', DOWN = '#fff3dc', WARM = '#f2cf98', CAP = '#4a6490', INKY = '#31456b', LEG = '#e39a35';
-const EGG = [[0, 0.028], [0.105, 0.05], [0.158, 0.125], [0.168, 0.2], [0.15, 0.29], [0.1, 0.375], [0, 0.42]];
+const STONE = '#9fabc0', SHADE = '#66708c', LIGHT = '#d3dbe6', GOLD = '#e9ae3c', DOWN = '#fff3dc', WARM = '#f2cf98', CAP = '#4a6490', INKY = '#31456b', LEG = '#e39a35';
+const EGG = [[0, 0.028], [0.105, 0.05], [0.158, 0.125], [0.168, 0.2], [0.15, 0.29], [0.118, 0.354], [0.064, 0.403], [0, 0.42]];
 const SPINE = [0, 0.2, -0.155]; // the hinge, at the back
 const OPEN = 0.95; // the model has its wings open by this angle: the soft shade between the parts is baked in this pose
 /** The crack that split the pebble: angle off the middle at height t. Both halves follow the same line, so they close. */
 const crack = (t) => (0.085 * Math.sin(t * 15 + 0.6) + 0.045 * Math.sin(t * 27 + 2)) * smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t);
 
-/** Half of the stone egg on side s: outside and inside; the columns crowd at the crack. */
+/** The same at the back, where the two halves hang together. */
+const crackBack = (t) => (0.07 * Math.sin(t * 13 + 3) + 0.04 * Math.sin(t * 24)) * smoothstep(0, 0.16, t) * smoothstep(1, 0.84, t);
+/** Angles of the front and the back edge of the half on side s. */
+const edges = (s, t) => [0.03 + s * crack(t), Math.PI - 0.012 - s * crackBack(t)];
+
+/**
+ * Rows of the stone. They swing up and down round the pebble, so that some of them can carry the edges of the quartz:
+ * a pale vein runs once round it, tilted, through both halves, and a thin one keeps it company. [t, 1 = quartz, swell]
+ */
+const BED = [
+  [0, 0.05, 0.11, 0.17, 0.24, 0.31, 0.36, [0.389, 0, -1], [0.392, 1, -1], [0.452, 1, 1], [0.455, 0, 1], [0.479, 0, 1], [0.482, 1, 1], [0.493, 1, 1], [0.496, 0, 1], 0.56, 0.63, 0.7, 0.77, 0.83, 0.885, 0.93, 0.967, 1],
+  [0, 0.09, 0.21, 0.32, [0.389, 0, -1], [0.392, 1, -1], [0.452, 1, 1], [0.455, 0, 1], 0.58, 0.72, 0.87, 1],
+  [0, 0.17, [0.375, 0.8], [0.455, 0.8], 0.72, 1],
+].map((rows) => rows.map((r) => (Array.isArray(r) ? r : [r, 0])));
+
+/** Half of the stone egg on side s: outside, and a simpler inside; the columns crowd at the crack. Brass covers the edge between them. */
 function half(s, level) {
-  const m = new PolyMesh(), rows = lod(level, 13, 4), cols = lod(level, 7, 3);
+  const m = new PolyMesh();
+  let bed = null, cols = 0;
   const at = (i, j, d) => {
-    const t = i / rows, [rad, y] = spline(EGG, t), q = (j / cols) ** 1.3, a = (0.03 + s * crack(t)) * (1 - q) + Math.PI * q;
-    const k = Math.max(rad - d, 0), v = new Vert(new Vector3(s * Math.sin(a) * k, y + (d ? (y > 0.2 ? -d : d) * (rad < 0.09 ? 1 : 0.2) : 0), Math.cos(a) * k * 1.0));
-    if (d) v.col = mix('#e2ae66', '#ffe9c4', smoothstep(0.05, 0.25, y));
-    else v.col = mix(mix(mix(SHADE, STONE, smoothstep(0.04, 0.2, y)), LIGHT, 0.85 * smoothstep(0.2, 0.39, y)), '#a9a3b4', 0.25 * smoothstep(0.35, 0.9, Math.sin(a * 2.2 + y * 9)));
+    const q = (j / cols) ** 1.2, round = s * Math.PI * q, [t0, quartz, swell = 0] = bed[i];
+    const t = t0 + 4 * t0 * (1 - t0) * (0.115 * Math.sin(round - 0.8) + 0.012 * Math.sin(round * 4) + swell * 0.01 * Math.sin(round * 3 + 1));
+    const [rad, y] = spline(EGG, t), [a0, a1] = edges(s, t), a = lerp(a0, a1, q);
+    const k = Math.max(rad - d, 0), v = new Vert(new Vector3(s * Math.sin(a) * k, y + (d ? (y > 0.2 ? -d : d) * (rad < 0.09 ? 1 : 0.2) : 0), Math.cos(a) * k));
+    if (d) v.col = mix('#6787ba', '#8fb0dc', smoothstep(0.05, 0.3, y));
+    else v.col = mix(mix(mix(SHADE, STONE, smoothstep(0.04, 0.21, y)), LIGHT, 0.9 * smoothstep(0.19, 0.38, y)), '#f7f5ee', 0.92 * quartz);
     return v;
   };
-  const out = [], inn = [];
-  for (let i = 0; i <= rows; i++) { out.push(Array.from({ length: cols + 1 }, (_, j) => at(i, j, 0))); inn.push(Array.from({ length: cols + 1 }, (_, j) => at(i, j, 0.012))); }
   const quad = (...v) => { const q = v.filter((x, k) => v.findIndex((o) => o.p.distanceToSquared(x.p) < 1e-10) === k); if (q.length > 2) m.addFace(q, { smooth: true }); };
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < cols; j++) { quad(out[i][j], out[i][j + 1], out[i + 1][j + 1], out[i + 1][j]); quad(inn[i][j + 1], inn[i][j], inn[i + 1][j], inn[i + 1][j + 1]); }
-    for (const j of [0, cols]) quad(out[i][j], inn[i][j], inn[i + 1][j], out[i + 1][j]);
+  for (const d of [0, 0.012]) {
+    bed = d ? BED[Math.max(1, level)].filter(([, , swell]) => !swell) : BED[level]; cols = d ? [11, 5, 3][level] : [15, 6, 3][level];
+    const grid = bed.map((_, i) => Array.from({ length: cols + 1 }, (_, j) => at(i, j, d)));
+    for (let i = 0; i + 1 < bed.length; i++) for (let j = 0; j < cols; j++) { const f = [grid[i][j], grid[i][j + 1], grid[i + 1][j + 1], grid[i + 1][j]]; quad(...(d ? f.reverse() : f)); }
   }
   return s < 0 ? m.flip(true) : m;
 }
 
 /** The seam: brass that was poured along the crack and set as a soft, uneven bead. */
-function seam(s, level) {
+function seam(s, level, back = false) {
   const rows = [], n = level === 2 ? 6 : level ? 10 : 20;
   for (let i = 0; i <= n; i++) {
-    const t = 0.02 + (0.96 * i) / n, [rad, y] = spline(EGG, t), a = 0.03 + s * crack(t), k = rad - 0.0045;
-    rows.push([s * Math.sin(a) * k, y, Math.cos(a) * k, (level === 2 ? 0.013 : 0.0098) + 0.0018 * Math.sin(i * 2.1 + s)]);
+    const t = 0.02 + (0.96 * i) / n, [rad, y] = spline(EGG, t), a = edges(s, t)[back ? 1 : 0], k = rad - 0.0045;
+    rows.push([s * Math.sin(a) * k, y, Math.cos(a) * k, (level === 2 ? 0.013 : back ? 0.0075 : 0.0098) + 0.0014 * Math.sin(i * 2.1 + s)]);
   }
-  return made('brass', limb(rows, { sides: [6, 4, 3][level], rings: [30, 11, 5][level], caps: 1, both: true, paint: (t, p) => mix('#b8742a', '#ffd06a', smoothstep(0.08, 0.36, p.y)) }));
+  return made('brass', limb(rows, { sides: [6, 4, 3][level], rings: [back ? 22 : 30, 11, 5][level], caps: 1, both: true, paint: (t, p) => mix('#cf8f34', '#ffd473', smoothstep(0.06, 0.34, p.y)) }));
 }
 
 function build(level) {
-  const parts = [], capAt = (p) => Math.max(smoothstep(0.28, 0.292, p.y + 0.24 * Math.abs(p.x) - 0.02), smoothstep(-0.02, -0.06, p.z));
-  const down = (p) => mix(WARM, DOWN, smoothstep(0.06, 0.17, p.y));
-  const coat = (p) => mix(down(p), mix(CAP, INKY, smoothstep(0.33, 0.12, p.y)), capAt(p));
-  const PLUMP = [[0, 0.05], [0.08, 0.055], [0.13, 0.115], [0.143, 0.19], [0.132, 0.27], [0.087, 0.345], [0, 0.377]];
+  const parts = [], coat = (p) => mix(WARM, DOWN, smoothstep(0.05, 0.16, p.y));
+  const PLUMP = [[0, 0.05], [0.08, 0.055], [0.13, 0.115], [0.143, 0.19], [0.133, 0.262], [0.112, 0.32], [0.068, 0.361], [0, 0.378]];
   const body = turned(PLUMP, { sides: lod(level, 20, 8), rings: lod(level, 10, 5), paint: coat });
   const hit = skin(body), eyes = [1, -1].map((s) => spot(hit, { yaw: s * 30, y: 0.238 })), mouth = spot(hit, { y: 0.192 });
   const rig = makeRig({
@@ -65,30 +80,35 @@ function build(level) {
     ...faceBones('head', { eyes, mouth }),
   });
   parts.push([made('velvet', body), 'head']);
+  // The hood: a smooth cap of navy down that comes to a peak over the beak, arches over the eyes and runs down the back.
+  const stout = girth(PLUMP), brim = (a) => 0.085 + 0.217 * smoothstep(1.8, 0.8, Math.abs(a)) - 0.032 * Math.exp(-((a / 0.2) ** 2));
+  const steps = level === 2 ? [0, 0.5, 1] : level ? [0, 0.12, 0.45, 0.75, 1] : [0, 0.03, 0.09, 0.2, 0.32, 0.44, 0.57, 0.71, 0.86, 1];
+  parts.push([made('velvet', turned(steps.map((t) => [1, t]), { sides: [48, 18, 9][level], rings: 0,
+    shape: (p, { a, t }) => { const i = Math.round(t * (steps.length - 1)), y0 = brim(a), y = 0.3775 - (0.3775 - y0) * (1 - steps[i]) ** 1.7, r = i === steps.length - 1 ? 0.0001 : stout(y) + (level === 2 ? 0.006 : i === 0 ? -0.003 : i === 1 && !level ? 0.0065 : 0.0085); p.set(Math.sin(a) * r, y + 0.007 * steps[i], Math.cos(a) * r); },
+    paint: (p) => mix(mix(INKY, CAP, smoothstep(0.1, 0.29, p.y)), '#6f8dbd', 0.5 * smoothstep(0.3, 0.385, p.y)) })), 'head']);
   const inside = girth(EGG), wings = parts.length;
   for (const [n, s] of PAIR) {
     const shell = half(s, level);
     parts.push([made('clay', shell), `wing${n}`], [seam(s, level), `wing${n}`]);
+    if (level < 2) parts.push([seam(s, level, true), `wing${n}`]);
     if (level < 2) {
       const on = skin(shell);
-      // Freckles of a quail's egg, big and small.
-      for (const [yaw, y, r] of [[74, 0.31, 0.018], [100, 0.225, 0.025], [84, 0.248, 0.009], [66, 0.12, 0.015], [140, 0.3, 0.022], [150, 0.14, 0.02], [126, 0.27, 0.008], [118, 0.36, 0.011]].slice(0, level ? 5 : 8)) {
-        parts.push([made('clay', disc(spot(on, { yaw: s * (yaw + s * 6), y: y + s * 0.008 }), { rx: r, ry: r * 0.84, tilt: yaw * 3, lift: 0.0016, rings: level ? 1 : 2, sides: level ? 7 : 14, form: (q) => 1 + 0.1 * Math.sin(q * 2 + yaw) + 0.05 * Math.sin(q * 3 + y * 50), paint: (q) => mix('#7383a2', '#95a2ba', q) })), `wing${n}`]);
-      }
       // Fine cracks run out from the seam, mended with the same brass.
       for (const [yaw, y, path, w] of s > 0 ? [[34, 0.265, [[-0.12, -0.008], [-0.082, -0.006], [-0.04, 0.012], [-0.012, 0], [0.03, 0.022], [0.052, 0.018]], 0.0085], [38, 0.27, [[-0.012, -0.004], [0.002, -0.024], [0.022, -0.036]], 0.006]]
         : [[-32, 0.16, [[0.12, 0.012], [0.076, 0.01], [0.034, -0.006], [0.01, 0.01], [-0.022, -0.004], [-0.054, 0.012]], 0.0085], [-36, 0.165, [[0.006, 0.006], [-0.012, 0.03], [-0.01, 0.046]], 0.006]]) {
         parts.push([made('brass', stroke(spot(on, { yaw, y }), path, (t) => w * (1.05 - 0.8 * t), '#e5a93a', { lift: 0.0012, steps: level ? 6 : 14 })), `wing${n}`]);
       }
       // The wing is under the stone: rows of covert feathers on the inside, the longest at the bottom.
-      const quills = [], rows = level ? [[0.31, 3, 0.1, 0.034]] : [[0.2, 5, 0.105, 0.026], [0.275, 5, 0.1, 0.0255], [0.345, 4, 0.085, 0.0235]];
+      const rows = level ? [[0.31, 3, 0.115, 0.04]] : [[0.205, 5, 0.105, 0.032], [0.28, 5, 0.105, 0.032], [0.35, 4, 0.1, 0.03]];
       rows.forEach(([y, count, len, w], row) => {
         for (let i = 0; i < count; i++) {
-          const a = 0.42 + (1.75 * (i + (row % 2) * 0.35)) / (count - 1), steps = [0, 0.35, 0.7, 1].map((t) => { const h = y - t * len, r = inside(h) - 0.0165 - 0.004 * row; return [s * Math.sin(a + 0.1 * t) * r, h, Math.cos(a + 0.1 * t) * r, w * [0.6, 1, 0.92, 0.35][Math.round(t * 3)]]; });
-          quills.push([steps, a, row]);
+          const a = 0.36 + (1.8 * (i + (row % 2) * 0.4)) / (count - 0.6), inward = new Vector3(-s * Math.sin(a), 0, -Math.cos(a));
+          const quill = [0, 0.35, 0.72, 1].map((t, j) => { const h = y - t * len, r = inside(h) - 0.0175 - 0.004 * row; return [s * Math.sin(a + 0.08 * t) * r, h, Math.cos(a + 0.08 * t) * r, w * [0.7, 1, 0.95, 0.5][j]]; });
+          const m = limb(quill, { sides: level ? 3 : 5, rings: level ? 2 : 4, caps: level ? 1 : 2, flat: 0.14, face: inward.toArray(), paint: (t) => mix(mix(CAP, '#7c9fd4', smoothstep(0, 0.55, t)), '#fdf3dd', smoothstep(0.7, 0.82, t)) });
+          for (const v of m.verts()) v.n = inward.clone();
+          parts.push([made('velvet', m), `wing${n}`]);
         }
       });
-      for (const [steps, a, row] of quills) parts.push([made('velvet', limb(steps, { sides: level ? 4 : 5, rings: level ? 2 : 4, caps: 1, flat: 0.2, face: [-s * Math.sin(a), 0, -Math.cos(a)], paint: (t, p, c) => mix(mix('#ffe7bd', '#fffdf6', smoothstep(0, 0.55, t)), '#5f86c4', smoothstep(0.55, 0.9, t) * [1, 0.85, 0.65][row]) })), `wing${n}`]);
     }
     // Down over the thigh, a thin leg, three toes with claws.
     const leg = s > 0 ? 'step' : 'legs';
@@ -98,25 +118,27 @@ function build(level) {
       const toe = (d, y, r) => [s * 0.06 + Math.sin(x) * d, y, 0.002 + Math.cos(x) * d, r];
       parts.push([made('horn', limb([toe(-0.012, 0.018, 0.0125), toe(0.022, 0.0165, 0.0135), toe(0.05, 0.0165, 0.0155), toe(0.066, 0.012, 0.009), toe(0.076, 0.006, 0.0025)], { sides: lod(level, 5, 3), rings: lod(level, 4, 1), caps: 1, paint: (t) => mix(mix('#cf812c', LEG, smoothstep(0, 0.6, t)), '#5b3a35', smoothstep(0.8, 0.95, t)) })), leg]);
     }
-    if (level < 2) parts.push([made('velvet', blush(spot(hit, { yaw: s * 50, y: 0.196 }), 0.027, '#ff9a7e', coat, level, 0.85)), 'head']);
+    if (level < 2) parts.push([made('velvet', blush(spot(hit, { yaw: s * 50, y: 0.188 }), 0.036, '#ff9474', coat, level, 0.8)), 'head']);
   }
   for (const [m, bone] of parts.slice(wings)) if (/wing/.test(bone)) turn(m, { y: (bone === 'wingL' ? OPEN : -OPEN) / DEG, about: SPINE });
+  // What holds the halves together at the back: a little brass hinge, as on a locket. It stays on the left half when they fly up.
+  if (level < 2) {
+    const knuckle = [[0, 0.176], [0.0085, 0.178]], pin = [0.18, 0.206, 0.208, 0.24, 0.242, 0.268];
+    for (let i = 0; i < 6; i += 2) knuckle.push([0.0125, pin[i] + 0.002], [0.0145, pin[i] + 0.006], [0.0145, pin[i + 1] - 0.006], [0.0125, pin[i + 1] - 0.002]);
+    knuckle.push([0.0085, 0.27], [0.0105, 0.275], [0.007, 0.283], [0, 0.285]);
+    parts.push([made('brass', turned(level ? [[0, 0.176], [0.014, 0.18], [0.014, 0.27], [0, 0.284]] : knuckle, { sides: level ? 7 : 14, rings: 0, at: [0, 0, SPINE[2] - 0.012], paint: (p) => mix('#d09236', '#ffd473', smoothstep(0.17, 0.28, p.y)) })), 'liftL']);
+  }
   // Beak above the mouth: a hooked upper bill over a short lower one.
   parts.push([made('horn', limb([[0, 0.215, 0.12, 0.026], [0, 0.216, 0.146, 0.0235], [0, 0.209, 0.166, 0.015], [0, 0.196, 0.178, 0.0055]], { sides: lod(level, 9, 4), rings: lod(level, 5, 1), caps: 1, flat: 0.78, face: [0, 1, 0], paint: (t, p, c) => mix(mix('#c56f24', '#f4b545', smoothstep(-0.6, 0.8, c)), '#a85a24', 0.6 * smoothstep(0.75, 1, t)) })), 'head']);
   if (level < 2) parts.push([made('horn', limb([[0, 0.196, 0.13, 0.0165], [0, 0.194, 0.15, 0.012], [0, 0.194, 0.161, 0.005]], { sides: lod(level, 6, 4), rings: 2, caps: 1, flat: 0.6, face: [0, 1, 0], paint: '#bf6a26' })), 'head']);
-  // A crest of three curled plumes, a fan of a tail.
-  for (const [x, h, w] of level === 2 ? [[0, 0.1, 1.2]] : [[0, 0.108, 1], [0.6, 0.074, 0.8], [-0.55, 0.082, 0.85]]) {
-    const dx = Math.sin(x), dy = Math.cos(x), at = (u, v, z, r) => [dx * h * u, 0.358 + dy * h * v, z, r * w];
-    parts.push([made('velvet', limb([at(0.02, -0.05, 0.004, 0.012), at(0.35, 0.3, -0.026, 0.021), at(0.75, 0.66, -0.042, 0.0265), at(1.05, 0.96, -0.022, 0.0215), at(1.18, 1.03, 0.014, 0.004)], { sides: lod(level, 6, 4), rings: lod(level, 5, 2), caps: 1, flat: 0.4, paint: (t) => mix(mix(INKY, CAP, smoothstep(0, 0.4, t)), GOLD, smoothstep(0.62, 0.9, t)) })), 'crest']);
+  // A crest of three curled plumes on thin quills, a fan of a tail.
+  for (const [x, h, w, back] of level === 2 ? [[0, 0.1, 1.2, 0]] : [[0.05, 0.106, 1, 0], [0.62, 0.07, 0.78, 0.012], [-0.6, 0.08, 0.84, 0.008]]) {
+    const dx = Math.sin(x), dy = Math.cos(x), at = (u, v, z, r) => [dx * h * u, 0.366 + dy * h * v, z - back, r * w];
+    parts.push([made('velvet', limb([at(0, -0.12, 0.006, 0.0075), at(0.2, 0.22, -0.022, 0.009), at(0.6, 0.6, -0.044, 0.0185), at(0.95, 0.88, -0.038, 0.018), at(1.25, 1.1, -0.014, 0.0012)], { sides: lod(level, 5, 4), rings: lod(level, 6, 2), caps: 1, flat: 0.5, paint: (t) => mix(mix(INKY, CAP, smoothstep(0, 0.35, t)), GOLD, smoothstep(0.66, 0.8, t)) })), 'crest']);
   }
-  for (const x of level === 2 ? [0] : [-0.55, 0.55, 0]) parts.push([made('velvet', limb([[x * 0.05, 0.125, -0.1, 0.02], [x * 0.11, 0.11 + (x ? 0 : 0.008), -0.165, 0.029], [x * 0.17, 0.115 + (x ? 0 : 0.01), -0.222, 0.026], [x * 0.2, 0.128 + (x ? 0 : 0.01), -0.252, 0.007]], { sides: lod(level, 5, 4), rings: lod(level, 5, 2), caps: 1, flat: 0.3, face: [0, 1, 0], paint: (t) => mix(mix(INKY, CAP, smoothstep(0.1, 0.5, t)), DOWN, smoothstep(0.76, 0.92, t)) })), 'tail']);
-  // Down that stands off: a bib on the chest, the edge of the cap over the brow.
-  if (level < 2) {
-    const tufts = [], grow = (yaw, y, dir, len, w, tone) => { const at = hit(new Vector3(Math.sin(yaw) * 0.6, y, Math.cos(yaw) * 0.6), new Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))); if (at) tufts.push({ p: at.p.toArray(), n: at.n.toArray(), dir, len, w, lift: 0.22, curl: 0.4, tone }); };
-    for (const [a, y, l] of level ? [] : [[0.02, 0.165, 0.04], [-0.26, 0.158, 0.042], [0.29, 0.155, 0.042], [-0.52, 0.142, 0.042], [0.55, 0.14, 0.042], [-0.13, 0.133, 0.045], [0.16, 0.13, 0.045], [-0.4, 0.116, 0.042], [0.42, 0.114, 0.042], [0.01, 0.106, 0.046]]) grow(a, y, [Math.sin(a) * 0.5, -1, 0.1], l, 0.024, 0);
-    const n = level ? 5 : 11;
-    for (let i = 0; i < n; i++) { const a = -1.45 + (2.9 * i) / (n - 1); grow(a, 0.345 - 0.026 * Math.abs(Math.sin(a)) - 0.012 * a * a * 0.5, [Math.sin(a) * 0.8, -1, 0.1], (i % 2 ? 0.046 : 0.038) * (level ? 1.2 : 1), level ? 0.03 : 0.0195, 1); }
-    for (const m of locks(level, tufts, (t, tone) => (tone ? mix(CAP, '#5f7ba6', t) : mix(mix(WARM, DOWN, 0.85), '#fff7e8', t)), 0.8)) parts.push([made('velvet', m), 'head']);
+  for (const [x, z, h] of level === 2 ? [[0, 0, 0]] : [[-0.85, 0.01, 0], [0.85, 0.01, 0], [0, 0, 0.01]]) {
+    const m = limb([[x * 0.02, 0.122 + h, -0.1 + z, 0.018], [x * 0.055, 0.112 + h, -0.16 + z, 0.027], [x * 0.095, 0.113 + h, -0.215 + z, 0.031], [x * 0.118, 0.122 + h, -0.25 + z, 0.0165]], { sides: lod(level, 6, 4), rings: lod(level, 5, 2), caps: level ? 1 : 3, flat: 0.17, face: [0, 1, 0], paint: (t) => mix(mix(INKY, CAP, smoothstep(0.1, 0.6, t)), '#f4efe2', smoothstep(0.8, 0.9, t)) });
+    parts.push([made('velvet', m), 'tail']);
   }
   parts.push(...gaze(level, { eyes, mouth, rx: 0.037, ry: 0.046, iris: '#c8821e', home: 'head', smile: [0, 0], open: [0.02, 0.02], ink: '#26222e', lash: 0.7 }));
   return { rig, parts };

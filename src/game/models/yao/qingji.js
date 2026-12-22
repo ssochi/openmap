@@ -1,10 +1,10 @@
 // 庆忌, called 黄盖儿: the courier. A tiny man in yellow under a yellow umbrella on a little horse, a parcel behind him.
 import { makeRig } from '../../../assets/animals-kit.js';
 import { defineYao } from './define.js';
-import { PAIR, TAU, blob, blush, disc, faceBones, gaze, limb, locks, lod, made, mix, rolled, skin, smoothstep, spline, spot, stroke, turn, turned, twice } from './kit.js';
+import { PAIR, TAU, blob, blush, disc, faceBones, gaze, lerp, limb, locks, lod, made, mix, rolled, skin, smoothstep, spline, spot, stroke, turn, turned, twice } from './kit.js';
 import { bump, habit, hold, key, max, wave } from './motion.js';
 
-const COAT = '#ffc52b', COAT2 = '#dc8420', LIT = '#ffe27a', SKIN = '#ffe2bf', HAIR = '#45333a', HAIR2 = '#80595a', HORSE = '#fff3e0', HORSE2 = '#d9b294', MANE = '#a85a34', MANE2 = '#dd9459', HOOF = '#5d3b36', BOX = '#d0985c', TROUSER = '#3c5f86', RED = '#d8432f', CLOTH = '#2f7f86', BRASS = '#dba63f';
+const COAT = '#ffc52b', COAT2 = '#dc8420', LIT = '#ffe27a', SKIN = '#ffe2bf', HAIR = '#5c3b34', HAIR2 = '#b07c5e', HORSE = '#fff3e0', HORSE2 = '#d9b294', MANE = '#a85a34', MANE2 = '#dd9459', HOOF = '#5d3b36', BOX = '#d0985c', TROUSER = '#3c5f86', RED = '#d8432f', CLOTH = '#2f7f86', BRASS = '#dba63f';
 
 function build(level) {
   const parts = [], add = (what, m, bone) => parts.push([made(what, m), bone]), rich = level === 0;
@@ -40,14 +40,14 @@ function build(level) {
     mane.forEach(([y, z, len, tone], i) => { for (const s of i % 2 ? [-1, 1] : [1, -1]) list.push({ p: [s * 0.008, y, z], n: [s, 0.35, -0.3], dir: [s * 0.35, -1, -0.45 + 0.1 * i], len: len * (s > 0 ? 1 : 0.85), w: 0.0165, lift: 0.3, curl: 0.4, tone: s > 0 ? tone : 1 - tone }); });
     for (const m of locks(level, level ? list.filter((_, i) => i % 2 === 0) : list, (t, tone) => mix(MANE, MANE2, 0.15 + 0.7 * tone * smoothstep(0.1, 0.9, t)))) add('velvet', m, 'neck');
   }
-  for (const [x, z, w] of level === 2 ? [[0, 0, 1]] : [[0, 0, 1], [0.02, 0.012, 0.7], [-0.02, 0.008, 0.75]]) add('velvet', limb([[x * 0.3, 0.166, -0.148, 0.016 * w], [x * 0.6, 0.176, -0.18, 0.0215 * w], [x, 0.135 + z, -0.207, 0.024 * w], [x * 1.4, 0.085 + z, -0.206, 0.019 * w], [x * 1.7, 0.048 + z * 1.6, -0.194, 0.003]], { sides: lod(level, 5, 3), rings: lod(level, 4, 2), caps: 1, paint: (t) => mix(MANE, MANE2, x > 0 ? 0.75 * t : 0.4 * t) }), 'turn');
+  // The tail: one full bunch that swings out and gathers to a point, two loose strands beside it.
+  for (const [x, w, end, tone] of level === 2 ? [[0, 1.2, 0, 0.5]] : [[0, 1, 0, 0.5], [0.019, 0.72, 0.02, 0.95], [-0.02, 0.76, 0.01, 0.15]]) add('velvet', limb([[x * 0.2, 0.168, -0.146, 0.012 * w], [x * 0.6, 0.184, -0.174, 0.0175 * w], [x, 0.158, -0.203, 0.021 * w], [x * 1.25, 0.116 + end * 0.5, -0.205, 0.0205 * w], [x * 1.3, 0.083 + end, -0.194, 0.0145 * w], [x * 1.7, 0.056 + end, -0.198, 0.0012]], { sides: lod(level, 7, 3), rings: lod(level, 8, 2), caps: 1, paint: (t) => mix(MANE, MANE2, tone * smoothstep(0.1, 0.9, t)) }), 'turn');
   // Saddle cloth with a yellow hem, a brass bell on a red collar.
-  add('velvet', limb([[0, 0.1385, -0.05, 0.0655], [0, 0.1375, 0, 0.0645], [0, 0.1395, 0.046, 0.0655]], { sides: lod(level, 11, 5), rings: lod(level, 2, 1), caps: 1, end: 0.12, both: true, paint: (t, p) => mix('#1e5661', CLOTH, smoothstep(0.09, 0.17, p.y)) }), 'turn');
+  add('velvet', limb([[0, 0.1385, -0.05, 0.0675], [0, 0.1375, 0, 0.0665], [0, 0.1395, 0.046, 0.0668]], { sides: lod(level, 11, 5), rings: lod(level, 2, 1), caps: 1, end: 0.12, both: true, paint: (t, p) => mix('#1e5661', CLOTH, smoothstep(0.09, 0.17, p.y)) }), 'turn');
   if (level < 2) {
-    for (const z of [-0.0505, 0.0465]) add('velvet', turn(rolled(0.0655, 0, 0.0036, { sides: lod(level, 11), around: level ? 3 : 4, paint: COAT }), { x: 90, move: [0, 0.1385, z] }), 'turn');
-    add('leather', turn(rolled(0.0395, 0, 0.0052, { sides: lod(level, 9), around: level ? 3 : 4, paint: RED }), { x: 38, move: [0, 0.187, 0.115] }), 'neck');
+    for (const z of [-0.0505, 0.0465]) add('velvet', turn(rolled(0.0672, 0, 0.0036, { sides: lod(level, 14), around: level ? 3 : 4, paint: COAT }), { x: 90, move: [0, 0.1385, z] }), 'turn');
+    add('leather', turn(rolled(0.0395, 0, 0.0052, { sides: lod(level, 14), around: level ? 3 : 4, paint: RED }), { x: 38, move: [0, 0.187, 0.115] }), 'neck');
     add('brass', turned([[0.0135, 0], [0.0125, 0.004], [0.0095, 0.012], [0.006, 0.0175], [0, 0.019]], { sides: lod(level, 8, 6), rings: 0, at: [0, 0.139, 0.152], paint: BRASS }), 'neck');
-    add('leather', turn(rolled(0.0365, 0, 0.0036, { sides: lod(level, 9), around: level ? 3 : 4, paint: '#9b4a34' }), { x: 66, move: [0, 0.2375, 0.202] }), 'neck');
   }
   for (const [n, s] of PAIR) {
     const e = spot(nose, { yaw: s * 62, y: 0.263, axis: [0, 0.165] });
@@ -60,7 +60,6 @@ function build(level) {
     add('velvet', limb([[s * 0.034, 0.197, 0.01, 0.0225], [s * 0.064, 0.182, 0.028, 0.0225], [s * 0.074, 0.152, 0.03, 0.0215], [s * 0.074, 0.134, 0.029, 0.0195]], { sides: lod(level, 6, 3), rings: lod(level, 4, 1), caps: 1, paint: (t) => mix('#5f86ad', TROUSER, smoothstep(0.1, 0.8, t)) }), 'man');
     add('horn', limb([[s * 0.074, 0.138, 0.028, 0.0145], [s * 0.074, 0.115, 0.03, 0.0155], [s * 0.076, 0.108, 0.048, 0.0155], [s * 0.077, 0.109, 0.062, 0.0125]], { sides: lod(level, 6, 3), rings: lod(level, 3, 1), caps: 1, paint: (t, p) => mix('#f4ead6', '#3a2f3c', smoothstep(0.101, 0.104, p.y)) }), 'man');
     if (level < 2) add('skin', blush(spot(hit, { yaw: s * 52, y: 0.293, axis: [0, 0.02] }), 0.016, '#ff7f66', faceAt, level, 0.8), 'look');
-    if (rich) add('skin', blob([s * 0.066, 0.312, 0.012], [0.009, 0.0145, 0.011], { sides: 8, rings: 5, paint: '#f7bd92' }), 'look');
   }
   // Rain coat: it flares over the saddle, falls in folds and ends in a thick hem.
   const fold = (a) => Math.cos(a * 7 + 0.6);
@@ -84,15 +83,17 @@ function build(level) {
   };
   sleeve([[0.03, 0.255, 0.012, 0.0165], [0.058, 0.236, 0.024, 0.018], [0.066, 0.216, 0.052, 0.0185]], 'arm');
   sleeve([[-0.03, 0.255, 0.01, 0.0165], [-0.062, 0.24, 0.018, 0.018], [-0.0715, 0.25, 0.034, 0.0185]], 'man');
-  // Hair: a smooth cap, a fringe of locks, a bun with a red cord.
-  add('velvet', blob([0, 0.332, 0.006], [0.0715, 0.057, 0.0625], { sides: lod(level, 11, 6), rings: lod(level, 5, 3), shape: (p) => { const k = smoothstep(0, 0.03, p.z) * smoothstep(0.03, 0.012, p.y); p.z *= 1 - 0.9 * k; }, paint: (p) => mix(HAIR, HAIR2, 0.75 * smoothstep(0.012, 0.055, p.y)) }), 'look');
+  // Hair: one smooth head of it with a thick edge: a swept fringe over the brow, long in front of the ears and at the nape. A bun with a red cord.
+  const brow = (a) => { const b = Math.abs(a); return lerp(0.021 - 0.05 * smoothstep(0.75, 1.25, b) + 0.012 * smoothstep(1.35, 1.7, b), -0.047, smoothstep(1.7, 2.6, b)) - (b < 1 ? 0.0115 * Math.abs(Math.sin((a + 0.25) * 3.6)) ** 1.5 * smoothstep(1, 0.7, b) : 0); };
+  const comb = level === 2 ? [0, 0.5, 1] : level ? [0, 0.12, 0.5, 0.8, 1] : [0, 0.04, 0.1, 0.24, 0.42, 0.6, 0.78, 0.9, 1];
+  add('velvet', turned(comb.map((t) => [1, t]), { sides: [40, 18, 8][level], rings: 0,
+    shape: (p, { a, t }) => {
+      const i = Math.round(t * (comb.length - 1)), u = comb[i], y0 = brow(a), y = 0.0605 - (0.0605 - y0) * (1 - u) ** 1.8, r = u === 1 ? 0.0001 : Math.sqrt(Math.max(0, 1 - (y / 0.0625) ** 2)), k = level === 2 ? 1.1 : i === 0 ? 0.98 : i === 1 && !level ? 1.1 : 1.13 - 0.03 * u;
+      p.set(Math.sin(a) * r * 0.067 * k, 0.318 + y * 1.07, 0.02 + Math.cos(a) * r * 0.06 * k - 0.005 * smoothstep(0.3, -0.6, Math.cos(a)));
+    },
+    paint: (p) => mix(mix(HAIR, '#7a4f40', smoothstep(0.27, 0.34, p.y)), HAIR2, 0.8 * smoothstep(0.345, 0.385, p.y)) }), 'look');
   if (level < 2) {
-    const fringe = [];
-    for (const [a, len] of level ? [[-0.8, 0.042], [0, 0.036], [0.8, 0.042]] : [[-1.25, 0.05], [-0.88, 0.044], [-0.52, 0.038], [-0.18, 0.032], [0.16, 0.036], [0.5, 0.034], [0.86, 0.044], [1.25, 0.052]]) {
-      const n = [Math.sin(a), 0.45, Math.cos(a)];
-      fringe.push({ p: [Math.sin(a) * 0.063, 0.377 - 0.012 * Math.abs(a), 0.006 + Math.cos(a) * 0.045], n, dir: [Math.sin(a) * 0.5 + 0.3, -1, 0.3 * Math.cos(a)], len: len + 0.018, w: level ? 0.024 : 0.0185, lift: 0.3, curl: 0.05, tone: Math.sin(a * 5) * 0.5 + 0.5 });
-    }
-    for (const m of locks(level, fringe, (t, tone) => mix(mix(HAIR2, HAIR, smoothstep(0, 0.6, t)), HAIR2, 0.35 * tone))) add('velvet', m, 'look');
+    for (const s of rich ? [1, -1] : []) add('velvet', limb([[s * 0.069, 0.318, 0.036, 0.008], [s * 0.0735, 0.297, 0.041, 0.0095], [s * 0.0715, 0.277, 0.046, 0.0065], [s * 0.0665, 0.262, 0.05, 0.001]], { sides: 7, rings: 6, caps: 1, flat: 0.6, paint: (t) => mix('#7a4f40', HAIR, t) }), 'look');
     add('velvet', blob([0, 0.397, -0.014], [0.0245, 0.0215, 0.0245], { sides: lod(level, 7, 5), rings: lod(level, 4, 3), paint: (p) => mix(HAIR, HAIR2, 0.7 * smoothstep(-0.005, 0.018, p.y)) }), 'look');
     add('velvet', rolled(0.0165, 0.384, 0.0048, { sides: lod(level, 7), around: level ? 3 : 4, at: [0, 0, -0.013], paint: RED }), 'look');
   }
@@ -126,10 +127,10 @@ function build(level) {
     add('brass', off(rolled(0.0145, H - 0.0005, 0.0045, { sides: lod(level, 7), around: level ? 3 : 4, paint: BRASS })), 'canopy');
   }
   add('paint', off(blob([0, H + 0.01, 0], [0.0135, 0.0145, 0.0135], { sides: lod(level, 8, 4), rings: lod(level, 5, 2), paint: (p) => mix('#a92a26', '#f0644a', smoothstep(-0.008, 0.01, p.y)) })), 'canopy');
-  const pole = [[-0.0785, 0.222, 0.0545], [-0.069, 0.285, 0.0415], [-0.0505, 0.39, 0.019], [cx, y0 + H, -0.005]];
+  const pole = [[-0.0785, 0.222, 0.0545], [-0.084, 0.285, 0.05], [-0.072, 0.365, 0.033], [cx, y0 + H, -0.005]];
   add('horn', limb(pole.map((p) => [...p, 0.0062]), { sides: level === 2 ? 3 : level ? 4 : 7, rings: level ? 2 : 4, caps: 1, both: true, paint: (t) => mix('#b98a4a', '#e2c079', smoothstep(0, 0.4, t)) }), 'man');
   if (rich) for (const t of [0.03, 0.42, 0.62]) { const p = spline(pole, t); add('horn', blob(p, [0.0082, 0.0036, 0.0082], { sides: 7, rings: 3, paint: '#9a6a36' }), 'man'); }
-  parts.push(...gaze(level, { eyes, mouth, rx: 0.0148, ry: 0.0198, iris: '#8a4a24', home: 'look', smile: [0.0135, 0.007], open: [0.014, 0.013], lift: 0.0016, lash: 0.85 }));
+  parts.push(...gaze(level, { eyes, mouth, rx: 0.0148, ry: 0.0198, iris: '#8a4a24', home: 'look', smile: [0.0115, 0.0055], open: [0.014, 0.013], lift: 0.0016, lash: 0.85 }));
   return { rig, parts };
 }
 

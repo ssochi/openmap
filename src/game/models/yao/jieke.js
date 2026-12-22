@@ -15,7 +15,7 @@ function mug(level) {
   const parts = [], sides = lod(level, 23, 9), add = (what, m) => parts.push(made(what, m));
   const line = [LEN - 0.047, LEN - 0.038];
   const outside = level === 2 ? [[0, 0.008], [R * 0.93, 0], [R, 0.022], [R, 0.026], [R, LEN]]
-    : [[0, 0.0135], [R * 0.35, 0.0135], [R * 0.7, 0.0135], [R * 0.735, 0.0115], [R * 0.79, 0.003], [R * 0.86, 0], [R * 0.94, 0.003], [R * 0.985, 0.0135], [R, 0.024], [R, 0.0255], [R, 0.09], [R, 0.15], [R, line[0] - 0.0015], [R, line[0]], [R, line[1]], [R, line[1] + 0.0015], [R * 1.01, LEN - 0.012], [R * 1.02, LEN]].filter((_, i) => !level || ![1, 3, 10, 11].includes(i));
+    : [[0, 0.0095], [R * 0.35, 0.0095], [R * 0.7, 0.0095], [R * 0.74, 0.0082], [R * 0.79, 0.003], [R * 0.86, 0], [R * 0.94, 0.003], [R * 0.985, 0.0135], [R, 0.024], [R, 0.0255], [R, 0.09], [R, 0.15], [R, line[0] - 0.0015], [R, line[0]], [R, line[1]], [R, line[1] + 0.0015], [R * 1.01, LEN - 0.012], [R * 1.02, LEN]].filter((_, i) => !level || ![1, 3, 10, 11].includes(i));
   const cup = turned(outside, { sides, rings: 0, paint: (p) => {
     const r = Math.hypot(p.x, p.z);
     if (r < R * 0.8) return '#eef0f2';
@@ -55,22 +55,22 @@ function mug(level) {
     print(disc(at, { rx: 0.0075 * k, lift: 0.0058, bulge: 0.001, rings: 1, sides: rich ? 10 : 6, paint: (q) => mix('#ffe08a', '#e8a53c', q) }));
   }
   // Chips: a pale ledge of broken enamel, bare iron, a breath of rust.
-  for (const [yaw, y, s, l] of [[208, LEN - 0.018, 0.022, 0.8], [140, 0.03, 0.021, 0.7], [-109, 0.165, 0.026, 0.85], [-96, 0.13, 0.009, 1], [-132, 0.2, 0.011, 0.8], [112, 0.205, 0.013, 0.9]]) {
+  for (const [yaw, y, s, l] of [[208, LEN - 0.016, 0.019, 0.75], [140, 0.028, 0.019, 0.7], [-108, 0.15, 0.019, 0.85], [112, 0.205, 0.012, 0.9]]) {
     const k = r() * 6, at = spot(hit, { yaw, y }), form = (a) => 0.86 + 0.13 * Math.sin(a * 3 + k) + 0.07 * Math.sin(a * 5 + k * 2), n = level ? 7 : 15;
-    print(disc(at, { rx: s * 1.17, ry: s * l * 1.2, lift: 0.0012, rings: 1, sides: n, form, paint: '#b9b1ac' }));
-    add('iron', disc(at, { rx: s, ry: s * l, lift: 0.002, rings: 1, sides: n, form, paint: (q, u, v) => mix(IRON, '#8a5140', smoothstep(0.55, 1, q) * smoothstep(0.3, -0.6, v)) }));
+    print(disc(at, { rx: s * 1.14, ry: s * l * 1.17, lift: 0.0012, rings: 1, sides: n, form, paint: '#c6cad6' }));
+    add('iron', disc(at, { rx: s, ry: s * l, lift: 0.002, rings: 1, sides: n, form, paint: (q, u, v) => mix(IRON, '#8a5140', 0.7 * smoothstep(0.55, 1, q) * smoothstep(0.3, -0.6, v)) }));
   }
   return parts.map(seat);
 }
 
 function build(level) {
   const parts = [], coat = (p) => mix(mix(mix(DARK, CRAB, smoothstep(0.07, 0.15, p.y)), LIGHT, 0.55 * smoothstep(0.16, 0.21, p.y)), PALE, 0.95 * smoothstep(1.12, 0.62, Math.hypot(p.x / 0.1, (p.y - 0.098) / 0.052)) * smoothstep(0.1, 0.17, p.z));
-  const body = blob([0, 0.13, 0.1], [0.125, 0.082, 0.112], { sides: lod(level, 15, 7), rings: lod(level, 6, 4), pow: 0.9, paint: DARK });
+  const body = blob([0, 0.13, 0.1], [0.125, 0.082, 0.112], { sides: lod(level, 17, 7), rings: lod(level, 9, 4), pow: 0.9, paint: DARK });
   for (const v of body.verts()) v.col = coat(v.p);
   // Eyes: two balls on fat stalks that look over the rim.
   const E = [0.066, 0.262, 0.182], ball = (p) => mix(mix(DARK, CRAB, smoothstep(-0.06, -0.02, p.y)), LIGHT, 0.75 * smoothstep(-0.02, 0.05, p.y));
   const balls = PAIR.map(([, s]) => blob([s * E[0], E[1], E[2]], [0.055, 0.058, 0.052], { sides: lod(level, 10, 5), rings: lod(level, 5, 3), paint: ball }));
-  const eyes = balls.map((b, i) => spot(skin(b), { yaw: (i ? -1 : 1) * 12, y: E[1] - 0.002, axis: [(i ? -1 : 1) * E[0], E[2]] })), hit = skin(body), mouth = spot(hit, { y: 0.128 });
+  const eyes = balls.map((b, i) => spot(skin(b), { yaw: (i ? -1 : 1) * 12, y: E[1] - 0.006, axis: [(i ? -1 : 1) * E[0], E[2]] })), hit = skin(body), mouth = spot(hit, { y: 0.128 });
   const pivot = [0, 0.2, -0.02];
   const rig = makeRig({
     turn: { axis: 'y', channel: 4 },
@@ -80,7 +80,7 @@ function build(level) {
     ...twice('front', (s) => ({ parent: 'soft', pivot: [s * 0.1, 0.09, 0.08], axis: 'z', channel: s > 0 ? 0 : 1, gain: s })),
     ...twice('hind', (s) => ({ parent: 'soft', pivot: [s * 0.1, 0.09, 0.03], axis: 'z', channel: s > 0 ? 1 : 0, gain: s })),
     ...twice('arm', (s) => ({ parent: 'body', pivot: [s * 0.11, 0.12, 0.14], axis: 'x', channel: s > 0 ? 5 : 2, gain: -1 })),
-    ...twice('claw', (s, n) => ({ parent: `arm${n}`, pivot: [s * 0.185, 0.115, s > 0 ? 0.235 : 0.245], axis: 'x', channel: 6, gain: -1 })),
+    ...twice('claw', (s, n) => ({ parent: `arm${n}`, pivot: [s * (s > 0 ? 0.166 : 0.172), 0.108, s > 0 ? 0.245 : 0.232], axis: 'y', channel: 6, gain: -s })),
     stalk: { parent: 'body', pivot: [0, 0.15, 0.13], axis: 'x', channel: 7 },
     ...faceBones('stalk', { eyes, mouth }),
   });
@@ -89,10 +89,9 @@ function build(level) {
   for (const [n, s] of PAIR) {
     parts.push([made('horn', limb([[s * 0.046, 0.15, 0.138, 0.04], [s * 0.06, 0.2, 0.165, 0.031], [s * E[0], 0.236, 0.178, 0.036]], { sides: lod(level, 7, 4), rings: lod(level, 2, 1), caps: 1, paint: (t) => mix(CRAB, DARK, smoothstep(0.2, 0.9, t)) })), 'stalk']);
     if (level < 2) {
-      // The upper lid: a cap with a rolled edge, a little lower on the outside.
-      const c = [s * E[0], E[1], E[2]], pose = (m) => turn(m, { x: -12, z: s * -8, about: c }), lid = (level ? [1, 0.6, 0] : [1, 0.72, 0.4, 0]).map((t) => [Math.sin(t * 1.12) * 0.0575, Math.cos(t * 1.12) * 0.061]);
-      const paint = (p) => mix(CRAB, LIGHT, 0.6 * smoothstep(0.035, 0.06, p.y));
-      parts.push([made('paint', pose(turned(lid, { sides: lod(level, 11), rings: 0, at: c, paint }))), 'stalk'], [made('paint', pose(rolled(0.0517, 0.0268, 0.0034, { sides: lod(level, 11), around: level ? 3 : 5, at: c, paint: mix(DARK, CRAB, 0.8) }))), 'stalk']);
+      // The upper lid: a soft fold over the ball that turns in at its edge, a little lower on the outside.
+      const c = [s * E[0], E[1], E[2]], arc = level ? [[1.16, 0.96], [1.08, 1.08], [0.6, 1.08], [0, 1.055]] : [[1.2, 0.95], [1.14, 1.05], [1.05, 1.09], [0.85, 1.095], [0.6, 1.08], [0.3, 1.06], [0, 1.055]];
+      parts.push([made('paint', turn(turned(arc.map(([w, k]) => [Math.sin(w) * 0.0555 * k, Math.cos(w) * 0.058 * k]), { sides: lod(level, 15), rings: 0, at: c, paint: (p) => mix(mix(DARK, CRAB, 0.75), LIGHT, 0.75 * smoothstep(0.02, 0.058, p.y)) }), { x: -14, z: s * -9, about: c })), 'stalk']);
     }
     // Legs: thigh, knee, shin, a hard point.
     for (const [bone, z0, z1] of [['front', 0.09, 0.15], ['hind', 0.035, 0.02]]) {
@@ -100,15 +99,16 @@ function build(level) {
       parts.push([made('horn', limb([[s * 0.085, 0.08, z0, 0.024], [s * 0.13, 0.103, (z0 + zm) / 2, 0.031], [s * 0.176, 0.116, zm, 0.0225], [s * 0.212, 0.085, (zm + z1) / 2, 0.0245], [s * 0.234, 0.044, z1, 0.0165], [s * 0.246, 0.008, z1 + 0.005, 0.0065]], { sides: lod(level, 6, 3), rings: lod(level, 7, 2), caps: 1, paint: (t) => mix(mix(mix(DARK, CRAB, smoothstep(0, 0.35, t)), LIGHT, 0.5 * Math.exp(-(((t - 0.42) / 0.07) ** 2))), mix(CORAL, CREAM, smoothstep(0.85, 1, t)), smoothstep(0.62, 0.8, t)) })), `${bone}${n}`]);
     }
     // One claw is much bigger: that is the one it waves.
-    const k = s > 0 ? 1.45 : 1, cx = s * 0.182, cy = 0.108, cz = 0.2, at = (x, y, z, r) => [cx + s * x * k, cy + y * k, cz + z * k, r * k];
+    const k = s > 0 ? 1.45 : 1, cx = s * 0.182, cy = 0.108, cz = 0.2;
     parts.push([made('horn', limb([[s * 0.1, 0.115, 0.13, 0.026], [s * 0.15, 0.1, 0.15, 0.028], [cx, cy, cz - 0.004, 0.023]], { sides: lod(level, 8, 3), rings: lod(level, 4, 1), caps: 1, paint: (t) => mix(DARK, CRAB, t) })), `arm${n}`]);
-    const shade = (t, p, c) => mix(mix(mix(DEEP, CORAL, smoothstep(0.02, 0.3, t)), '#ff9a70', 0.6 * smoothstep(0.1, 1, c) * smoothstep(0.7, 0.3, t)), CREAM, smoothstep(0.72, 0.95, t));
-    // Palm and lower finger in one, a hooked upper finger.
-    parts.push([made('paint', limb([at(0, 0, -0.006, 0.02), at(0.004, 0.001, 0.014, 0.036), at(0.004, -0.001, 0.036, 0.0385), at(-0.001, -0.014, 0.062, 0.024), at(-0.009, -0.016, 0.09, 0.015), at(-0.017, -0.004, 0.113, 0.006)], { sides: lod(level, 8, 4), rings: lod(level, 7, 2), caps: 1, both: true, flat: 0.86, face: [0, 1, 0], paint: shade })), `arm${n}`]);
-    parts.push([made('paint', limb([at(0.004, 0.016, 0.03, 0.021), at(0.002, 0.029, 0.052, 0.0215), at(-0.006, 0.027, 0.08, 0.016), at(-0.016, 0.01, 0.108, 0.0055)], { sides: lod(level, 7, 3), rings: lod(level, 5, 2), caps: 1, both: !level, flat: 0.86, face: [0, 1, 0], paint: (t, p, c) => shade(0.25 + 0.75 * t, p, c) })), `claw${n}`]);
-    if (level < 2) parts.push([blush(spot(hit, { yaw: s * 31, y: 0.117, axis: [0, 0.1] }), 0.0195, CORAL, coat, level, 0.9), 'body']);
+    const shade = (t, p, c) => mix(mix(mix(DEEP, CORAL, smoothstep(0.02, 0.3, t)), '#ff9a70', 0.6 * smoothstep(0.1, 1, c) * smoothstep(0.75, 0.35, t)), CREAM, smoothstep(0.7, 0.92, t));
+    // Pincers lie flat, as a crab's do, and open sideways: raised, they stand up as a V. Palm and outer finger are one piece.
+    const pin = (rows, sides, rings, both, f) => made('paint', limb(rows.map(([x, z, r, y = 0]) => [cx - s * x * k, cy + y * k, cz + z * k, r * k]), { sides, rings, caps: level ? 1 : 3, both, flat: 0.8, face: [0, 1, 0], paint: (t, p, c) => shade(f(t), p, c) }));
+    parts.push([pin([[0, -0.012, 0.015], [0, 0.004, 0.0305], [-0.002, 0.024, 0.0385], [-0.007, 0.046, 0.0355], [-0.021, 0.065, 0.024], [-0.026, 0.091, 0.0165, 0.002], [-0.009, 0.118, 0.0058, 0.004]], lod(level, 11, 4), lod(level, 9, 2), true, (t) => t), `arm${n}`]);
+    parts.push([pin([[0.014, 0.03, 0.022], [0.03, 0.054, 0.0205, 0.001], [0.03, 0.084, 0.0155, 0.003], [0.01, 0.113, 0.0055, 0.004]], lod(level, 8, 3), lod(level, 6, 2), !level, (t) => 0.25 + 0.75 * t), `claw${n}`]);
+    if (level < 2) parts.push([blush(spot(hit, { yaw: s * 33, y: 0.115, axis: [0, 0.1] }), 0.03, '#ff7a62', coat, level, 0.85), 'body']);
   }
-  parts.push(...gaze(level, { eyes, mouth, rx: 0.037, ry: 0.044, iris: '#3aa6dc', home: 'body', smile: [0.02, 0.009], open: [0.024, 0.022], lash: 0, pupil: 0.52 }));
+  parts.push(...gaze(level, { eyes, mouth, rx: 0.037, ry: 0.042, iris: '#49b4e6', home: 'body', smile: [0.02, 0.009], open: [0.024, 0.022], lash: 0, pupil: 0.5 }));
   return { rig, parts };
 }
 
