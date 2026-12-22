@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BackSide, DoubleSide, Frustum, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Vector3 } from 'three';
+import { BackSide, DoubleSide, Frustum, Matrix4, OrthographicCamera, PerspectiveCamera, Quaternion, Scene, Vector3 } from 'three';
 import { assetParts } from '../src/assets/index.js';
 import { ScatterBatches, detailRules } from '../src/world/scatterBatches.js';
 import { SHADOW_LAYERS } from '../src/render/order.js';
@@ -188,6 +188,115 @@ test('phones: near casters of trees and rocks are the models the eye sees; far o
   assert.ok(rocks() > 0);
   s.cullCasters(1, fr, cam, 1.2);
   assert.equal(rocks(), 0);
+});
+
+/** What every instance casts with / is drawn with: position -> [{ seed, level }]; the kinds of `list` with seeds 1..4. */
+function models(list, batches, shadow) {
+  const of = new Map(), out = new Map();
+  const id = ({ index, attributes: { position: p } }) => [index?.count, ...[0, 1, 2, 5, 9].flatMap((i) => [p.getX(i), p.getY(i), p.getZ(i)]).map((v) => v.toFixed(5))].join();
+  for (const name of new Set(list.map((i) => i.name))) for (const seed of [1, 2, 3, 4]) for (const level of [0, 1, 2, 3]) {
+    const parts = assetParts(name, { seed }, level);
+    for (const p of shadow ? casterParts(parts, (q) => q.desc.casts ?? q.desc.castShadow !== false) : parts) if (!of.has(id(p.geometry))) of.set(id(p.geometry), { seed, level });
+  }
+  for (const b of batches) for (let i = 0; i < b.n; i++) {
+    const k = key(b.matrix.array, i);
+    out.set(k, [...(out.get(k) || []), of.get(id(b.meshes[0].geometry))]);
+  }
+  return out;
+}
+
+for (const mobile of [true, false]) {
+  test(`things without view levels cast their own seed in every cascade (${mobile ? 'mobile' : 'full'})`, () => {
+    const names = ['stump', 'branch.twigs', 'camp.fire', 'camp.firewood', 'marker.cairn', 'log.fallen', 'fence.wood'];
+    const list = field(250, 60, names), s = new ScatterBatches(list, { mobile }), cam = camera(0, 12, 0, [0, 0, 1]);
+    for (const [c, casters] of s.casters.slice(0, mobile ? 2 : 3).entries()) {
+      s.cullCasters(c, overhead(), cam, 0.05);
+      const cast = models(list, casters, true);
+      assert.ok(cast.size > 40, `cascade ${c}: ${cast.size}`);
+      for (const g of s.groups) for (const e of s.cells.flatMap((q) => q.entries.filter((x) => x.g === g))) for (let i = e.start; i < e.end; i++) {
+        for (const m of cast.get(key(s.src, i)) || []) assert.equal(m.seed, g.seed(0), `${g.name} in cascade ${c}`);
+      }
+    }
+  });
+}
+
+test('phones: a near shadow changes only together with the object that casts it', () => {
+  const list = field(500, 420, ['tree.oak', 'tree.pine', 'tree.sapling', 'rock.boulder', 'bush.round', 'stump']);
+  const s = new ScatterBatches(list, { mobile: true }), fr = overhead();
+  for (const detail of [1, 0.6]) {
+    s.setDetailScale(detail);
+    let last = null, changes = 0;
+    for (let x = -40; x <= 40; x += 0.25) {
+      const cam = camera(x, 12, 0, [x, 12, 100]);
+      cam.fov = 170; cam.aspect = 8; cam.updateProjectionMatrix(); // half the field is in view
+      s.cull(cam);
+      s.cullCasters(0, fr, cam, 0.06);
+      const seen = models(list, s.batches, false), cast = models(list, s.casters[0], true);
+      for (const [k, [m]] of seen) {
+        const c = cast.get(k);
+        if (!c) continue; // too small, or beyond its draw distance
+        assert.equal(c.length, 1);
+        assert.equal(c[0].seed, m.seed, `${k} at x = ${x}`);
+        const before = last?.get(k);
+        if (before && (before.c.seed !== c[0].seed || before.c.level !== c[0].level)) { changes++; assert.notEqual(before.m.level, m.level); }
+      }
+      last = new Map([...seen].filter(([k]) => cast.has(k)).map(([k, [m]]) => [k, { m, c: cast.get(k)[0] }]));
+    }
+    assert.ok(changes > 20, `${changes} changes`);
+  }
+});
+
+test('light casters keep the leaf cards of a sapling', () => {
+  const s = new ScatterBatches(field(60, 40, ['tree.sapling']), { mobile: true }), tris = (list) => list.reduce((n, p) => n + p.geometry.index.count / 3, 0);
+  for (const level of [2, 3]) {
+    const batches = s.casters.flat().filter((b) => b.meshes[0].name === `tree.sapling:${level}`);
+    assert.ok(batches.length);
+    for (const b of batches) {
+      assert.ok(b.meshes.some((m) => 'OM_CASTER_CUTOUT' in m.material.defines), `level ${level}`);
+      assert.ok([1, 2, 3, 4].some((seed) => tris(assetParts('tree.sapling', { seed }, level)) === tris(b.meshes)));
+    }
+  }
+});
+
+test('the sphere a caster is culled by holds all its vertices', () => {
+  for (const mobile of [true, false]) {
+    const s = new ScatterBatches(field(80, 60, ['tree.pine', 'tree.sapling', 'rock.boulder', 'stump', 'log.fallen']), { mobile }), m = new Matrix4(), p = new Vector3(), c = new Vector3();
+    for (const { entries } of s.cells) for (const { g, start, end } of entries) for (let i = start; i < end; i++) {
+      c.fromArray(s.casts, i * 4);
+      m.fromArray(s.src, i * 16);
+      for (const { batch } of g.casters.flatMap((list) => list || [])) for (const { geometry: { attributes: { position } } } of batch.meshes) {
+        for (let v = 0; v < position.count; v += 3) assert.ok(p.fromBufferAttribute(position, v).applyMatrix4(m).distanceTo(c) <= s.casts[i * 4 + 3] + 1e-3, g.name);
+      }
+    }
+  }
+});
+
+test('phone shadow budget: both cascades of bench-forest', async () => {
+  const { setShaderTier, resetShaderTier } = await import('../src/render/tier.js');
+  const { WorldMap } = await import('../src/world/WorldMap.js');
+  const forest = await import('../maps/bench-forest.js');
+  setShaderTier('mobile');
+  try {
+    const map = new WorldMap(forest.config);
+    forest.default(map);
+    const world = map.grass(false).environment({ shadowMapSize: 1024 }).build(new Scene()), { shadow } = world.env.sun;
+    const { position: [px, , pz], target: [tx, , tz] } = map.viewOptions, view = Math.atan2(tz - pz, tx - px);
+    for (const [fov, aspect] of [[70, 390 / 844], [42.3, 844 / 390]]) for (const hour of [8.6, 6.5, 17.5, 18.4]) for (const [dx, dz] of [[0, 0], [40, 0], [-30, 30], [0, -50]]) for (const turn of [0, 2, 4]) {
+      const x = px + dx, z = pz + dz, y = map.terrain.heightAt(x, z) + 1.7;
+      const cam = new PerspectiveCamera(fov, aspect, 0.12, 8000);
+      cam.position.set(x, y, z);
+      cam.lookAt(x + Math.cos(view + turn), y, z + Math.sin(view + turn));
+      world.env.setTime(hour);
+      shadow.refreshFar();
+      world.update(cam, 0);
+      shadow.updateMatrices(world.env.sun, cam);
+      let draws = 2, tris = (2 * world.terrainMesh.geometry.index.count * (world.terrainMesh.count ?? 1)) / 3;
+      for (const list of map.scatterer.batches.casters) for (const b of list) for (const m of b.meshes) if (m.visible) { draws++; tris += (m.count * m.geometry.index.count) / 3; }
+      assert.ok(tris <= 250e3 && draws <= 100, `fov ${fov}, ${hour} h at ${dx}, ${dz}, turned ${turn}: ${Math.round(tris)} triangles, ${draws} draws`);
+    }
+  } finally {
+    resetShaderTier();
+  }
 });
 
 function sunAt(mobile) {

@@ -137,16 +137,46 @@ export function moonAngles(hour, presets = PRESETS) {
 /** Is the sun the key light at this hour (else the moon)? They change over while neither gives light. */
 export const sunIsKey = (hour, presets = PRESETS) => sunAngles(hour, presets).elevation > -4;
 
+/** Hours over which an authored key-light direction gives way to the clock: the sun has a day to fit in, the moon's arc is free. */
+const AUTHORED_FADE = { sun: 6, moon: 12 };
+
+/** Hours between two times on the clock, 0..12. */
+const hoursApart = (a, b) => {
+  const d = Math.abs(wrap24(a - b));
+  return Math.min(d, 24 - d);
+};
+
 /**
- * How far a key-light direction authored for one hour holds at another, 0..1: fully within 1.5 h, not at all
- * from 4 h on, and never when the other body (sun / moon) is the key light. null on either side = 1.
+ * How far a key-light direction authored for one hour holds at another, 1..0: fading from that hour on over
+ * AUTHORED_FADE, and 0 when the other body (sun / moon) is the key light. null on either side = 1.
  */
 export function authoredSunWeight(hour, authored, presets = PRESETS) {
   if (hour === null || authored === null) return 1;
-  if (sunIsKey(hour, presets) !== sunIsKey(authored, presets)) return 0;
-  const d = Math.abs(wrap24(hour - authored));
-  return 1 - smooth(1.5, 4, Math.min(d, 24 - d));
+  const sun = sunIsKey(hour, presets);
+  if (sun !== sunIsKey(authored, presets)) return 0;
+  return 1 - smooth(0, AUTHORED_FADE[sun ? 'sun' : 'moon'], hoursApart(hour, authored));
 }
+
+/**
+ * Key-light direction { elevation, azimuth } at `hour` for a map whose light was authored at the hour `at`:
+ * the clock's own direction plus the authored offset from it, so the light keeps moving at the clock's pace
+ * and the offset fades with authoredSunWeight. It never dips below the authored height on the way.
+ *   natural   the clock's direction at `hour` (lookAtTime(hour).sun)
+ *   authored  { elevation?, azimuth? }
+ */
+export function authoredSun(natural, authored, hour, at, presets = PRESETS) {
+  const w = authoredSunWeight(hour, at, presets);
+  const from = hour === null || at === null ? natural : keyAngles(at, presets);
+  const elevation = authored.elevation ?? from.elevation, azimuth = authored.azimuth ?? from.azimuth;
+  const part = lerpSun(from, { elevation, azimuth }, w);
+  return {
+    elevation: Math.min(89, Math.max(natural.elevation + part.elevation - from.elevation, Math.min(natural.elevation, elevation))),
+    azimuth: wrapDeg(natural.azimuth + part.azimuth - from.azimuth),
+  };
+}
+
+/** How strongly art-directed colours made for the hour `authored` apply at `hour`: fully within 1.5 h, not from 4 h on. */
+export const authoredColorWeight = (hour, authored) => (hour === null || authored === null ? 1 : 1 - smooth(1.5, 4, hoursApart(hour, authored)));
 
 /** Blend two { elevation, azimuth } (degrees); the azimuth takes the shortest way round. */
 export function lerpSun(a, b, t) {
@@ -155,6 +185,13 @@ export function lerpSun(a, b, t) {
 }
 
 const NIGHT_BLEND = 2.5; // hours a dusk / dawn transition takes
+
+/** Direction of the key light at an hour: the sun (kept above the horizon while it still glows), else the moon. */
+function keyAngles(hour, presets) {
+  if (!sunIsKey(hour, presets)) return moonAngles(hour, presets);
+  const { elevation, azimuth } = sunAngles(hour, presets);
+  return { elevation: Math.max(elevation, 0.5), azimuth };
+}
 
 /**
  * The look at a given hour: a preset-shaped object with `sun` angles from the sun arc
@@ -194,8 +231,7 @@ export function lookAtTime(hour, presets = PRESETS) {
   const keyIsSun = sunIsKey(h, presets);
   look.sun = {
     ...look.sun,
-    elevation: keyIsSun ? Math.max(sun.elevation, 0.5) : moon.elevation,
-    azimuth: keyIsSun ? sun.azimuth : moon.azimuth,
+    ...keyAngles(h, presets),
     intensity: look.sun.intensity * (keyIsSun ? sunUp : moonUp),
   };
   look.moon = keyIsSun ? { elevation: -sun.elevation, azimuth: wrapDeg(sun.azimuth + 180) } : moon;
