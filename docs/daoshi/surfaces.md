@@ -2,8 +2,8 @@
 
 ## 一个模型，多种材质
 `src/render/surfaces.js` 有一张材质表：fur 毛、velvet 短绒、feather 羽、skin 皮肤、hair 头发、cloth 布、silk 绸、leather 皮革、iron 铁、
-brass 铜、enamel 搪瓷、clay 陶土、horn 角、shell 甲壳、leaf 叶、wood 木、straw 稻草、rubber 橡胶、wet 湿润（眼睛、鼻头）、
-stone 石、paint 烤漆、plaster 墙面、glass 玻璃、glow 自发光。
+brass 铜、enamel 搪瓷、print 釉下印花、clay 陶土、horn 角、shell 甲壳、leaf 叶、wood 木、straw 稻草、rubber 橡胶、
+wet 湿润（鼻头、舌头、露水）、eye 眼睛、stone 石、paint 烤漆、plaster 墙面、paper 纸（符、灯笼、风筝）、glass 玻璃、glow 自发光。
 
 - 妖怪和人物：给零件写上材质 `made('enamel', mesh)`（即 `mesh.material({ surface: 'enamel' })`），整个角色仍然只画一次。
   材质编号和环境遮蔽放在顶点属性 `aRig` 的第 3、4 个字节。花纹跟着静止姿势走，走路时不会滑动。
@@ -17,6 +17,26 @@ stone 石、paint 烤漆、plaster 墙面、glass 玻璃、glow 自发光。
 3. **光来区分材质**：毛和布没有高光、明暗交界宽、边缘有一圈柔光；湿鼻头、搪瓷、铜有干净的小高光。高光不能把图案洗白。
 4. **不要一刀切**：角是角、鼻头是鼻头，每个零件单独指定材质。
 犟墩牛（`juedun.js`）是现在的标准样。
+
+## 每种材质怎么回应光（选材质时看这里）
+花纹只剩三种，都又大又淡：`tone` 大块色调、`dents` 柔和起伏、`strands` 顺着高度的长条；每像素最多两次噪声，手机上 18 米外不算。
+起伏用噪声的精确梯度，不再有 2×2 的方块。羽片、发丝、布纹、草秆、木板缝都要用造型做，着色器不画。
+
+| 材质 | 看起来 | 注意 |
+|---|---|---|
+| fur、velvet、cloth、straw | 没有高光，明暗交界很宽，轮廓一圈柔光 | velvet 的柔光最强，适合耳朵、口鼻 |
+| feather | 同上，加一片很柔的光泽 | 羽片做成造型 |
+| skin、paper、leaf、horn | 交界处透出一道暖而饱和的光 | 腮红画在顶点色里 |
+| hair | 一圈柔和的发光环，随发束略微起伏 | 环按模型的竖直方向走，头发网格要有平滑法线 |
+| silk、leather、rubber、clay | 宽而软的光泽，颜色取自本身 | 褶皱越大越像绸 |
+| brass、iron | 画出来的三段反射：深、本色、亮 | 颜色写金属的本色；平面上反差小，边上要有倒角 |
+| enamel、paint、shell、wet | 小而干净的高光，边缘映出天色 | 高光偏上，落在肩部；棱要倒角才接得住光 |
+| print | 和 enamel 一样，但几乎没有高光 | **搪瓷上的图案单独用它**，高光绕开图案 |
+| eye | 不自带高光（用画上去的白点），下半部透亮，暗处也不死黑 | 眼珠、眼白、白点都用它；上眼皮的阴影画在顶点色里 |
+| glass | 背光一侧聚光，边缘映天 | 平板窗玻璃要自己画渐变 |
+| glow | 中间亮、边缘是深一点的本色 | 颜色写边缘想要的颜色 |
+
+没有材质的东西，着色程序一个字都不多（`tests/surfaces.test.js` 有检查）。
 
 ## 看效果
 `node tools/shot.mjs out/x.png "?actors=jieke,zaobeng&yaw=25,200"`，参数：`&anim=`、`&t=`、`&mood=`、`&level=0|1|2`、
