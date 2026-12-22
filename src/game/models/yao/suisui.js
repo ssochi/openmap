@@ -62,7 +62,7 @@ function build(level) {
     if (level < 2) { const n = Math.sin(p.z * 61 + 1) * 0.5 + Math.sin(p.z * 37 + p.x * 55) * 0.5; p.x *= 1 + 0.09 * n; p.y += 0.007 * n * smoothstep(0, 1, c); }
     return mix(mix('#54332a', SOIL, smoothstep(-0.2, 0.3, c)), SOIL2, 0.75 * smoothstep(0.45, 1, c));
   } }), 'body');
-  if (!level) for (let i = 0; i < 5; i++) {
+  if (!level) for (let i = 0; i < 4; i++) {
     const s = i % 2 ? 1 : -1, z = 0.13 - i * 0.075 + r.range(-0.015, 0.015), x = s * (0.088 + r.range(-0.006, 0.012)) * Math.sqrt(1 - ((z + 0.045) / 0.36) ** 2), q = r.range(0.012, 0.023), at = hit(new Vector3(x, 2, z), new Vector3(0, -1, 0));
     add('clay', blob([x, at.p.y + q * 0.35, z], [q, q * 0.8, q * 1.1], { sides: 7, rings: 4, paint: (p) => mix(SOIL, SOIL2, 0.8 * smoothstep(-0.4, 0.9, p.y / q)) }), 'body');
   }
@@ -110,7 +110,7 @@ function build(level) {
   }
   if (level < 2) {
     // A curl of a tail.
-    add('velvet', graft(limb(Array.from({ length: 10 }, (_, i) => { const k = i / 9, q = k * 8.6; return [0.036 * Math.sin(q) * Math.min(1, k * 3), 0.4 + 0.036 * (1 - Math.cos(q)) + 0.015 * k, -0.325 - 0.155 * k, 0.03 - 0.017 * k - 0.004 * Math.min(1, k * 6)]; }), { sides: level ? 4 : 7, rings: level ? 7 : 15, caps: level ? 1 : 2, paint: (t) => mix(PIG, SNOUT, t) }), body, 0.03), 'body');
+    add('velvet', graft(limb(Array.from({ length: 10 }, (_, i) => { const k = i / 9, q = k * 8.6; return [0.036 * Math.sin(q) * Math.min(1, k * 3), 0.4 + 0.036 * (1 - Math.cos(q)) + 0.015 * k, -0.325 - 0.155 * k, 0.03 - 0.017 * k - 0.004 * Math.min(1, k * 6)]; }), { sides: level ? 4 : 7, rings: level ? 7 : 13, caps: level ? 1 : 2, paint: (t) => mix(PIG, SNOUT, t) }), body, 0.03), 'body');
   }
   parts.push(...visage(level, { eyes, mouth, rx: 0.047, ry: 0.062, iris: '#7c4f22', home: 'body', smile: [0.03, 0.012], open: [0.036, 0.034], tilt: -6 }));
   return { rig, parts };
