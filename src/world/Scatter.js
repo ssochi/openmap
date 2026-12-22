@@ -10,10 +10,11 @@ const UP = new Vector3(0, 1, 0);
 export class Scatter {
   constructor(map) {
     this.map = map;
-    /** Every placed instance: { name, variant, x, y, z, rotation, scale, quaternion, tint, radius } */
+    /** Every placed instance: { name, variant, x, y, z, rotation, scale, quaternion, tint, radius, settle } */
     this.instances = [];
     this._grid = new Map(); // occupancy for collision checks
     this._calls = 0;
+    this.clearings = []; // { x, z, r }: discs no scatter() call may use (houses, beds, decks)
   }
 
   _cellKey(x, z) {
@@ -35,6 +36,11 @@ export class Scatter {
       }
     }
     return true;
+  }
+
+  _cleared(x, z) {
+    for (const c of this.clearings) if ((c.x - x) * (c.x - x) + (c.z - z) * (c.z - z) < c.r * c.r) return true;
+    return false;
   }
 
   _occupy(inst) {
@@ -60,6 +66,7 @@ export class Scatter {
     const inst = {
       name, variant: seed, params, x, y: ground - sink * scale, z, rotation, scale, quaternion: q,
       radius: info.radius * scale, tint,
+      settle: !!info.settle, // drawn by the settlement layer (settleLayer.js) instead of a batch
     };
     this.instances.push(inst);
     if (collide) this._occupy(inst);
@@ -110,6 +117,7 @@ export class Scatter {
       // With an explicit count the area weight only gates; with density it thins.
       if (count ? w < 0.05 || (w < 1 && keep > w) : keep > w) continue;
 
+      if (this._cleared(x, z)) continue;
       const h = terrain.heightAt(x, z);
       if (height && (h < height[0] || h > height[1])) continue;
       const s = terrain.slopeAt(x, z);
@@ -167,7 +175,7 @@ export class Scatter {
 
   /** Build the instanced batches (scatterBatches.js). Returns a Group; call updateVisibility(camera) each frame. */
   build() {
-    this.batches = new ScatterBatches(this.instances, { lod: this.lod !== false });
+    this.batches = new ScatterBatches(this.instances.filter((i) => !i.settle), { lod: this.lod !== false });
     this.object = this.batches.object;
     return this.object;
   }
