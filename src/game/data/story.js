@@ -26,9 +26,9 @@ export const STEPS = [
   { id: 'explore', hour: 16.2, goal: { three: '再认识一位伙伴，凑满三位', or: '去篮球场边找陆小满' },
     hints: { three: ['溪滩草甸有水里的，茶山有土里的。', '采石场的石头，敲一敲再捡。', '黄符没了，就去便利店门口。'], or: ['球场在主街东边，她在边上数格子。', '切磋前先歇脚，顺便吃点东西。'] },
     from: { pos: at(SPOTS.bambooClearing, 3, -3, 2.6), party: [['zaobeng', 8], ['weishan', 7]], talismans: ['hu', 'lei', 'ding'], flags: { deal: 'song' } } },
-  { id: 'hall', hour: 17.7, goal: { west: '西院：给三样东西找克星', east: '东院：把五块石头排成圈', duel_gaoliang: '和高粱切磋', or: '和田老师切磋' },
+  { id: 'hall', hour: 17.7, goal: { hallMet: '去满仓馆，有大粮仓的那边', west: '西院：给三样东西找克星', east: '东院：把五块石头排成圈', duel_gaoliang: '和高粱切磋', or: '和田老师切磋' },
     hints: {
-      west: ['水浇火，火化铁，根破土。顺便，别搞反。', '西院在进门的左手边。'], east: ['木生火，火生土，土生金，金生水。', '东院在进门的右手边。'],
+      hallMet: ['满仓馆在镇子东头，看见粮仓就到了。', '进门先跟高粱打个招呼。'], west: ['水浇火，火化铁，根破土。顺便，别搞反。', '西院在进门的左手边。'], east: ['木生火，火生土，土生金，金生水。', '东院在进门的右手边。'],
       duel_gaoliang: ['土怕木，金怕火。换着上。'], or: ['田老师压阵的也是土。土怕木。', '打不过就歇歇。她等得起，她是老师。'],
     },
     from: { pos: [HALL.gate.x, HALL.gate.z + 3.5, Math.PI], party: [['zaobeng', 9], ['weishan', 9], ['jieke', 9]], paper: 8, flags: { three: true, duel_luxiaoman: 'win' }, rest: 'square' } },

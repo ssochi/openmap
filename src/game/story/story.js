@@ -285,16 +285,20 @@ export class Story {
   hero(anim, duration) { this.game.player.actor.play(anim, duration ? { duration } : undefined); }
   face(x, z) { const { player } = this.game; this.facing = atan2(x - player.x, z - player.z); if (player.face) player.face(x, z); else player.actor.faceTo(x, z); }
 
-  /** How much of the way from a to b is free, 0..1. */
-  open(ax, ay, az, bx, by, bz) { return this.game.ground.sight?.(ax, ay, az, bx, by, bz) ?? 1; }
+  /** How much of the way from a to b is free, 0..1. Nobody looks out from under the roof of a pavilion. */
+  open(ax, ay, az, bx, by, bz) {
+    const k = this.game.ground.sight?.(ax, ay, az, bx, by, bz) ?? 1;
+    for (const p of PAVILIONS) if (hypot(p.x - bx, p.z - bz) < 3.2 && hypot(p.x - ax, p.z - az) > 2.6) return min(k, 0.45);
+    return k;
+  }
 
   /** Over the shoulder of the hero to somebody. */
   frame(actor, seconds = 0.6) {
     const { game } = this, { player: p, rig } = game, dx = actor.x - p.x, dz = actor.z - p.z, d = hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, tall = actor.def.height * actor.scale;
-    const near = tall < 1 ? 2 : 2.4, back = (rig.portrait ? 2.7 : 1.75) - max(0, d - near), wide = rig.portrait ? 0.9 : 1.35; // whoever is far off is looked at from nearer
+    const near = tall < 1 ? 2 : 2.4, back = (rig.portrait ? 2.7 : 1.75) - max(0, d - near), wide = (rig.portrait ? 0.9 : 1.35) * (tall < 1.3 ? 1.5 : 1); // whoever is far off is looked at from nearer
     const at = [p.x + dx * 0.72, (p.y + 1.2) * 0.3 + (actor.y + tall * 0.68) * 0.7, p.z + dz * 0.72];
     let best = 0, from = null;
-    for (const side of [1, -1]) {
+    for (const side of [1, -1, 1.9, -1.9]) {
       const x = p.x - ux * back - uz * wide * side, z = p.z - uz * back + ux * wide * side, y = max(p.y + 1.85, game.ground.heightAt(x, z) + 0.7);
       const free = this.open(at[0], at[1], at[2], x, y, z), k = max(0.35, free < 1 ? free - 0.06 : 1);
       if (free > best + 0.05) { best = free; from = [at[0] + (x - at[0]) * k, at[1] + (y - at[1]) * k, at[2] + (z - at[2]) * k]; }
@@ -485,6 +489,7 @@ export class Story {
     });
     const won = outcome === 'win' || outcome === 'caught';
     if (won || before !== 'win') flags[key] = won ? 'win' : 'lost';
+    if (!won && before !== 'win') this.practice(DUELS[id].team);
     if (id === 'tiansui') this.folk.cheer(won);
     if (id === 'luxiaoman' && before !== 'win') { // the first loss is practice, after the second one may pass
       const second = !won && flags.again_luxiaoman;
@@ -495,6 +500,12 @@ export class Story {
     else if (id === 'dingxiaohe') { this.heal(); game.audio.sfx('heal', player); if (!before) await this.say(SCENES.after_dingxiaohe); } else await this.wake();
     this.touch(true);
     return outcome;
+  }
+
+  /** A lost match is worth something too: whoever keeps trying grows into it. */
+  practice(foes) {
+    const grown = team.gainXp(this.party, foes.slice(0, 2).map(([id, level]) => ({ id, level }))).some((r) => r.to > r.from);
+    this.game.ui.toast(grown ? WORDS.grown : WORDS.practice, { kind: 'good' });
   }
 
   /** Lost in the hall: hot water, and back in the yard. */

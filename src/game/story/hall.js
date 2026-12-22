@@ -41,8 +41,9 @@ export class Yards {
   async card(o) {
     const { story: s } = this, { ui, audio } = s.game, [x, z] = [o.x, o.z];
     s.face(x, z);
-    const aside = s.game.rig.portrait ? 0.2 : 1.7; // the answers cover the right half of a wide picture
-    s.look({ x: x + aside, y: o.actor.y + 0.95, z: z + 0.3 }, { from: [x + aside + 1.8, 2.3, z + 5.4], seconds: 0.6 });
+    // The answers cover the right half of a wide picture, the lower half of a tall one.
+    if (s.game.rig.portrait) s.look({ x, y: o.actor.y + 0.4, z: z + 1.9 }, { from: [x + 1.2, 3.4, z + 5.6], seconds: 0.6 });
+    else s.look({ x: x + 1.7, y: o.actor.y + 0.95, z: z + 0.3 }, { from: [x + 3.5, 2.3, z + 5.4], seconds: 0.6 });
     const options = [...CARDS.map((id) => ({ label: YARDS.cards[id] })), { label: YARDS.leave }];
     const card = CARDS[await s.live(ui.choose({ prompt: s.fill(YARDS.askCard, { thing: YARDS.obstacles[o.id] }), options }))];
     if (!card) return;
@@ -65,8 +66,8 @@ export class Yards {
   async stone(seat) {
     const { story: s } = this, { ui, audio } = s.game, n = SEATS.length, before = SEATS[(seat.index + n - 1) % n], after = SEATS[(seat.index + 1) % n];
     s.face(seat.x, seat.z);
-    const wide = !s.game.rig.portrait, x = HALL.east.x + (wide ? 2.6 : 0);
-    s.look({ x, y: seat.actor.y + 0.3, z: HALL.east.z + (wide ? 0.9 : 1.6) }, { from: [x, wide ? 6.6 : 7.4, HALL.east.z + (wide ? 7.4 : 6.6)], seconds: 0.6 });
+    const wide = !s.game.rig.portrait, x = HALL.east.x + (wide ? 4.3 : 0);
+    s.look({ x, y: seat.actor.y + 0.3, z: HALL.east.z + (wide ? 0.4 : 3.4) }, { from: [x, wide ? 6.6 : 8, HALL.east.z + (wide ? 7.4 : 8)], seconds: 0.6 });
     const has = (q) => q.given || this.flags[`st_${q.id}`], left = SEATS.filter((q) => !has(q)), prompt = has(before) ? s.fill(YARDS.askNext, { a: YARDS.stones[before.id] }) : s.fill(YARDS.askBefore, { a: YARDS.stones[after.id] });
     const pick = left[await s.live(ui.choose({ prompt, options: [...left.map((q) => ({ label: YARDS.stones[q.id] })), { label: YARDS.leave }] }))];
     if (!pick) return;

@@ -157,6 +157,12 @@ export const PLAY = {
     s.role('xiaoyu', async () => {
       const boxer = s.folk.get('qingji').actor;
       await s.say(SCENES.parcel);
+      const side = player.yaw + 0.75, x = player.x + Math.sin(side) * 1.7, z = player.z + Math.cos(side) * 1.7;
+      s.folk.get('qingji').away = true;
+      await Promise.race([s.live(s.folk.go(boxer, x, z, 3.2)), s.wait(1.6)]);
+      s.folk.stop(boxer);
+      boxer.faceTo(player.x, player.z);
+      await s.say(SCENES.parcelBox);
       boxer.play('happy', { duration: 1.2 });
       audio.sfx('caught', player);
       s.flags.licence = true;
@@ -164,6 +170,7 @@ export const PLAY = {
       ui.toast(WORDS.licence, { kind: 'good' });
       ui.toast(s.fill(WORDS.paper, { n: PAPER.parcel }), { kind: 'item' });
       await s.say(SCENES.parcelOpen);
+      s.folk.walkHome('qingji');
     });
     s.aim('xiaoyu');
     if (!inTown(player.x, player.z)) { await s.until(() => s.flags.licence || inTown(player.x, player.z)); s.note('town'); game.setHour(Math.max(game.hour, 11.5), 16); }
@@ -190,7 +197,7 @@ export const PLAY = {
 
   async bamboo(s) {
     const { game } = s, { audio, ui, player, ground } = game, box = SPOTS.repeller, yard = SPOTS.bambooClearing;
-    const to = Math.atan2(yard.x - box.x, yard.z - box.z), sulk = () => SULKERS.map((id, i) => { const a = to + (i - 1) * 0.95, x = box.x + Math.sin(a) * 2.5, z = box.z + Math.cos(a) * 2.5; return s.extra(id, x, z, { yaw: a, mood: 'angry', anim: i === 1 ? 'down' : 'idle' }); });
+    const to = Math.atan2(yard.x - box.x, yard.z - box.z), sulk = () => SULKERS.map((id, i) => { const a = to + (i - 1) * 0.72, x = box.x + Math.sin(a) * 2.5, z = box.z + Math.cos(a) * 2.5; return s.extra(id, x, z, { yaw: a, mood: 'angry', anim: i === 1 ? 'down' : 'idle' }); });
     let three = sulk();
     s.humming = true;
     s.aim(null);
@@ -284,7 +291,7 @@ export const PLAY = {
       await s.until(inside);
       await s.scene(async () => {
         place('hall', ui);
-        s.look({ x: HALL.x, y: HALL.y + 2.4, z: HALL.z - 4 }, { from: [HALL.x + 1.5, 4.6, HALL.gate.z - 2], seconds: 1.6 });
+        game.rig.shot({ from: [HALL.x + 1.5, HALL.y + 4.6, HALL.gate.z - 2], at: [HALL.x, HALL.y + 2.4, HALL.z - 4], fov: game.rig.portrait ? 62 : 46, seconds: 1.6 });
         await s.wait(1.8);
         s.frame(await s.overtake('gaoliang'));
         await s.say(SCENES.hall);

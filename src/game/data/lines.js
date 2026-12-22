@@ -27,7 +27,8 @@ export const SCENES = {
   late_dingxiaohe: ['dingxiaohe|你怎么自己走了！', 'dingxiaohe|我题都写完了！来，切磋！'],
   after_dingxiaohe: ['dingxiaohe|火不克木哦，金才砍木。', 'dingxiaohe|书上画了圈的，我背了三遍。', 'dingxiaohe|亭子里有热水，它们爱泡脚。'],
 
-  parcel: ['xiaoyu|取件？报个名字就行。', 'xiaoyu|褚师父的……寄了三回，总算来人了。', 'xiaoyu|庆忌，十六号架，最上面那个！', 'qingji|来了来了！别拿尺子量我。', 'qingji|书上说我四寸，那是谣传。'],
+  parcel: ['xiaoyu|取件？报个名字就行。', 'xiaoyu|褚师父的……寄了三回，总算来人了。', 'xiaoyu|庆忌，十六号架，最上面那个！'],
+  parcelBox: ['qingji|来了来了！别拿尺子量我。', 'qingji|书上说我四寸，那是谣传。'],
   parcelOpen: ['|一本行山证，十张黄符。', '|证里除了名字，全是空白页。', 'xiaoyu|印要自己去盖，镇东满仓馆就有。', 'xiaoyu|签这儿。……你写的这是符吧？'],
   radio: ['laoni|放这儿。这天线，比我还老。', '|他拧开四颗螺丝，又拧了回去。', 'laoni|没坏。它在收一个声音。'],
   radioHum: ['|嗡——', 'laoni|是山里有东西在响，南边竹林那头。', 'laoni|拿着走，越近它越响。', 'laoni|钱？没修，不收。'],
@@ -48,7 +49,7 @@ export const SCENES = {
 
   hail_luxiaoman: ['luxiaoman|你就是{name}？我走错三条路才到。', 'luxiaoman|前两条，通的是同一个鸡窝。', 'luxiaoman|结果还是比你早到十一分钟。'],
   late_luxiaoman: ['luxiaoman|等等！馆里先别进。', 'luxiaoman|我绕了一圈，就为在这儿等你。'],
-  after_luxiaoman: ['luxiaoman|你换得真快，一共换在点子上。', 'luxiaoman|田老师那边三只，压阵的十级。', 'luxiaoman|你带三只，都练到九级，够用。'],
+  after_luxiaoman: ['luxiaoman|你换得真快，每回都在点子上。', 'luxiaoman|田老师那边三只，压阵的十级。', 'luxiaoman|你带三只，都练到九级，够用。'],
   pass_luxiaoman: ['luxiaoman|两回了。我的数据够用了。', 'luxiaoman|你去馆里吧，田老师比我会教。'],
   leave_luxiaoman: ['luxiaoman|我先走一步，抄近路。', '|她走反了。'],
 
@@ -59,7 +60,7 @@ export const SCENES = {
   hail_gaoliang: ['gaoliang|我热过身了。你呢？'],
   after_gaoliang: ['gaoliang|热水在这儿，先让它们歇歇。', 'gaoliang|田老师在里头，说话要凑近听。'],
   hail_tiansui: ['tiansui|……你来了。热身做了吗？', '|她声音很小，全场都凑近了一点。', 'tiansui|不用快，站稳就行。'],
-  retry_tiansui: ['gaoliang|先喝水。她等得起，她是老师。'],
+  retry_tiansui: ['gaoliang|先喝水。她等得起，她是老师。', 'gaoliang|小抄上写着：土怕木。换着上。'],
   retry_gaoliang: ['gaoliang|歇好了再来。小抄借你看一眼？'],
   after_tiansui: [],
 
@@ -221,7 +222,7 @@ export const WAKE_TEMPLE = ['chu|醒了？粥还热着。', 'chu|不急，它们
 export const WORDS = {
   keys: ['WASD 走动，拖动鼠标转头', '按住 Shift 跑，E 说话'], touch: ['左边拖动走路，推到底是跑', '右边拖动转头，按钮说话'],
   talk: '说话', rest: '歇脚', look: '看看', use: '用牌', put: '放石头',
-  licence: '拿到行山证', paper: '黄符 +{n}', peanut: '花生 +1', ding: '学会定身符', chun: '学会回春符', rested: '大家都精神了', spare: '亭子里压着两张黄符：先用着', met: '{name}来同行了', saved: '记下了',
+  licence: '拿到行山证', paper: '黄符 +{n}', peanut: '花生 +1', ding: '学会定身符', chun: '学会回春符', rested: '大家都精神了', spare: '亭子里压着两张黄符：先用着', met: '{name}来同行了', practice: '没赢，但看懂了几招', grown: '练着练着，长了一级',
   hum: ['嗡', '嗡嗡', '嗡嗡嗡'], count: '（{n}/3）', trouble: '刚才绊了一下，再试一次',
   places: { town: ['云脚镇', '妖怪到石墩为止，车也请慢行'], pine: ['松径', '花生请拿好'], meadow: ['溪滩草甸', '低头刨地的，请让一让'], bamboo: ['竹林', '夜里有歌'], tea: ['茶山', '捂脸的那位，是害羞'], quarry: ['旧采石场', '石头请先敲一敲'], upstream: ['上溪', '水凉，壳是借的'], stream: ['下溪', '有谁在喊，等等我'], hall: ['满仓馆', '九层之台，起于累土'], temple: ['半山观', '清晨，粥刚好不烫'] },
   seal: '满仓', sealText: '盖上了“满仓”印',

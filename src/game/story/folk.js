@@ -104,7 +104,12 @@ export class Folk {
     p.hello = 40;
     if (!p.away) { p.actor.heading = p.home.yaw; this.rest(p); return; }
     p.actor.play('idle');
-    if (!p.gone && Math.hypot(p.actor.x - p.home.x, p.actor.z - p.home.z) < STROLL) this.go(p.actor, p.home.x, p.home.z, 1.5).then((there) => { if (there && p.away && this.busy !== p.id) this.home(p.id); });
+    this.walkHome(p.id);
+  }
+  /** From where the story left somebody back to the usual place, if that is just round the corner. */
+  walkHome(id) {
+    const p = this.get(id), { actor: a, home } = p;
+    if (!p.gone && Math.hypot(a.x - home.x, a.z - home.z) < STROLL) this.go(a, home.x, home.z, 1.5).then((there) => { if (there && p.away && this.busy !== id) this.home(id); });
   }
 
   /** Walks an actor in a straight line -> Promise<did it get there>. */
