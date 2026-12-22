@@ -2,6 +2,7 @@
 import { PerspectiveCamera } from 'three';
 import { act, createYao, legal, startBattle } from '../battle/rules.js';
 import { gainXp } from '../team.js';
+import { portrait } from './art.js';
 import { sketch, sketches } from './sketch.js';
 import { createUI } from './ui.js';
 
@@ -17,6 +18,14 @@ const game = window.__game = {
   mode: 'field', state, camera, mobile: query.has('touch'), log: [],
   setMode(m) { this.mode = m; }, emit() {}, input: { pressed: () => false },
   store: { setting: (k) => settings[k] ?? null, set: (k, v) => { settings[k] = v; }, exportCode: (s) => btoa(encodeURIComponent(JSON.stringify(s))).slice(0, 900), importCode: () => null, save() {}, clear() {} },
+};
+// Without a renderer the portrait stands where the living figure would.
+const stand = document.createElement('div');
+stand.style.cssText = 'position:absolute;z-index:7;display:grid;place-items:center;pointer-events:none';
+game.figure = {
+  open() { return this; }, hop() { return this; }, turn() {}, hide() { stand.remove(); }, close() { stand.remove(); },
+  show(who, r) { stand.replaceChildren(portrait(who.hero ?? who.species, { size: Math.min(r.w, r.h), mood: who.mood === 'happy' ? 'happy' : who.mood === 'calm' ? 'calm' : 'hurt', state: who.unseen ? 'shadow' : '' })); document.querySelector('.dsu').append(stand); this.place(r); },
+  place(r) { Object.assign(stand.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` }); },
 };
 if (query.has('text')) settings.text = Number(query.get('text'));
 if (query.has('nogesture')) settings.gesture = false;
@@ -60,6 +69,13 @@ const screens = {
   book: () => ui.menu.open('book').then(said('menu')),
   talismans: () => ui.menu.open('talismans').then(said('menu')),
   settings: () => ui.menu.open('settings').then(said('menu')),
+  member: () => { ui.menu.open('party').then(said('menu')); ui.menu.enter(); },
+  swap: () => { ui.menu.open('party').then(said('menu')); ui.menu.lift(); },
+  leaf: () => { ui.menu.open('book').then(said('menu')); ui.menu.unfold(); },
+  unseen: () => { ui.menu.at.book = 'wulian'; ui.menu.open('book').then(said('menu')); },
+  nobody: () => { state.party = []; state.home = []; ui.menu.open('party').then(said('menu')); },
+  code: () => { ui.menu.open('settings').then(said('menu')); ui.menu.saving = 'out'; ui.menu.draw(); },
+  clear: () => { ui.menu.open('settings').then(said('menu')); ui.menu.saving = 'clear'; ui.menu.draw(); },
   fight: () => fight(wild('weishan', 5), { tutorial: 'fight' }),
   pact: () => fight(wild('weishan', 4, { sure: true, hp: 0.4 }), { tutorial: 'pact' }),
   battle: () => fight(wild('juedun', 7)),
