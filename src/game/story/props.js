@@ -186,7 +186,7 @@ const fold = (corners, c, under = c) => {
   const top = PolyMesh.fromData(corners.map((p) => off(p, 1)), [[...Array(n).keys()]]).color(c), low = PolyMesh.fromData(corners.map((p) => off(p, -1)), [[...Array(n).keys()].reverse()]).color(under);
   return merge(top, low);
 };
-const PAPER = ['#ffe28a', '#f6cf62', '#fff0b8'], SEAL = '#c8402f';
+const PAPER = ['#fffaf0', '#ffe9b0', '#fffdf6'], SEAL = '#e2482f';
 prop('prop-crane', {
   height: 0.5, radius: 0.3, size: 0.8,
   bones: Object.fromEntries([1, -1].flatMap((s) => [[`w${s}`, { pivot: [s * 0.03, 0.2, 0], axis: 'z', channel: s > 0 ? 0 : 1 }], [`t${s}`, { parent: `w${s}`, pivot: [s * 0.24, 0.2, 0], axis: 'z', channel: s > 0 ? 2 : 3 }]])),
@@ -199,7 +199,7 @@ prop('prop-crane', {
       list.push([fold([nose, [s * 0.02, 0.34, 0.4], [0, 0.27, 0.53]], SEAL)]);
       const x = (v) => s * v;
       list.push([fold([[x(0.03), 0.2, 0.15], [x(0.24), 0.2, 0.13], [x(0.24), 0.2, -0.13], [x(0.03), 0.2, -0.15]], PAPER[2], PAPER[0]), `w${s}`]);
-      list.push([fold([[x(0.24), 0.2, 0.13], [x(0.58), 0.2, -0.1], [x(0.24), 0.2, -0.13]], PAPER[0], PAPER[1]), `t${s}`]);
+      list.push([fold([[x(0.24), 0.2, 0.13], [x(0.58), 0.2, -0.1], [x(0.24), 0.2, -0.13]], SEAL, '#f06a45'), `t${s}`]);
       list.push([fold([[x(0.15), 0.208, 0.055], [x(0.21), 0.208, 0], [x(0.15), 0.208, -0.055], [x(0.09), 0.208, 0]], SEAL), `w${s}`]);
     }
     return list;

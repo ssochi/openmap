@@ -113,6 +113,7 @@ test('the chapter can be played from the telephone to the lights of the silos', 
   assert.deepEqual(log.fights.slice(0, 2).map((f) => f.tutorial), ['fight', 'pact']);
   assert.deepEqual(log.fights.at(-1).team, [['wulian', 8], ['dingdang', 8], ['suisui', 10]]);
   assert.equal(log.fights.at(-1).music, 'master');
+  assert.ok(log.music.filter((m) => m === 'mountain' || m === 'town').length >= log.fights.length - 1, `the field has its music back after every fight: ${log.music}`);
   assert.ok(game.wild.calmed.includes('bamboo') && game.wild.enabled);
   assert.ok(game.hour > 19.5 && log.banners.some(([t]) => t === '第一章 完'));
   assert.ok(state.bag.paper >= 10);

@@ -68,7 +68,8 @@ export const PLAY = {
       await s.wait(0.05);
       await s.live(ui.fade(0, 0.8));
       place('temple', ui);
-      game.rig.shot({ from: [x - ux * 3.2 - uz * 1.5, y + 2.1, z - uz * 3.2 + ux * 1.5], at: [x + ux * 5, y + 0.9, z + uz * 5], fov: 48, seconds: 3.4 });
+      const [back, aside] = game.rig.portrait ? [4.6, 0.75] : [3.2, 1.5];
+      game.rig.shot({ from: [x - ux * back - uz * aside, y + 2.1, z - uz * back + ux * aside], at: [x + ux * 5, y + 0.9, z + uz * 5], fov: 48, seconds: 3.4 });
       await s.wait(2.9);
       s.hero('phone');
       await s.call(SCENES.call);

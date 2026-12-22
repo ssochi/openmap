@@ -60,6 +60,7 @@ export class Story {
     this.deal = actors.add('prop-deal', { ...inn, y: ground.heightAt(inn.x, inn.z), yaw: Math.PI });
     this.yards = new Yards(this);
     this.guide = new Guide(game);
+    game.actors.lamp = lamplight;
     this.things = [
       ...PAVILIONS.map((p) => ({ x: p.x, z: p.z, r: 3.4, prompt: WORDS.rest, on: () => this.index > STEP.firstPact.index, act: () => this.scene(() => this.pavilion(p)) })),
       { ...inn, r: 1.8, prompt: WORDS.look, on: () => !!this.flags.deal, act: () => this.scene(() => this.say([`|${WORDS.deals[this.flags.deal]}`])) },
@@ -309,7 +310,7 @@ export class Story {
   frame(actor, seconds = 0.6) {
     const { game } = this, { player: p, rig } = game, dx = actor.x - p.x, dz = actor.z - p.z, d = hypot(dx, dz) || 1, ux = dx / d, uz = dz / d, tall = actor.def.height * actor.scale;
     const near = tall < 1 ? 2 : 2.4, back = (rig.portrait ? 2.7 : 1.75) - max(0, d - near), wide = (rig.portrait ? 0.9 : 1.35) * (tall < 1.3 ? 1.5 : 1); // whoever is far off is looked at from nearer
-    const at = [p.x + dx * 0.72, (p.y + 1.2) * 0.3 + (actor.y + tall * 0.68) * 0.7, p.z + dz * 0.72];
+    const t = max(0.72, 1 - (0.28 * near) / d), at = [p.x + dx * t, (p.y + 1.2) * 0.3 + (actor.y + tall * 0.68) * 0.7, p.z + dz * t];
     let best = 0, from = null;
     for (const side of [1, -1, 1.9, -1.9]) {
       const x = p.x - ux * back - uz * wide * side, z = p.z - uz * back + ux * wide * side, y = max(p.y + 1.85, game.ground.heightAt(x, z) + 0.7);
@@ -709,7 +710,7 @@ export class Story {
     this.yards.update(dt);
     const dark = min(1, max(0, (game.hour > 12 ? game.hour - 17.8 : 6 - game.hour) / 1.6));
     this.lamps.update(dt, dark);
-    game.actors.light = 1 + NIGHT * dark; // faces stay readable
+    game.actors.dark = dark;
     if (mode === 'title' || mode === 'loading') return;
     const field = mode === 'field' && !this.busy;
     this.guide.update(dt, this.errand());
@@ -789,7 +790,8 @@ export class Story {
   }
 }
 
-const NIGHT = 1.3; // how much brighter figures are than the night around them
+/** Lamplight: the hall, and most of the streets. */
+const lamplight = (x, z) => (Math.abs(x - HALL.x) < 17 && Math.abs(z - HALL.z) < 24 ? 1 : inTown(x, z) ? 0.5 : 0);
 const LEAD = {
   hum: { x: SPOTS.bambooClearing.x, z: SPOTS.bambooClearing.z, late: 20 },
   wild: [{ kind: 'wulian', x: 52, z: 152 }, { kind: 'jieke', x: SPOTS.steppingStones.x, z: SPOTS.steppingStones.z }, { kind: 'dingdang', x: 176, z: 150 }].map((p) => ({ ...p, late: 15 })),

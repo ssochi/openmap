@@ -100,6 +100,7 @@ export class Actor {
 
 const _frustum = new Frustum(), _m = new Matrix4(), _eye = new Vector3(), _n = new Vector3();
 
+const NIGHT = 1.1, LAMP = [2.3, 1.5, 0.5];
 /** The layer (WorldMap.layer) that draws all actors: map.layer((ctx) => (game.actors = new ActorLayer(ctx))). */
 export class ActorLayer {
   constructor({ terrain, env = null, mobile = false }) {
@@ -115,7 +116,8 @@ export class ActorLayer {
     this.casters = this.shadow ? [SHADOW_LAYERS.near, SHADOW_LAYERS.mid].slice(0, mobile ? 1 : 2) : [];
     this.detail = 1;
     this.ground = null; // game.ground: knows the bridges, the terrain does not
-    this.light = 1; // brightness of all: they are lifted out of a dark night
+    this.dark = 0; // 0 by day .. 1 at night: figures are lifted out of it, in the colour of the lamps where there are any
+    this.lamp = null; // (x, z) -> 0..1 how much lamplight there is
     this.shadow?.casters?.push((cascade, { planes }) => {
       for (const s of this.kinds.values()) s.cast(cascade, planes, this.mobile ? 26 : cascade ? 90 : 40);
     });
@@ -171,8 +173,8 @@ export class ActorLayer {
       const lean = a.def.lean ?? 0.5;
       _n.x *= lean; _n.z *= lean; _n.normalize();
       writeTransform(s.matrix, o, a.x, y, a.z, a.yaw, _n.x, _n.y, _n.z, a.body.pitch, a.body.roll, k * q, k * a.body.squash, k * q);
-      const t = s.n * 3, f = this.light + a.flash * 2.2;
-      s.tint[t] = s.tint[t + 1] = s.tint[t + 2] = f;
+      const t = s.n * 3, f = 1 + a.flash * 2.2 + this.dark * NIGHT, l = this.dark > 0 && this.lamp ? this.dark * this.lamp(a.x, a.z) : 0;
+      s.tint[t] = f + l * LAMP[0]; s.tint[t + 1] = f + l * LAMP[1]; s.tint[t + 2] = f + l * LAMP[2];
       s.add(a.x, y + r * 0.6, a.z, r, d, seen);
     }
     for (const s of this.kinds.values()) s.commit();

@@ -4,7 +4,7 @@
 import { Route } from '../field/route.js';
 
 const FAR = 26, NEAR = 13; // m still to go: it comes, it goes
-const AHEAD = 9.5, HIGH = 1.95; // m along the way, m above the ground
+const AHEAD = 8.5, HIGH = 1.95; // m along the way, m above the ground
 const LOST = 2.6, FETCH = 2.2; // s out of the picture or without a step until it comes to the hero; s it stays with him
 const SPEED = 12, PULL = 4; // m/s at most, how eagerly it corrects
 const CELLS = 500; // of the map looked at per frame
@@ -16,6 +16,7 @@ export class Guide {
     this.route = new Route(game.ground);
     this.actor = game.actors.add('prop-crane', { x: 0, y: 0, z: 0 });
     this.actor.visible = false;
+    this.actor.scale = 1.7;
     this.at = { x: 0, z: 0, left: 0 };
     this.v = { x: 0, y: 0, z: 0 };
     this.reset();
@@ -54,6 +55,7 @@ export class Guide {
 
   fly(dt, field) {
     const { actor: a, game, v } = this, { player: p, ground, rig } = game, want = this.on && field ? 1 : 0;
+    if (Math.hypot(a.x - p.x, a.z - p.z) > 34) this.size = 0; // he is somewhere else altogether
     if (want && this.size === 0) { // unfolds beside him
       const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
       a.x = p.x + s * 1.6 + c * 0.8; a.z = p.z + c * 1.6 - s * 0.8; a.y = p.y + 1.2;
@@ -63,6 +65,7 @@ export class Guide {
     this.size = Math.max(0, Math.min(1, this.size + (want ? dt * 2.5 : -dt * 3)));
     a.visible = this.size > 0;
     a.fade = this.size;
+    a.flash = 0.22 + 0.1 * Math.sin(this.beat * 0.4); // paper that lets the light through
     if (!a.visible) return;
     const next = this.on && this.route.next(p.x, p.z, AHEAD, this.at);
     let gx = next ? next.x : a.x, gz = next ? next.z : a.z, high = HIGH;
