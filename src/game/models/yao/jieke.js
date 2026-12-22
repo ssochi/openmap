@@ -41,7 +41,7 @@ function build(level) {
   const body = blob([0, 0.13, 0.1], [0.125, 0.082, 0.112], { sides: lod(level, 14, 7), rings: lod(level, 7, 4), pow: 0.9, paint: DARK });
   for (const v of body.verts()) v.col = coat(v.p);
   // Eyes: two balls on fat stalks that look over the rim.
-  const E = [0.066, 0.262, 0.182], balls = PAIR.map(([, s]) => blob([s * E[0], E[1], E[2]], [0.055, 0.058, 0.052], { sides: lod(level, 10, 5), rings: lod(level, 6, 2), paint: (p) => mix(CRAB, '#a6ecea', smoothstep(-0.02, 0.05, p.y)) }));
+  const E = [0.066, 0.262, 0.182], balls = PAIR.map(([, s]) => blob([s * E[0], E[1], E[2]], [0.055, 0.058, 0.052], { sides: lod(level, 10, 5), rings: lod(level, 6, 3), paint: (p) => mix(CRAB, '#a6ecea', smoothstep(-0.02, 0.05, p.y)) }));
   const eyes = balls.map((b, i) => spot(skin(b), { yaw: (i ? -1 : 1) * 12, y: E[1] - 0.002, axis: [(i ? -1 : 1) * E[0], E[2]] })), hit = skin(body), mouth = spot(hit, { y: 0.128 });
   const pivot = [0, 0.2, -0.02];
   const rig = makeRig({
