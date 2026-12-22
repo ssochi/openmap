@@ -4,6 +4,7 @@
 import { icoSphere, rng, spline, Noise, clamp, lerp, smoothstep } from '../src/modeler/index.js';
 import { Color } from 'three';
 import { defineAsset, hasAsset } from '../src/assets/index.js';
+import { isMobileTier } from '../src/render/tier.js';
 import { Kit, STONE as LAID, PLASTER, WOOD, mix, mul } from '../src/assets/village-kit.js';
 import {
   BRIDGE, BUILDINGS, BUS_STOP, COURT, FORDS, HALL, LAKES, MARKERS, OLD_LANE, PAVILIONS, PEOPLE, RIVER, ROAD, ROAD_BRIDGE,
@@ -364,6 +365,8 @@ function keepFree(map) {
 }
 
 function plant(map) {
+  // Phones draw one model of a kind and a thinner stand of them (draw calls and triangles).
+  const lean = isMobileTier(), sow = (what, o) => map.scatter(what, lean ? { ...o, density: o.density * (o.thin ?? 0.62), variants: Math.min(o.variants ?? 3, o.kinds ?? 1) } : o);
   const t = map.terrain, nz = new Noise(8);
   const ways = GRADED.map(([line, w]) => [line, w]);
   /** 1 where something of radius r may stand: off the ways, lots and out of the first look when it is `high` metres tall. */
@@ -379,51 +382,51 @@ function plant(map) {
   const dry = { nearWater: [3.4, Infinity] };
 
   // --- pine path: old pines beside the steps, young ones where the view must stay open, azaleas and ferns
-  const pines = (o) => map.scatter([{ name: 'tree.pine', params: { leaves: PINE } }], { slope: [0, 36], variants: 3, sink: 0.12, ...dry, ...o });
+  const pines = (o) => sow([{ name: 'tree.pine', params: { leaves: PINE } }], { slope: [0, 36], variants: 3, sink: 0.12, kinds: 2, ...dry, ...o });
   const north = { rect: [-240, -240, 60, -40] };
   pines({ area: north, density: 0.016, spacing: 5, mask: both(within(['pine'], 2, 18), groves(44, -0.32, 0.05, 1)), scale: [0.95, 1.4], seed: 1 });
   pines({ area: north, density: 0.012, spacing: 4, mask: within(['pine'], 1.8, 10), scale: [0.5, 0.78], seed: 2 });
   pines({ area: { rect: [-125, -180, 20, -70] }, density: 0.007, spacing: 4, mask: within(['pine'], 1.5, 5.5), scale: [0.26, 0.42], seed: 3 });
-  map.scatter({ name: 'bush.flowering', params: {} }, { area: north, density: 0.012, spacing: 2, mask: within(['pine'], 0.9, 2), cluster: { scale: 18, threshold: 0.5, seed: 1 }, slope: [0, 34], scale: [0.7, 1.25], variants: 2, seed: 4 });
-  map.scatter('fern', { area: north, density: 0.09, mask: within(['pine'], 0.4), cluster: { scale: 12, threshold: 0.52, seed: 2 }, slope: [0, 36], scale: [0.8, 1.5], variants: 2, seed: 5 });
-  map.scatter(['rock.mossy', { name: 'rock.boulder', weight: 0.7, params: STONE }], { area: north, density: 0.0035, spacing: 4, mask: within(['pine'], 1.5, 2), slope: [0, 38], scale: [0.4, 1.1], sink: 0.25, variants: 2, seed: 6 });
+  sow({ name: 'bush.flowering', params: {} }, { area: north, density: 0.012, spacing: 2, mask: within(['pine'], 0.9, 2), cluster: { scale: 18, threshold: 0.5, seed: 1 }, slope: [0, 34], scale: [0.7, 1.25], variants: 2, seed: 4 });
+  sow('fern', { area: north, density: 0.09, mask: within(['pine'], 0.4), cluster: { scale: 12, threshold: 0.52, seed: 2 }, slope: [0, 36], scale: [0.8, 1.5], variants: 2, seed: 5 });
+  sow(['rock.mossy', { name: 'rock.boulder', weight: 0.7, params: STONE }], { area: north, density: 0.0035, spacing: 4, mask: within(['pine'], 1.5, 2), slope: [0, 38], scale: [0.4, 1.1], sink: 0.25, variants: 2, seed: 6 });
 
-  map.scatter('log.fallen', { area: north, density: 0.0016, spacing: 14, mask: within(['pine'], 2.4, 1.2), slope: [0, 24], scale: [0.7, 1], sink: 0.1, seed: 7 });
+  sow('log.fallen', { area: north, density: 0.0016, spacing: 14, mask: within(['pine'], 2.4, 1.2), slope: [0, 24], scale: [0.7, 1], sink: 0.1, seed: 7 });
 
   // --- upper stream: birches, foxgloves, ferns on the wet banks
   const upper = { rect: [0, -240, 240, -40] };
-  map.scatter([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.oak', weight: 0.3, params: { leaves: OAK } }], { area: upper, density: 0.017, spacing: 5, mask: both(within(['upstream'], 1.8, 15), groves(36, -0.25, 0.1, 2)), slope: [0, 36], scale: [0.8, 1.25], variants: 2, sink: 0.1, ...dry, seed: 11 });
-  map.scatter(['fern', { name: 'flower.foxglove', weight: 0.5 }], { area: upper, density: 0.07, mask: within(['upstream'], 0.4), cluster: { scale: 13, threshold: 0.52, seed: 3 }, slope: [0, 34], scale: [0.8, 1.4], variants: 2, seed: 12 });
+  sow([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.oak', weight: 0.3, params: { leaves: OAK } }], { area: upper, density: 0.017, spacing: 5, mask: both(within(['upstream'], 1.8, 15), groves(36, -0.25, 0.1, 2)), slope: [0, 36], scale: [0.8, 1.25], variants: 2, sink: 0.1, ...dry, seed: 11 });
+  sow(['fern', { name: 'flower.foxglove', weight: 0.5 }], { area: upper, density: 0.07, mask: within(['upstream'], 0.4), cluster: { scale: 13, threshold: 0.52, seed: 3 }, slope: [0, 34], scale: [0.8, 1.4], variants: 2, seed: 12 });
 
-  map.scatter([{ name: 'rock.mossy', params: {} }, { name: 'rock.boulder', weight: 0.6, params: STONE }], { area: upper, density: 0.012, spacing: 2.6, mask: within(['upstream'], 1.2, 2), nearWater: [0.6, 9], avoidWater: false, depth: [0, 0.4], slope: [0, 40], scale: [0.35, 0.95], sink: 0.25, variants: 2, seed: 13 });
+  sow([{ name: 'rock.mossy', params: {} }, { name: 'rock.boulder', weight: 0.6, params: STONE }], { area: upper, density: 0.012, spacing: 2.6, mask: within(['upstream'], 1.2, 2), nearWater: [0.6, 9], avoidWater: false, depth: [0, 0.4], slope: [0, 40], scale: [0.35, 0.95], sink: 0.25, variants: 2, seed: 13 });
 
   // --- meadow: open grass, single oaks, drifts of flowers and silver grass
   const west = { rect: [-240, -70, -100, 240] };
   for (const [x, z, k, seed] of [[-208, 60, 1.5, 1], [-172, 88, 1.1, 2], [-214, 6, 1.25, 3], [-160, 8, 0.95, 1], [-222, 116, 1.3, 2], [-168, 140, 1.15, 3], [-146, -20, 1.2, 2]]) {
     map.place('tree.oak', { x, z, scale: k, seed, rotation: seed * 2, sink: 0.12, params: { leaves: OAK } });
   }
-  map.scatter({ name: 'tree.oak', params: { leaves: OAK } }, { area: west, density: 0.006, spacing: 7, mask: both(within(['meadow', 'stream'], 3), groves(42, 0.05, 0.3, 3)), slope: [0, 34], scale: [0.7, 1.2], variants: 3, ...dry, seed: 21 });
-  map.scatter({ name: 'rock.boulder', params: STONE }, { area: west, density: 0.0035, spacing: 5, mask: within(['meadow', 'stream'], 1.4), cluster: { scale: 26, threshold: 0.5, seed: 9 }, slope: [0, 34], scale: [0.4, 1.15], sink: 0.25, variants: 2, seed: 22 });
-  map.scatter({ name: 'bush.flowering', params: {} }, { area: west, density: 0.007, spacing: 2, mask: within(['meadow', 'stream'], 1), cluster: { scale: 20, threshold: 0.55, seed: 10 }, slope: [0, 34], scale: [0.7, 1.2], variants: 2, ...dry, seed: 23 });
-  map.meadow({ area: { x: -186, z: 60, radius: 110, falloff: 0.2 }, flowers: ['flower.daisy', 'flower.poppy', 'flower.lavender'], density: 0.8, tufts: 0.6, seed: 5, rules: { mask: within(['meadow'], 0.5), variants: 2 } });
+  sow({ name: 'tree.oak', params: { leaves: OAK } }, { area: west, density: 0.006, spacing: 7, mask: both(within(['meadow', 'stream'], 3), groves(42, 0.05, 0.3, 3)), slope: [0, 34], scale: [0.7, 1.2], variants: 3, ...dry, seed: 21 });
+  sow({ name: 'rock.boulder', params: STONE }, { area: west, density: 0.0035, spacing: 5, mask: within(['meadow', 'stream'], 1.4), cluster: { scale: 26, threshold: 0.5, seed: 9 }, slope: [0, 34], scale: [0.4, 1.15], sink: 0.25, variants: 2, seed: 22 });
+  sow({ name: 'bush.flowering', params: {} }, { area: west, density: 0.007, spacing: 2, mask: within(['meadow', 'stream'], 1), cluster: { scale: 20, threshold: 0.55, seed: 10 }, slope: [0, 34], scale: [0.7, 1.2], variants: 2, ...dry, seed: 23 });
+  map.meadow({ area: { x: -186, z: 60, radius: 110, falloff: 0.2 }, flowers: ['flower.daisy', 'flower.poppy', 'flower.lavender'], density: lean ? 0.5 : 0.8, tufts: lean ? 0 : 0.6, seed: 5, rules: { mask: within(['meadow'], 0.5), variants: lean ? 1 : 2 } });
 
   // --- bamboo grove: culms close together with lanes and glades between them
   const south = { rect: [-140, 90, 10, 240] };
-  map.scatter('tree.bamboo', { area: south, density: 0.062, spacing: 3.5, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, ...dry, seed: 31 });
-  map.scatter([{ name: 'ground.litter', params: {} }, { name: 'plant.shoot', weight: 0.45 }], { area: south, density: 0.06, mask: within(['bamboo'], 0.2), slope: [0, 30], align: 1, scale: [0.9, 1.7], variants: 2, seed: 32 });
-  map.scatter('rock.mossy', { area: south, density: 0.004, spacing: 5, mask: within(['bamboo'], 1), slope: [0, 34], scale: [0.4, 0.9], sink: 0.3, variants: 2, seed: 33 });
+  sow({ name: 'tree.bamboo', params: lean ? { sprays: 42, leafSize: 1.3 } : {} }, { area: south, density: 0.062, spacing: 3.5, mask: both(within(['bamboo'], 1.3), groves(30, -0.42, -0.12, 4)), slope: [0, 34], scale: [0.8, 1.2], variants: 3, sink: 0.08, kinds: 2, thin: 0.68, ...dry, seed: 31 });
+  sow([{ name: 'ground.litter', params: {} }, { name: 'plant.shoot', weight: 0.45 }], { area: south, density: 0.06, mask: within(['bamboo'], 0.2), slope: [0, 30], align: 1, scale: [0.9, 1.7], variants: 2, seed: 32 });
+  sow('rock.mossy', { area: south, density: 0.004, spacing: 5, mask: within(['bamboo'], 1), slope: [0, 34], scale: [0.4, 0.9], sink: 0.3, variants: 2, seed: 33 });
 
   // --- quarry: bare ochre ground, thorn, thistle, spires
   const cut = { rect: [140, 50, 244, 200] };
-  map.scatter(['bush.thorn', { name: 'plant.thistle', weight: 1.6 }], { area: cut, density: 0.02, spacing: 1.6, mask: within(['quarry'], 0.8), cluster: { scale: 14, threshold: 0.5, seed: 5 }, slope: [0, 36], scale: [0.8, 1.3], variants: 2, seed: 41 });
-  map.scatter([{ name: 'rock.boulder', params: OCHRE }, { name: 'rock.small', weight: 1.5, params: {} }], { area: cut, density: 0.012, spacing: 2.4, mask: within(['quarry'], 1.4), cluster: { scale: 20, threshold: 0.5, seed: 6 }, slope: [0, 40], scale: [0.4, 1.2], sink: 0.2, variants: 2, seed: 42 });
+  sow(['bush.thorn', { name: 'plant.thistle', weight: 1.6 }], { area: cut, density: 0.02, spacing: 1.6, mask: within(['quarry'], 0.8), cluster: { scale: 14, threshold: 0.5, seed: 5 }, slope: [0, 36], scale: [0.8, 1.3], variants: 2, seed: 41 });
+  sow([{ name: 'rock.boulder', params: OCHRE }, { name: 'rock.small', weight: 1.5, params: {} }], { area: cut, density: 0.012, spacing: 2.4, mask: within(['quarry'], 1.4), cluster: { scale: 20, threshold: 0.5, seed: 6 }, slope: [0, 40], scale: [0.4, 1.2], sink: 0.2, variants: 2, seed: 42 });
   pines({ area: cut, density: 0.006, spacing: 7, mask: both(within(['quarry'], 2.4), groves(30, 0, 0.3, 5)), scale: [0.6, 0.95], seed: 43 });
 
   // --- town: small trees in the gaps, blossom by the water, hedges of flowers at the walls
   const yard = (r, high) => { const ok = open(r, high); return (x, z) => +(inTown(x, z) && ok(x, z) > 0 && t.slopeAt(x, z) < 24); };
   const streets = { rect: [-118, -52, 142, 72] };
-  map.scatter([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.blossom', weight: 0.7, params: {} }, { name: 'tree.oak', weight: 0.5, params: { leaves: OAK, spread: 2.7 } }], { area: streets, density: 0.011, spacing: 8, mask: yard(3.4, 7), scale: [0.62, 0.85], variants: 2, ...dry, seed: 61 });
-  map.scatter({ name: 'bush.flowering', params: {} }, { area: streets, density: 0.02, spacing: 1.8, mask: yard(0.9, 1.4), cluster: { scale: 15, threshold: 0.52, seed: 8 }, scale: [0.6, 1], variants: 2, ...dry, seed: 62 });
+  sow([{ name: 'tree.birch', params: { leaves: BIRCH } }, { name: 'tree.blossom', weight: 0.7, params: {} }, { name: 'tree.oak', weight: 0.5, params: { leaves: OAK, spread: 2.7 } }], { area: streets, density: 0.011, spacing: 8, mask: yard(3.4, 7), scale: [0.62, 0.85], variants: 2, ...dry, seed: 61 });
+  sow({ name: 'bush.flowering', params: {} }, { area: streets, density: 0.02, spacing: 1.8, mask: yard(0.9, 1.4), cluster: { scale: 15, threshold: 0.52, seed: 8 }, scale: [0.6, 1], variants: 2, ...dry, seed: 62 });
 
   // --- banks of the lower stream and the pond
   map.shore({ area: { rect: [-215, 60, -100, 245] }, stones: 0.7, seed: 4 });
@@ -431,7 +434,7 @@ function plant(map) {
   // --- the mountains round the edge: mixed woods, closed towards the top
   const rim = (x, z) => smoothstep(200, 222, Math.max(Math.abs(x), Math.abs(z)) + nz.fbm(x / 30, z / 30, 6) * 14);
   const far = (r, high) => both(open(r, high), rim);
-  map.scatter([{ name: 'tree.pine', params: { leaves: PINE } }, { name: 'tree.birch', weight: 0.75, params: { leaves: OAK, spread: 2.5 } }], { density: 0.022, spacing: 4.6, mask: both(far(2, 14), (x, z) => +(Math.hypot(x - 198, z - 146) > 47)), slope: [0, 46], scale: [0.9, 1.5], variants: 2, sink: 0.2, ...dry, seed: 51 });
+  sow([{ name: 'tree.pine', params: { leaves: PINE } }, { name: 'tree.birch', weight: 0.75, params: { leaves: OAK, spread: 2.5 } }], { density: 0.022, spacing: 4.6, mask: both(far(2, 14), (x, z) => +(Math.hypot(x - 198, z - 146) > 47)), slope: [0, 46], scale: [0.9, 1.5], variants: 2, sink: 0.2, ...dry, seed: 51 });
 }
 
 // ------------------------------------------------------------------ what people built
