@@ -1,2 +1,186 @@
-// Placeholder: nobody follows.
-export class Companion { update() {} }
+// The first yaoguai of the party walks along: at the hero's side and a little behind, stopping and catching up by turns,
+// out of his way; it sits down when he stands about and comes hopping when it was left behind.
+import { actorDef } from '../actors.js';
+import { bodyState, clamp, damp, moveBody, turnTo, wrap } from './steer.js';
+import { WADE } from './ground.js';
+
+const NEAR = 1.9, GO = 2.9; // m from the hero: it stops within NEAR of its place, starts again beyond GO
+const SIDE = 1.25, BACK = 0.9; // its place beside him (m)
+const LOST = 17; // m: comes hopping from outside the picture
+const _p = { x: 0, z: 0 };
+const HOP = 0.55; // s a hop takes
+const SIT = 6, SLEEP = 26; // s of standing about
+const CRUMBS = 24, CRUMB = 0.8; // the hero's trail: number and spacing (m)
+const LEGS = { turn: 8, accel: 16, depth: WADE + 0.05, slope: 1.3, arrive: 0.5 };
+
+export class Companion {
+  constructor(game) {
+    this.game = game;
+    this.actor = null;
+    this.body = bodyState(0, 0);
+    this.trail = new Float32Array(CRUMBS * 2);
+    this.crumb = 0;
+    this.side = 1;
+    this.moving = false;
+    this.idle = 0;
+    this.hop = null;
+    this.jump = { x0: 0, z0: 0, y0: 0, x1: 0, z1: 0, t: 0 };
+    this.shown = true;
+    this.size = 1;
+    this.refresh();
+  }
+
+  get visible() { return this.shown; }
+  set visible(on) {
+    on = !!on;
+    if (on === this.shown) return;
+    this.shown = on;
+    if (on && this.actor) this.snap();
+  }
+
+  /** After the party changed: the first of it is the one who walks along. */
+  refresh() {
+    const { game } = this, id = game.state?.party?.[0]?.id ?? null;
+    if (id === (this.actor?.kind ?? null)) return;
+    if (this.actor) { game.puffs?.pop(this.actor.x, this.actor.y, this.actor.z, 0.5); game.actors.remove(this.actor); }
+    this.actor = id && actorDef(id) ? game.actors.add(id, { x: game.player.x, y: game.player.y, z: game.player.z }) : null;
+    this.snap();
+  }
+
+  /** Right next to the hero, at once. */
+  snap() {
+    const { actor: a, body: b, game } = this, { player: p } = game;
+    this.trail.fill(NaN);
+    if (!a) return;
+    this.place(p.yaw, this.jump);
+    b.x = this.jump.x1; b.z = this.jump.z1; b.yaw = p.yaw; b.speed = 0; b.stuck = 0;
+    this.hop = null;
+    this.idle = 0;
+    this.moving = false;
+    this.size = 0.2;
+    this.write(game.ground.heightAt(b.x, b.z));
+    a.speed = 0;
+  }
+
+  /** Its place beside the hero: on the side it is on, on open ground. */
+  place(yaw, out) {
+    const { player: p, ground } = this.game, s = Math.sin(yaw), c = Math.cos(yaw);
+    for (let i = 0; i < 3; i++) {
+      const side = i === 1 ? -this.side : i === 2 ? 0 : this.side;
+      out.x1 = p.x + c * SIDE * side - s * (i === 2 ? 1.4 : BACK); out.z1 = p.z - s * SIDE * side - c * (i === 2 ? 1.4 : BACK);
+      if (!ground.push(out.x1, out.z1, _p, LEGS.depth) && Math.abs(ground.heightAt(out.x1, out.z1) - p.y) < 1.4) { if (i === 1) this.side = side; return; }
+    }
+    ground.push(out.x1, out.z1, _p, LEGS.depth);
+    out.x1 = _p.x; out.z1 = _p.z;
+  }
+
+  write(y) {
+    const { actor: a, body: b } = this;
+    a.x = this.wx = b.x; a.z = this.wz = b.z; a.y = y;
+    a.heading = a.yaw = b.yaw;
+  }
+
+  update(dt) {
+    const { game, body: b, trail } = this, { player: p, ground } = game;
+    if ((game.state?.party?.[0]?.id ?? null) !== (this.actor?.kind ?? null)) this.refresh();
+    const a = this.actor;
+    if (!a) return;
+    a.visible = this.shown;
+    if (!this.shown || game.mode === 'battle') { a.speed = 0; this.moving = false; return; } // the stage may borrow the actor
+    if (a.x !== this.wx || a.z !== this.wz) { b.x = a.x; b.z = a.z; b.yaw = a.yaw; b.speed = 0; }
+    this.size += (1 - this.size) * damp(dt, 0.12);
+    a.fade = this.size > 0.995 ? 1 : this.size;
+
+    // The hero's trail, for the way around corners.
+    const c = this.crumb * 2;
+    if (!(Math.hypot(p.x - trail[c], p.z - trail[c + 1]) < CRUMB)) { this.crumb = (this.crumb + 1) % CRUMBS; trail[this.crumb * 2] = p.x; trail[this.crumb * 2 + 1] = p.z; }
+
+    const dx = p.x - b.x, dz = p.z - b.z, d = Math.sqrt(dx * dx + dz * dz);
+    if (this.hop) return this.fly(dt);
+    if (d > LOST || b.stuck > 1.6 || Math.abs(p.y - a.y) > 9) return this.leap();
+
+    const s = Math.sin(p.yaw), k = Math.cos(p.yaw), walk = p.speed;
+    // Which side it is on, looking along his way: changes only when it is clearly on the other one.
+    const across = -dx * k + dz * s, ahead = -(dx * s + dz * k);
+    if (Math.abs(across) > 0.9) this.side = across > 0 ? 1 : -1;
+    this.place(p.yaw, this.jump);
+    let gx = this.jump.x1, gz = this.jump.z1, want = 0;
+    const off = Math.hypot(gx - b.x, gz - b.z);
+    const inWay = walk > 0.5 && ahead > 0 && ahead < 2.8 && Math.abs(across) < 0.85;
+    if (inWay) { // he walks towards it: aside, quickly
+      gx = p.x + k * 1.7 * this.side + s * (ahead + 0.4); gz = p.z - s * 1.7 * this.side + k * (ahead + 0.4);
+      want = Math.max(3.4, walk * 0.9);
+      this.moving = true;
+    } else {
+      if (off > GO || (walk > 0.5 && off > 1.5)) this.moving = true;
+      else if (walk < 0.3 && (off < 0.35 || d < NEAR)) this.moving = false;
+      if (this.moving) want = clamp(walk * 0.96 + (off - 0.7) * 1.7, 1.2, 9.4);
+      if (off > 2.5 && ground.sight(b.x, a.y + 0.5, b.z, p.x, p.y + 0.8, p.z) < 0.98) { // a house in between: along the trail
+        let best = Infinity;
+        for (let i = 0; i < CRUMBS; i++) { // the newest crumb it can see
+          const j = (this.crumb - i + CRUMBS) % CRUMBS, x = trail[j * 2], z = trail[j * 2 + 1];
+          if (!(x === x)) break;
+          if (ground.sight(b.x, a.y + 0.5, b.z, x, ground.heightAt(x, z) + 0.6, z) < 1) continue;
+          best = i; gx = x; gz = z;
+          break;
+        }
+        want = best < Infinity ? 7.6 : want;
+      }
+    }
+    moveBody(b, ground, gx, gz, want, dt, LEGS);
+    if (d < 0.62 && d > 1e-3) { b.x -= (dx / d) * (0.62 - d) * 0.4; b.z -= (dz / d) * (0.62 - d) * 0.4; } // never inside of him
+    const y = ground.heightAt(b.x, b.z);
+    if (b.speed < 0.25) {
+      const to = Math.atan2(dx, dz), out = Math.abs(wrap(to - b.yaw));
+      if (out > 0.6 || this.turning) { b.yaw = turnTo(b.yaw, to, 4 * dt); this.turning = out > 0.12; }
+    }
+    this.write(a.y + (y - a.y) * damp(dt, 0.045));
+    a.speed = b.speed;
+    this.pass(dt, walk < 0.3 && b.speed < 0.25);
+    const look = wrap(Math.atan2(dx, dz) - b.yaw), awake = a.anim !== 'sleep' && Math.abs(look) < 1.9;
+    a.look.yaw += ((awake ? clamp(look, -1, 1) * (b.speed > 1 ? 0.35 : 1) : 0) - a.look.yaw) * damp(dt, 0.16);
+    a.look.pitch += ((awake && b.speed < 1 ? clamp((p.y + 1.35 - y - 0.4) / Math.max(d, 1), -0.2, 0.7) : 0) - a.look.pitch) * damp(dt, 0.16);
+    return undefined;
+  }
+
+  /** Standing about: looks up at him, hops once, sits, falls asleep. */
+  pass(dt, rest) {
+    const { actor: a } = this, was = this.idle;
+    this.idle = rest && this.game.mode === 'field' ? this.idle + dt : 0;
+    const at = (t) => was < t && this.idle >= t;
+    if (!this.idle) { if (was >= 2.5) { a.play('idle'); a.mood = 'calm'; } return; }
+    if (at(2.5)) { a.mood = 'happy'; a.play('happy', { duration: 1.4 }); }
+    if (at(SIT)) { a.mood = 'calm'; a.play('down'); }
+    if (at(SLEEP)) { a.mood = 'closed'; a.play('sleep'); }
+  }
+
+  /** Left behind: comes in an arc from behind the camera's side of the hero. */
+  leap() {
+    const { game, jump: j, body: b, actor: a } = this, { player: p, rig, ground } = game;
+    this.place(p.yaw, j);
+    const yaw = (rig?.yaw ?? p.yaw) + Math.PI + this.side * 0.55, far = 5.5;
+    j.x0 = p.x + Math.sin(yaw) * far; j.z0 = p.z + Math.cos(yaw) * far;
+    j.y0 = Math.max(ground.heightAt(j.x0, j.z0), p.y - 1);
+    j.t = 0;
+    b.speed = 0; b.stuck = 0;
+    if (a.anim !== 'idle') a.play('idle');
+    this.hop = j;
+    this.fly(0);
+  }
+
+  fly(dt) {
+    const { jump: j, body: b, actor: a, game } = this, { player: p } = game;
+    this.place(p.yaw, j); // he goes on meanwhile
+    const t = Math.min(1, (j.t += dt / HOP)), y1 = game.ground.heightAt(j.x1, j.z1);
+    b.x = j.x0 + (j.x1 - j.x0) * t; b.z = j.z0 + (j.z1 - j.z0) * t;
+    b.yaw = Math.atan2(j.x1 - j.x0, j.z1 - j.z0);
+    this.write(j.y0 + (y1 - j.y0) * t + 4 * 1.5 * t * (1 - t));
+    a.speed = 4;
+    if (t < 1) return;
+    this.hop = null;
+    b.speed = p.speed;
+    game.puffs?.dust(b.x, a.y, b.z, 5);
+    game.audio.sfx('land', { x: b.x, y: a.y, z: b.z, gain: 0.5, pitch: 1.5 });
+  }
+}
+
