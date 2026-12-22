@@ -1,6 +1,7 @@
 // The head: skull, neck, ears, nose and a face that moves (eyes, lids, brows, mouth). Everything on the face lies on
 // one smooth surface, face.at / face.z, and wears its normals, so that light falls softly over it.
 import { Vector3 } from 'three';
+import { PolyMesh } from '../../../modeler/index.js';
 import { LID_ENDS, LID_GAIN } from './rig.js';
 import { TAU, ball, clamp, flow, lerp, made, mix, oval, patch, shade, skin, smoothTable, smoothstep, strand, tone, tube, vert } from './kit.js';
 
@@ -126,7 +127,8 @@ function eye(s, m, B, x, cx, ew, level) {
   if (level === 2) { B(patch(cx, eyeY, oval(0.02 * hu, 0.0285 * hu, 6), (X, Y) => m.face.z(X, Y) + 0.002 * hu, (k) => (k < 0 ? DARK : mix(DARK, iris, 0.35)), (p) => m.face.normal(p)), 'head'); return; }
   const n = level ? 9 : m.fine ? 15 : 13;
   B(made('wet', disc(m, cx, eyeY, ew, eh, { rings: level || !m.fine ? [1] : [0.72, 1], n, sq: 2.35, lift: 0.001, bend: 0.25, paint: (r, dx, dy) => mix(mix(WHITE, '#a9a2b8', smoothstep(0.15, 1, dy) * 0.85), '#e9b7a8', 0.4 * smoothstep(0.75, 1, Math.abs(dx))) })), 'head');
-  const ix = cx - x * 0.002 * hu, iw = ew * 0.89, ih = eh * 0.92, iy = eyeY + eh * 0.03;
+  // White shows beside the iris, hardly above and below it: a ring of white all around stares like a doll.
+  const ix = cx - x * 0.0015 * hu, iw = ew * (s.eyes?.iris ?? 0.84), ih = eh * 0.965, iy = eyeY + eh * 0.03;
   B(made('wet', disc(m, ix, iy, iw, ih, {
     rings: level ? [0.5, 0.56, 1] : !m.fine ? [0.48, 0.55, 0.86, 1] : [0.48, 0.54, 0.88, 1], n, lift: 0.0018, bend: 0.55,
     paint: (r, dx, dy) => {
@@ -141,7 +143,7 @@ function eye(s, m, B, x, cx, ew, level) {
 
 /** Brow: a chunky stroke; its inner end goes down (angry) or up (sad) with the bone. */
 function brow(s, m, B, x, cx, level) {
-  const { face, hu, eyeY, eh } = m, by = eyeY + eh * (s.brows?.at ?? 1.86), bw = 0.03 * hu * (s.brows?.w ?? 1), bh = 0.0056 * hu * (s.brows?.h ?? 1), cols = level ? 3 : 5;
+  const { face, hu, eyeY, eh } = m, by = eyeY + eh * (s.brows?.at ?? 1.86) + (x > 0 ? 0.006 * hu * (s.brows?.raised ?? 0) : 0), bw = 0.03 * hu * (s.brows?.w ?? 1), bh = 0.0056 * hu * (s.brows?.h ?? 1), cols = level ? 3 : 5;
   const col = s.brows?.color ?? mix(s.hair.color, '#6b4a3a', 0.25), rows = [1, 0, -1].map((r) => Array.from({ length: cols }, (_, i) => {
     const t = i / (cols - 1), px = cx + x * lerp(-bw * 0.95, bw, t), arch = Math.sin(t * Math.PI * 0.9 + 0.15) * 0.007 * hu * (s.brows?.arch ?? 1) - t * 0.003 * hu, h = bh * (1 - 0.78 * t ** 2.2) * (t === 0 ? 0.62 : 1);
     const v = vert([px, by + arch + r * h, 0], r ? mix(col, s.skin, 0.12) : col);
@@ -156,7 +158,7 @@ function brow(s, m, B, x, cx, level) {
 
 /** Upper lid with the lash line, and the arches of laughing eyes. */
 function lids(s, m, B, x, cx, ew, level, skinAt) {
-  const { face, hu, eyeY, eh, eye: place } = m, n = level ? 4 : m.fine ? 7 : 6, lash = s.eyes?.lash ?? DARK, front = (rows) => {
+  const { face, hu, eyeY, eh, eye: place } = m, n = level ? 4 : 6, lash = s.eyes?.lash ?? DARK, front = (rows) => {
     const mesh = forward(skin(rows, { closed: false }));
     for (const v of mesh.verts()) v.n = face.normal(v.p);
     return mesh;
@@ -199,11 +201,14 @@ function mouth(s, m, B, level) {
   const { face, hu, eye: place } = m, [, my] = place.mouth, half = 0.0245 * hu * (s.mouth ?? 1), calm = 0.1, h = 0.03, lip = mix('#7a2c2e', s.skin, 0.12);
   // [x in half widths, y] at the calm smile, y while shouting; y in head units from the mouth line, `h` below the point.
   const upper = [[1, 0.003, 0.003], [0.78, 0.0004, -0.001], [0.42, -0.0024, -0.0052], [0, -0.0032, -0.0064]], lower = [[1, 0, 0], [0.85, -0.0034, -0.0115], [0.5, -0.0072, -0.029], [0, -0.0086, -0.036]];
+  // A broader smile pulls the corners up, the left one a little more (smirk): alive, not printed on.
+  const pull = (x) => (s.smile ?? 0) * 0.0045 * x * x + (s.smirk ?? 0) * 0.0032 * x;
   const between = (f) => upper.map((u, i) => u.map((v, k) => lerp(v, lower[i][k], f)));
   const pick = level === 2 ? [0, 3] : level ? [0, 2, 3] : [0, 1, 2, 3], weights = new Map();
   const rows = (level ? [upper, lower] : [upper, between(0.45), between(0.62), lower]).map((pts, r, all) => {
     const half2 = pick.map((i) => pts[i]), line = [...half2.map(([x, y0, y1]) => [-x, y0, y1]), ...half2.slice(0, -1).reverse()];
-    return line.map(([x, y0, y1]) => {
+    return line.map(([x, y2, y3]) => {
+      const y0 = y2 + pull(x), y1 = y3 + pull(x);
       const k = (y0 - h) / (y1 - h), X = (x * half) / k, Y = my + (y1 - h) * hu, v = vert([X, Y, lerp(place.mouth[2], face.z(x * half, my + (y0 - h) * hu) + 0.0034 * hu, 1 / k)], r === 0 || r === all.length - 1 ? lip : r === 1 ? '#5a1a20' : '#e27a72');
       weights.set(v.p, (1 - k) / (1 - calm));
       v.n = face.normal(v.p);
@@ -211,6 +216,15 @@ function mouth(s, m, B, level) {
     });
   });
   B(forward(skin(rows, { closed: false })), 'mouth', (p) => weights.get(p) ?? 0);
+  if (s.tooth && !level) { // a cheeky corner tooth that hangs on the upper lip
+    const tooth = [[0.4, -0.0022, -0.005], [0.72, 0, -0.0018], [0.56, -0.0082, -0.0145]].map(([x, y2, y3]) => {
+      const y0 = y2 + pull(x), y1 = y3 + pull(x), k = (y0 - h) / (y1 - h), v = vert([(x * half) / k, my + (y1 - h) * hu, lerp(place.mouth[2], face.z(x * half, my + (y0 - h) * hu) + 0.0044 * hu, 1 / k)], WHITE);
+      weights.set(v.p, (1 - k) / (1 - calm)); v.n = face.normal(v.p);
+      return v;
+    }), mesh = new PolyMesh();
+    mesh.addFace(tooth, { smooth: true });
+    B(forward(mesh), 'mouth', (p) => weights.get(p) ?? 0);
+  }
   if (level || (s.mouth ?? 1) > 1.4) return;
   // A little shade under the lower lip gives the mouth its place in the face.
   const y = my - 0.0195 * hu;

@@ -146,3 +146,31 @@ test('eyelids stay on the eyes while the hand holds a brush or a phone', () => {
     assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.004);
   }
 });
+
+test('from behind the heroes are alive: ribbon and hair swing with the shoulders, talismans with the leg', () => {
+  for (const id of ['hero-mang', 'hero-dong']) for (const level of [0, 1]) {
+    const { mesh, rig } = model(id, level), calm = new Float32Array(16), turned = new Float32Array(16), p = [0, 0, 0], q = [0, 0, 0];
+    const most = (bone, channel, value, pick = () => true) => {
+      turned.fill(0); turned[channel] = value;
+      return mesh.verts().filter((v) => v.g.bone === rig.index[bone] + 1 && pick(v)).reduce((far, v) => {
+        v.p.toArray(p); rigPoint(rig, p, v.g.bone - 1, v.g.bw, calm); v.p.toArray(q); rigPoint(rig, q, v.g.bone - 1, v.g.bw, turned);
+        return Math.max(far, Math.abs(p[0] - q[0]) + Math.abs(p[2] - q[2]));
+      }, 0);
+    };
+    const { chin, hip } = measure(CAST[id]);
+    assert.ok(most('sway', CH.twist, 0.3, (v) => v.p.z < 0 && v.p.y > chin) > 0.03, `${id}/${level}: the ribbon hangs still`);
+    assert.ok(most('legL', CH.legL, 0.6, (v) => v.g.bw < 0.9 && v.p.x > hip.x + 0.05) > 0.02, `${id}/${level}: the talismans hang still`);
+  }
+});
+
+test('the heads of hair of the heroes are few closed shapes: a clean outline from behind, nothing thin sticks out', () => {
+  for (const id of ['hero-mang', 'hero-dong']) {
+    // Outline seen from behind: its half width over the height of the head changes in small steps only.
+    const { mesh } = model(id), s = CAST[id], m = measure(s), rows = 12, wide = new Array(rows).fill(0);
+    for (const f of mesh.faces) for (const { p } of f.v) {
+      const i = Math.floor(((p.y - m.chin) / m.hh) * rows);
+      if (i >= 0 && i < rows && Math.abs(p.z) < 0.2) wide[i] = Math.max(wide[i], Math.abs(p.x));
+    }
+    for (let i = 1; i < rows; i++) if (wide[i] && wide[i - 1]) assert.ok(Math.abs(wide[i] - wide[i - 1]) < 0.06, `${id}: outline ${wide.map((v) => v.toFixed(3))}`);
+  }
+});
