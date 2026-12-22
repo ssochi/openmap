@@ -68,7 +68,7 @@ vec3 omSkyGradient(vec3 d) {
   vec3 col = omNightTint(mix(uSkyHorizon, uSkyZenith, 1.0 - up * up * sqrt(up)));
   col = mix(col, omFogColor(d), exp(-max(h, 0.0) * 9.0));
   // Below the horizon: fogged far ground first, the dome's ground colour further down.
-  return mix(col, uSkyGround, smoothstep(-0.04, -0.4, h) * 0.85);
+  return mix(col, uSkyGround, (1.0 - smoothstep(-0.4, -0.04, h)) * 0.85);
 }
 
 // Raw masses above this value carry a cloud (the same threshold omCloudField is centred on).
@@ -82,7 +82,7 @@ vec3 omCloudColor(float light) { return omNightTint(mix(uCloudShade, uCloudColor
 /** Closed layer: lighter where it thins, darker billows underneath. uv = layer position in feature sizes. */
 vec4 omBlanketLayer(vec2 uv, float up) {
   float wisp = texture(uSkyNoise, uv * 0.21).g, puff = texture(uSkyNoise, uv * 0.13 + wisp * 0.06).r;
-  float light = 0.12 + 0.62 * smoothstep(0.36, 0.66, wisp) - 0.45 * smoothstep(0.9, 0.68, puff) + 0.25 * (1.0 - up);
+  float light = 0.12 + 0.62 * smoothstep(0.36, 0.66, wisp) - 0.45 * (1.0 - smoothstep(0.68, 0.9, puff)) + 0.25 * (1.0 - up);
   return vec4(omCloudColor(clamp(light, 0.0, 1.0)), 1.0);
 }
 
@@ -103,7 +103,7 @@ vec4 omCumulus(vec3 d, vec3 origin) {
   float dayGlow = (1.0 - 0.6 * uStars) * smoothstep(-0.05, 0.25, uSunDir.y);
   // Fewer clouds overhead (open zenith), and only the bigger masses.
   float thr = omCloudThreshold() + 0.012 + 0.05 * smoothstep(0.3, 0.95, d.y);
-  float soft = 0.1 + 0.4 * uCloudSoft + 0.25 * smoothstep(0.35, 0.12, d.y);
+  float soft = 0.1 + 0.4 * uCloudSoft + 0.25 * (1.0 - smoothstep(0.12, 0.35, d.y));
   vec2 sunXZ = normalize(uSunDir.xz + vec2(1e-4, 0.0));
   // How far (feature sizes) the ray drifts outward while it climbs through the body: about 130 m of height,
   // limited so that the slices of a small cloud never come apart.
@@ -135,9 +135,9 @@ vec4 omCumulus(vec3 d, vec3 origin) {
     float m = texture(uSkyNoise, q * M).b;
     float T = (m - thr) * 14.0 + (puff - 0.78) * 3.8 - z * 0.5;
     float ak = smoothstep(-soft, soft, T);
-    float lit = 0.78 + 0.16 * z + (puff - sunPuff) * 2.2 - 0.2 * smoothstep(0.9, 0.62, puff);
+    float lit = 0.78 + 0.16 * z + (puff - sunPuff) * 2.2 - 0.2 * (1.0 - smoothstep(0.62, 0.9, puff));
     vec3 ck = omCloudColor(clamp(lit, 0.0, 1.0));
-    ck += uSunDisc * ((sd6 * 0.35 + sd6 * sd6 * sd6 * 0.7 * smoothstep(0.9, 0.0, T)) * dayGlow);
+    ck += uSunDisc * ((sd6 * 0.35 + sd6 * sd6 * sd6 * 0.7 * (1.0 - smoothstep(0.0, 0.9, T))) * dayGlow);
     body = vec4(ck * ak + body.rgb * (1.0 - ak), ak + body.a * (1.0 - ak));
   }
   float out_a = a + body.a * (1.0 - a);
@@ -178,10 +178,10 @@ vec4 omCloudBank(vec3 d, float row) {
   float edge = 0.12 + 0.4 * uCloudSoft;
   float a = smoothstep(-edge, edge, T) * smoothstep(-0.003, 0.004, h + (puff - 0.8) * 0.006) * smoothstep(0.0, 0.1, grow);
   float rise = clamp(h / max(height, 0.02), 0.0, 1.0);
-  float lit = 0.3 + 0.6 * rise + (puff - sunPuff) * 1.6 - 0.12 * smoothstep(0.85, 0.6, puff);
+  float lit = 0.3 + 0.6 * rise + (puff - sunPuff) * 1.6 - 0.12 * (1.0 - smoothstep(0.6, 0.85, puff));
   vec3 col = omCloudColor(clamp(lit, 0.0, 1.0));
   float sd = max(dot(d, uSunDir), 0.0), sd4 = sd * sd * sd * sd;
-  col += uSunDisc * (sd4 * sd4 * (0.25 + 0.5 * smoothstep(0.8, 0.0, T)) * (1.0 - 0.7 * uStars) * smoothstep(-0.05, 0.1, uSunDir.y));
+  col += uSunDisc * (sd4 * sd4 * (0.25 + 0.5 * (1.0 - smoothstep(0.0, 0.8, T))) * (1.0 - 0.7 * uStars) * smoothstep(-0.05, 0.1, uSunDir.y));
   // Paler towards the horizon and in the far row.
   col = mix(col, omFogColor(d), clamp(0.3 + 0.22 * row + 0.5 * exp(-max(d.y, 0.0) * 22.0), 0.0, 1.0));
   return vec4(col, a * (1.0 - omBlanket()) * 0.96);
@@ -238,7 +238,7 @@ vec3 omSkyLights(vec3 d, float px) {
   float rad = mix(0.032, 0.022, night);
   float r2 = rad * rad * 0.5;
   float aa = max(px * rad * 1.5, r2 * 0.08);
-  float disc = smoothstep(r2 + aa, r2 - aa, e);
+  float disc = (1.0 - smoothstep(r2 - aa, r2 + aa, e));
   float ang = sqrt(2.0 * max(e, 0.0));
   float glow = exp(-ang * mix(9.0, 22.0, night)) * mix(0.55, 0.35, night) + exp(-ang * 2.2) * mix(0.18, 0.06, night);
 #ifdef OM_GRADE_FOLD
@@ -256,7 +256,7 @@ vec3 omSkyLights(vec3 d, float px) {
   float md = 1.0 - dot(d, uMoonDir);
   const float MR2 = 0.022 * 0.022 * 0.5;
   float up = smoothstep(-0.02, 0.05, uMoonDir.y);
-  float moon = smoothstep(MR2 * 1.15, MR2 * 0.85, md) * mix(0.45, 1.2, uStars);
+  float moon = (1.0 - smoothstep(MR2 * 0.85, MR2 * 1.15, md)) * mix(0.45, 1.2, uStars);
   float mglow = exp(-sqrt(2.0 * max(md, 0.0)) * 20.0) * 0.25 * uStars;
   return col + vec3(0.85, 0.9, 1.0) * ((moon + mglow) * up);
 }
@@ -307,14 +307,15 @@ vec3 omSky(vec3 d, vec3 origin, float detail) {
 vec3 omSkyReflect(vec3 d, vec3 origin) {
   vec3 col = omSkyGradient(d);
   float ang = sqrt(2.0 * max(1.0 - dot(d, uSunDir), 0.0));
-  col += uSunDisc * (exp(-ang * 7.0) * 0.5 + exp(-ang * 2.2) * 0.16) * (1.0 - 0.75 * uStars);
+  float glow = exp(-ang * 2.2), g3 = glow * glow * glow;
+  col += uSunDisc * ((g3 * 0.5 + glow * 0.16) * (1.0 - 0.75 * uStars));
   float dy = max(d.y, 0.06);
   vec2 p = (origin.xz + d.xz * ((uCloudParams.w - origin.y) / dy) + uCloudOffset) / uCloudParams.x;
   vec2 n = textureLod(uSkyNoise, p * ${(1 / CLOUD_PERIOD).toFixed(5)}, 0.0).bg;
   float T = (n.x - omCloudThreshold()) * 12.0;
-  float a = max(smoothstep(-0.4, 0.5, T), omBlanket()) * smoothstep(0.04, 0.22, d.y);
+  float a = max(smoothstep(-0.7, 0.9, T), omBlanket()) * smoothstep(0.04, 0.22, d.y);
   vec3 cloud = omCloudColor(clamp(0.95 - 0.45 * smoothstep(0.2, 1.6, T) - 0.4 * omBlanket(), 0.0, 1.0));
-  return mix(col, mix(cloud, omFogColor(d), 0.2), a * 0.85);
+  return mix(col, mix(cloud, omFogColor(d), 0.25), a * 0.7);
 }
 `;
 
