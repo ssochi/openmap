@@ -15,6 +15,53 @@ export function vert(p, col) {
   return v;
 }
 
+/** Says what a part is made of (src/render/surfaces.js): made('brass', bell). */
+export const made = (surface, mesh) => mesh.material({ surface });
+
+// Surfaces of what covers most of a person. Both are calm ones without a printed pattern: folds and locks are geometry,
+// and the ring of light on hair is painted (hair.js).
+export const CLOTH = 'velvet', HAIR = 'velvet';
+
+/** Painted shade of a colour: deeper and more saturated, never just greyer; k = 0..1. */
+export function shade(c, k) {
+  const q = color(c).clone(), m = Math.max(q.r, q.g, q.b, 0.02), deep = (v) => v * (v / m) ** 0.55 * 0.42;
+  return q.lerp(color('#000000').clone().setRGB(deep(q.r) + 0.006, deep(q.g) + 0.003, deep(q.b) + 0.014), clamp(k));
+}
+/** Lit side of a colour: brighter and a little warmer, as saturated as before; k = 0..1. */
+export function lit(c, k) {
+  const q = color(c).clone(), f = 1 + 0.5 * clamp(k), g = 0.02 * clamp(k);
+  return q.setRGB(Math.min(1, q.r * f + g), Math.min(1, q.g * f + g * 0.75), Math.min(1, q.b * f + g * 0.4));
+}
+/** shade() below 0, lit() above it. */
+export const wash = (c, k) => (k < 0 ? shade(c, -k) : lit(c, k));
+
+/** Smooth table [[x, ...values], ...] without overshoot (monotone cubic); constant beyond its ends. */
+export function smoothTable(rows) {
+  const n = rows.length, w = rows[0].length - 1, h = [], slope = [];
+  for (let i = 0; i + 1 < n; i++) { h.push(rows[i + 1][0] - rows[i][0]); slope.push(rows[i].slice(1).map((v, k) => (rows[i + 1][k + 1] - v) / h[i])); }
+  const tan = rows.map((_, i) => Array.from({ length: w }, (_, k) => {
+    if (i === 0 || i === n - 1) return slope[i ? n - 2 : 0][k];
+    const a = slope[i - 1][k], b = slope[i][k], p = 2 * h[i] + h[i - 1], q = h[i] + 2 * h[i - 1];
+    return a * b <= 0 ? 0 : (p + q) / (p / a + q / b);
+  }));
+  return (x) => {
+    let i = 0;
+    while (i < n - 2 && x > rows[i + 1][0]) i++;
+    const t = clamp((x - rows[i][0]) / h[i]), t2 = t * t, t3 = t2 * t;
+    return tan[i].map((d, k) => (2 * t3 - 3 * t2 + 1) * rows[i][k + 1] + (t3 - 2 * t2 + t) * h[i] * d + (3 * t2 - 2 * t3) * rows[i + 1][k + 1] + (t3 - t2) * h[i] * tan[i + 1][k]);
+  };
+}
+
+/** n points evenly along a smooth curve through rows of numbers (Catmull-Rom). */
+export function flow(rows, n) {
+  const q = rows.map((r) => (r.isVector3 ? r.toArray() : r)), last = q.length - 1;
+  return Array.from({ length: n }, (_, j) => {
+    const f = (j / (n - 1)) * last, i = Math.min(last - 1, Math.floor(f)), u = f - i;
+    const a = q[Math.max(0, i - 1)], b = q[i], c = q[i + 1], d = q[Math.min(last, i + 2)];
+    return b.map((_, k) => b[k] + 0.5 * u * (c[k] - a[k] + u * (2 * a[k] - 5 * b[k] + 4 * c[k] - d[k] + u * (3 * (b[k] - c[k]) + d[k] - a[k]))));
+  });
+}
+
 /** Piecewise linear table [[x, ...values], ...] -> values at x. */
 export function table(rows) {
   return (x) => {
@@ -55,15 +102,28 @@ const pow = (v, e) => Math.sign(v) * Math.abs(v) ** e;
 
 /**
  * Upright tube through stations [x, y, z, rx, rz, rzBack?] with superelliptic rings (p = 2 round, 4 boxy).
- * paint({ a, s, c, t, i, p }): a = angle (0 in front, growing to +x), s = sin a, c = cos a, t along the tube.
+ *   paint({ a, s, c, t, i, k, p }): a = angle (0 in front, growing to +x), s = sin a, c = cos a, t along the tube
+ *   shape(p, { a, s, c, t, i, k }): moves a point before it is painted (folds);   rings: resampled smoothly to so many
  */
-export function tube(stations, paint, { sides = 10, p = 2, caps = [true, true], turn = 0, dome = 0 } = {}) {
+export function tube(stations, paint, { sides = 10, p = 2, caps = [true, true], turn = 0, dome = 0, shape = null, rings = 0 } = {}) {
   const e = 2 / p;
+  if (rings) stations = flow(stations.map((q) => (q.length < 6 ? [...q, q[4]] : q)), rings);
   return skin(stations.map(([x, y, z, rx, rz, rb = rz], i) => Array.from({ length: sides }, (_, k) => {
-    const a = ((k + turn) / sides) * TAU, s = Math.sin(a), c = Math.cos(a);
+    const a = ((k + turn) / sides) * TAU, s = Math.sin(a), c = Math.cos(a), f = { a, s, c, t: i / (stations.length - 1), i, k };
     const at = new Vector3(x + pow(s, e) * rx, y, z + pow(c, e) * (c > 0 ? rz : rb));
-    return vert(at, typeof paint === 'function' ? paint({ a, s, c, t: i / (stations.length - 1), i, p: at }) : paint);
+    shape?.(at, f);
+    f.p = at;
+    return vert(at, typeof paint === 'function' ? paint(f) : paint);
   })), { caps, dome });
+}
+
+/** Box with round edges all over, centred at `at`; p squares the plan, q the sides (larger = boxier). */
+export function roundBox([x, y, z], [w, h, d], paint, { sides = 12, rings = 6, p = 4.5, q = 5, end = 0.86, shape = null } = {}) {
+  const st = Array.from({ length: rings }, (_, i) => {
+    const f = ((i / (rings - 1)) * 2 - 1) * end * (Math.PI / 2), r = Math.cos(f) ** (2 / q);
+    return [x, y + pow(Math.sin(f), 2 / q) * (h / 2), z, (w / 2) * r, (d / 2) * r];
+  });
+  return tube(st, paint, { sides, p, turn: 0.5, shape });
 }
 
 /** Plain box with hard edges, 12 triangles; `at` is its middle. */
@@ -97,20 +157,60 @@ export function strand(points, width, thick, out, paint, { sides = 6, caps = [tr
   }), { caps });
 }
 
-/** A lock of hair: like strand(), but only its outside (four points across); seen from below it shows the same colour. */
-export function wisp(points, width, thick, out, paint) {
-  const n = points.length, dir = new Vector3(), o = new Vector3(), side = new Vector3(), sect = [[-1, -0.55], [-0.45, 0.8], [0.45, 0.8], [1, -0.55]];
-  const m = skin(points.map((p, i) => {
-    const t = i / (n - 1);
-    dir.subVectors(points[Math.min(i + 1, n - 1)], points[Math.max(i - 1, 0)]).normalize();
+/**
+ * A lock of hair, as a shape: a tapering shell, high in its middle, that lies on the head and ends in a point.
+ *   width(t), thick(t) in metres;  out(p) = away from the head;  paint(t, k): k = 0 on its ridge .. 1 at its edges
+ *   soft: share of the head's own round normal, so that many locks read as one soft mass;  across: 2, 3, 4
+ *   over: one edge is tucked down and the other raised, so that neighbours overlap like shingles, with a clean line
+ */
+export function tress(points, width, thick, out, paint, { soft = 0.5, across = 4, over = 0 } = {}) {
+  const P = points.map((p) => (p.isVector3 ? p : new Vector3(...p))), n = P.length, dir = new Vector3(), o = new Vector3(), side = new Vector3();
+  const sect = across === 4 ? [[-1, -0.8, 1], [-0.58, 0.42, 0.42], [0, 0.95, 0], [0.58, 0.42, 0.42], [1, -0.8, 1]] : across === 3 ? [[-1, -0.8, 1], [-0.36, 0.8, 0.12], [0.36, 0.8, 0.12], [1, -0.8, 1]] : [[-1, -0.6, 1], [0, 0.85, 0], [1, -0.6, 1]];
+  const m = skin(P.map((p, i) => {
+    const t = i / (n - 1), w = width(t), h = thick(t);
+    if (w < 1e-3) return Array(sect.length).fill(vert(p.clone(), paint(t, 0.5)));
+    dir.subVectors(P[Math.min(i + 1, n - 1)], P[Math.max(i - 1, 0)]).normalize();
     o.copy(out(p, t));
     o.addScaledVector(dir, -o.dot(dir)).normalize();
     side.crossVectors(dir, o);
-    return sect.map(([a, b], k) => vert(p.clone().addScaledVector(side, a * width(t)).addScaledVector(o, b * thick(t)), paint(t, k % 3 ? 0 : 1)));
+    return sect.map(([a, b, k]) => vert(p.clone().addScaledVector(side, a * w).addScaledVector(o, (b + a * over) * h), paint(t, k)));
   }), { closed: false });
   let sum = 0;
   for (const f of m.faces) { f.areaNormal(o); f.center(dir); sum += o.dot(out(dir, 0.5)); }
+  if (sum < 0) m.flip(true);
+  if (soft) { const own = m.vertexNormals(); for (const v of m.verts()) v.n = own[v.i].clone().lerp(new Vector3().copy(out(v.p, 0.5)).normalize(), soft).normalize(); }
+  return m;
+}
+
+/**
+ * A stitched-on piece with thickness and a rounded edge: pocket, flap, patch, badge, plate.
+ * at(u, v, lift) -> [x, y, z] is the surface it lies on, outline [[u, v], ...] in metres, h its height.
+ * paint(ring, u, v): ring 0 = the edge on the surface, 1 = the rim, 2 = inside, 3 = middle.
+ */
+export function pad(at, outline, paint, { h = 0.008, bevel = 0.006, seat = 0, open = false } = {}) {
+  const c = outline.reduce((s, [u, v]) => [s[0] + u / outline.length, s[1] + v / outline.length], [0, 0]);
+  const col = (r, u, v) => (typeof paint === 'function' ? paint(r, u, v) : r === 0 ? shade(paint, 0.45) : paint);
+  const ring = (r, inset, l) => outline.map(([u, v]) => { const d = Math.hypot(u - c[0], v - c[1]) || 1, k = 1 - inset / d, U = c[0] + (u - c[0]) * k, V = c[1] + (v - c[1]) * k; return vert(at(U, V, l), col(r, U, V)); });
+  const top = ring(2, bevel * 1.2, h), m = skin([ring(0, 0, seat), ring(1, bevel * 0.25, h * 0.7), top], { caps: [false, false], outward: false }), mid = vert(at(c[0], c[1], h * 1.12), col(3, ...c));
+  if (!open) for (let k = 0; k < top.length; k++) m.addFace([top[k], top[(k + 1) % top.length], mid], { smooth: true });
+  const up = new Vector3(...at(c[0], c[1], 0.01)).sub(new Vector3(...at(c[0], c[1], 0))), q = new Vector3();
+  let sum = 0;
+  for (const f of m.faces) sum += f.areaNormal(q).dot(up);
   return sum < 0 ? m.flip(true) : m;
+}
+/** Outline of a rounded rectangle for pad(). */
+export const slip = (w, h, n = 12, sq = 5) => oval(w / 2, h / 2, n, sq);
+
+/** Ring-shaped wire or roll: circle of radius r in the plane given by two axes; wire = its thickness. */
+export function hoop(at, r, wire, paint, { u = [1, 0, 0], v = [0, 1, 0], n = 12, sides = 5, from = 0, to = 1, squash = 1 } = {}) {
+  const c = new Vector3(...at), U = new Vector3(...u), V = new Vector3(...v), closed = to - from >= 1, axis = new Vector3().crossVectors(U, V).normalize();
+  const rows = Array.from({ length: closed ? n : n + 1 }, (_, i) => {
+    const a = lerp(from, to, i / n) * TAU, o = U.clone().multiplyScalar(Math.sin(a)).addScaledVector(V, Math.cos(a));
+    return Array.from({ length: sides }, (_, k) => { const b = (k / sides) * TAU; return vert(c.clone().addScaledVector(o, r + Math.cos(b) * wire).addScaledVector(axis, Math.sin(b) * wire * squash), typeof paint === 'function' ? paint(a, b) : paint); });
+  });
+  if (closed) rows.push(rows[0]);
+  const m = skin(rows, { caps: [!closed, !closed], outward: false }), q = new Vector3(), f0 = m.faces[0], mid = rows[0].reduce((s, v) => s.addScaledVector(v.p, 1 / sides), new Vector3());
+  return f0.areaNormal(q).dot(f0.center(new Vector3()).sub(mid)) < 0 ? m.flip(true) : m;
 }
 
 /**
@@ -127,7 +227,7 @@ export function band(path, at, paint, { lift = 0.008, edge = 0.001, scale = 1, f
     const t = i / (path.length - 1), c = (k) => (typeof paint === 'function' ? paint(t, k) : paint);
     const pt = (k, h) => vert(at(u + (-dy * k * w) / scale, v + dx * k * w, h), c(k));
     if (flat) return [pt(-1, lift), pt(1, lift)];
-    return [pt(-1, edge), pt(-0.82, lift), pt(0.82, lift), pt(1, edge)];
+    return [pt(-1, edge), pt(-0.8, lift), pt(0.8, lift), pt(1, edge)];
   });
   const m = skin(rows, { closed: false });
   return outwards(m);
