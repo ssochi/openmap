@@ -6,7 +6,7 @@ import { age, apron, backpack, belt, buttons, cap, crossCollar, flowers, glasses
 import { basket, board, fan, millstone, satchel, scanner, screwdriver, shoppingBag, thermos } from './props.js';
 
 const HERO = {
-  hair: '#1c1312', shine: '#a8704a', pin: '#c07f42', coat: '#eedfc3', teal: '#2a7568', bag: '#f0803c', paper: '#f8d977', trousers: '#565d70', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#dc4f2e', jade: '#46a688',
+  hair: '#241814', shine: '#a8704a', pin: '#c07f42', coat: '#eedfc3', teal: '#2a7568', bag: '#f0803c', paper: '#f8d977', trousers: '#565d70', radio: '#d0432f', shoe: '#f6f3ec', brass: '#e9b04c', leather: '#8a4a28', ribbon: '#f2603a', jade: '#4fb696',
 };
 const hero = (over) => ({
   fine: true, height: 1.5, head: 1.06, skin: '#ffd2ac', blush: '#ee5f48', smile: 1, smirk: 1, mouth: 1.12,

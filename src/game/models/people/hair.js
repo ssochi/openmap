@@ -279,11 +279,11 @@ export const heroGirl = (color, light, pin, ribbon) => ({ color, make(ctx) {
   const o = { color, light }, { m, level } = ctx, at = bell(ctx, 0.2), sway = swinging(m, 0.45, -0.15, 0.16);
   // The falling part: starts under the combed one, swells at the ears and turns in at the ends.
   const E = [1.12, 1.78, 2.62, 3.4, 4.36, TAU - 1.12], tip = [0.0, -0.05, -0.085, -0.055, 0.005], tone = [-0.04, 0.05, 0, -0.06, 0.04];
-  mass(ctx, { ...o, ring: [0.55, 0.36, 0.16, 0.3] }, { list: tip.map((t1, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 0.66, t1, cut: 0.075, tone: tone[i], over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at, bend: 0.1,
+  mass(ctx, { ...o, ring: [0.6, 0.34, 0.15, 0.24] }, { list: tip.map((t1, i) => ({ a: [E[i], E[i + 1]], e: [E[i], E[i + 1]], t0: 0.66, t1, cut: 0.075, tone: tone[i], over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at, bend: 0.1,
     steps: [[0, 0.22, 0.46, 0.7, 0.9, 1], [0, 0.33, 0.7, 1], [0, 0.5, 1]][level], lift: (f) => lerp(0.02, 0.076, smoothstep(0, 0.45, f)) - 0.034 * smoothstep(0.55, 1, f), thick: 0.032, depth: 0.014, narrow: 0.2, bone: sway });
   // The combed part: from the temples and the back of the head up to the knot, its lower edge lies on the falling locks.
   const line = smoothLine([[0, 0.8], [0.7, 0.78], [1.05, 0.7], [1.5, 0.6], [2.2, 0.52], [Math.PI, 0.5]]), up = combedTo(ctx, [Math.PI, 0.97], line), U = [0.7, 1.65, 2.7, 3.75, 4.8, TAU - 0.7];
-  mass(ctx, { ...o, ring: [0.95, 0.68, 0.13, 0.07] }, { list: [0.03, -0.05, 0.04, -0.03, 0.05].map((q, i) => ({ a: [U[i], U[i + 1]], e: [U[i], U[i + 1]], t0: 1, t1: 0, cut: 0.06, tone: q, over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at: up, bend: 0.3,
+  mass(ctx, { ...o, ring: [0.8, 0.66, 0.2, 0.34] }, { list: [0.03, -0.05, 0.04, -0.03, 0.05].map((q, i) => ({ a: [U[i], U[i + 1]], e: [U[i], U[i + 1]], t0: 1, t1: 0, cut: 0.06, tone: q, over: i < 2 ? 'down' : i > 2 ? 'up' : 'top' })), at: up, bend: 0.3,
     steps: [[0, 0.22, 0.46, 0.7, 0.88, 1], [0, 0.45, 1], [0, 0.5, 1]][level], lift: (f, a) => lerp(0.03, lerp(0.026, 0.052, smoothstep(0.9, 1.7, from0(a))), smoothstep(0, 0.5, f)), thick: 0.022, depth: 0.009, narrow: 0.06, hollow: false, part: (f) => smoothstep(0.1, 0.8, f) });
   topknot(ctx, o, { pin, ribbon });
   mass(ctx, o, { list: PARTED.map((q) => ({ t0: 0.96, ...q })), at, steps: FRINGE[level], lift: brow(0.056), thick: 0.018, depth: 0.012, narrow: 0.55 });
